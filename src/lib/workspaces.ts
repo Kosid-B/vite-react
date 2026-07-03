@@ -43,6 +43,14 @@ export async function deleteWorkspace(workspaceId: string): Promise<string> {
   return error ? error.message : (data as string);
 }
 
+/** ลบบัญชีผู้ใช้ตัวเองถาวร (PDPA erasure) — เรียก Edge Function delete-account (service role) → cascade ลบทุกอย่าง */
+export async function deleteAccount(): Promise<{ ok: boolean; error?: string }> {
+  if (!supabase) return { ok: false, error: 'no_supabase' };
+  const { data, error } = await supabase.functions.invoke('delete-account', { body: {} });
+  if (error) return { ok: false, error: error.message };
+  return { ok: !!(data as { ok?: boolean })?.ok };
+}
+
 /** เชิญสมาชิกด้วยอีเมล (ต้องเป็นผู้ใช้ที่ลงทะเบียนแล้ว) — คืน 'ok' | 'not_found' | 'forbidden' | error */
 export async function inviteMember(workspaceId: string, email: string): Promise<string> {
   if (!supabase) return 'no_supabase';

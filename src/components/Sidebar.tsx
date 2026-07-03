@@ -14,6 +14,7 @@ interface Props {
   onImportFile: (file: File) => void;
   userEmail?: string | null;
   onSignOut?: () => void;
+  onDeleteAccount?: () => void;
   workspaces?: Workspace[];
   activeWs?: string | null;
   onSwitchWs?: (id: string) => void;
@@ -21,7 +22,7 @@ interface Props {
   onDeleteWs?: (id: string) => void;
 }
 
-export default function Sidebar({ activePage, onNavigate, doneCount, totalActions, isOpen, onClose, onExport, onImportFile, userEmail, onSignOut, workspaces, activeWs, onSwitchWs, onCreateWs, onDeleteWs }: Props) {
+export default function Sidebar({ activePage, onNavigate, doneCount, totalActions, isOpen, onClose, onExport, onImportFile, userEmail, onSignOut, onDeleteAccount, workspaces, activeWs, onSwitchWs, onCreateWs, onDeleteWs }: Props) {
   const pct = totalActions > 0 ? Math.round((doneCount / totalActions) * 100) : 0;
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -261,6 +262,14 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
           <div className="sidebar-account">
             <div className="sidebar-account-email" title={userEmail ?? ''}>{userEmail ?? 'บัญชีของฉัน'}</div>
             <button className="sidebar-signout" onClick={onSignOut}>ออกจากระบบ</button>
+            {onDeleteAccount && (
+              <button className="sidebar-delacct"
+                onClick={() => {
+                  if (window.confirm('ลบบัญชีถาวร?\nบัญชี เวิร์กสเปซ และข้อมูลทั้งหมดของคุณจะถูกลบและกู้คืนไม่ได้ (PDPA erasure)')) {
+                    onDeleteAccount();
+                  }
+                }}>ลบบัญชีถาวร</button>
+            )}
           </div>
         )}
 

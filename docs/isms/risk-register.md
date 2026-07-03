@@ -24,7 +24,7 @@
 | **R7** | คีย์ลับใหม่หลุดเข้า git ในอนาคต (ไม่มี guard อัตโนมัติ) | C | 2 | 3 | 🔴 6 สูง | Modify | 8.28 | ผู้พัฒนา | 🟢 gitleaks CI เพิ่มแล้ว |
 | **R8** | AI chat history ไม่แยกผู้เช่า — Durable Object instance `default` ร่วมกันทุกผู้ใช้ → `this.history` ปนข้าม workspace | C | 2 | 3 | 🔴 6 สูง | Modify | 8.3 / 27040 §8 multi-tenancy | ผู้พัฒนา | 🟢 แก้แล้ว (agentId ต่อ workspace — รอ verify บน Cloudflare deploy) |
 | **R9** | Data remanence — `localStorage['cjux2']` (แผนธุรกิจ) ไม่ถูกล้างตอน logout บนเครื่องที่ใช้ร่วม | C | 2 | 2 | 🟡 4 กลาง | Modify | 8.10 / 27040 sanitization | ผู้พัฒนา | 🟢 แก้แล้ว (signOut ล้าง + reset) |
-| **R10** | ไม่มี flow ลบ workspace/account จากฝั่งผู้ใช้ และ DO chat history ไม่ถูก cascade ลบ → PDPA right-to-erasure | C | 1 | 3 | 🟡 3 กลาง | Modify | 8.10, 7.14, 5.34 | IT Security | 🟡 ลบ workspace: DB พร้อม (0007 apply prod 2026-07-03) — **แต่ frontend (ปุ่มลบ + lib) ยังไม่ deploy**; ลบบัญชี (auth.users) ยังต้อง service role/Edge Function |
+| **R10** | ไม่มี flow ลบ workspace/account จากฝั่งผู้ใช้ และ DO chat history ไม่ถูก cascade ลบ → PDPA right-to-erasure | C | 1 | 3 | 🟡 3 กลาง | Modify | 8.10, 7.14, 5.34 | IT Security | 🟢 กลไกครบ: ลบ workspace (0007 apply prod) + **ลบบัญชี** ผ่าน Edge Function `delete-account` (service role → cascade) + UI — **รอ deploy frontend + `supabase functions deploy delete-account`** |
 | **R11** | **Config drift** — `.env` prod ชี้ `waigsnxhrlwtiotspaim` แต่ MCP/งานพัฒนาอยู่คนละ ref (`rsjbqmnvocvtveelselj`) + local repo ไม่ sync migration | I/A | 2 | 2 | 🟡 4 กลาง | Modify | 8.9, 8.32 | IT Security | 🔴 เปิด — ยืนยันว่า prod = waigsnxhrlwtiotspaim, ต้องจัด environment map ให้ชัด |
 
 ## ความเสี่ยงคงเหลือ (Residual Risk)

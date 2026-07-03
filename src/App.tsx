@@ -3,7 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import type { AppData, PageId } from './types';
 import { DEFAULT_DATA } from './data';
 import { isSupabaseEnabled, supabase } from './lib/supabase';
-import { ensureDefaultWorkspace, listWorkspaces, createWorkspace, deleteWorkspace, wsLoad, wsSave, type Workspace } from './lib/workspaces';
+import { ensureDefaultWorkspace, listWorkspaces, createWorkspace, deleteWorkspace, deleteAccount, wsLoad, wsSave, type Workspace } from './lib/workspaces';
 import { clearAgentHistory } from './lib/agentClient';
 import Auth from './components/Auth';
 import LandingPage from './pages/LandingPage';
@@ -189,6 +189,15 @@ export default function App() {
     if (supabase) await supabase.auth.signOut();
   }
 
+  // ลบบัญชีถาวร (PDPA right-to-erasure) — Edge Function ลบ auth.users → cascade ลบข้อมูลทั้งหมด
+  async function handleDeleteAccount() {
+    const r = await deleteAccount();
+    if (!r.ok) { alert('ลบบัญชีไม่สำเร็จ: ' + (r.error ?? 'error')); return; }
+    try { localStorage.removeItem(STORAGE_KEY); } catch {}
+    if (supabase) await supabase.auth.signOut();
+    location.reload();
+  }
+
   function exportData() {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -245,6 +254,7 @@ export default function App() {
         onImportFile={importData}
         userEmail={session?.user.email ?? null}
         onSignOut={isSupabaseEnabled ? signOut : undefined}
+        onDeleteAccount={isSupabaseEnabled ? handleDeleteAccount : undefined}
         workspaces={workspaces}
         activeWs={activeWs}
         onSwitchWs={setActiveWs}
