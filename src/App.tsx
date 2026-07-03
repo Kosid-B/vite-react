@@ -1,33 +1,36 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import type { AppData, PageId } from './types';
 import { DEFAULT_DATA } from './data';
 import { isSupabaseEnabled, supabase } from './lib/supabase';
-import { ensureDefaultWorkspace, listWorkspaces, createWorkspace, wsLoad, wsSave, type Workspace } from './lib/workspaces';
+import { ensureDefaultWorkspace, listWorkspaces, createWorkspace, deleteWorkspace, wsLoad, wsSave, type Workspace } from './lib/workspaces';
+import { clearAgentHistory } from './lib/agentClient';
 import Auth from './components/Auth';
 import LandingPage from './pages/LandingPage';
 import Sidebar from './components/Sidebar';
 import AiAssist from './components/AiAssist';
-import Dashboard from './pages/Dashboard';
-import JourneyMap from './pages/JourneyMap';
-import Personas from './pages/Personas';
-import ContentPlan from './pages/ContentPlan';
-import PriorityActions from './pages/PriorityActions';
-import AIResearch from './pages/AIResearch';
-import ConversionFunnel from './pages/ConversionFunnel';
-import ROICalculator from './pages/ROICalculator';
-import BusinessModel from './pages/BusinessModel';
-import AICompany from './pages/AICompany';
-import Billing from './pages/Billing';
-import VRIO from './pages/VRIO';
-import Marketplace from './pages/Marketplace';
-import Roadmap from './pages/Roadmap';
-import Team from './pages/Team';
-import Admin from './pages/Admin';
-import Marketing from './pages/Marketing';
-import ISO9001 from './pages/ISO9001';
-import BadgeGenerator from './components/BadgeGenerator';
 import CmdK from './components/CmdK';
+
+// โหลดแต่ละหน้าแบบ lazy — code-split ลดขนาด bundle แรก (โหลดเฉพาะหน้าที่เปิด)
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const JourneyMap = lazy(() => import('./pages/JourneyMap'));
+const Personas = lazy(() => import('./pages/Personas'));
+const ContentPlan = lazy(() => import('./pages/ContentPlan'));
+const PriorityActions = lazy(() => import('./pages/PriorityActions'));
+const AIResearch = lazy(() => import('./pages/AIResearch'));
+const ConversionFunnel = lazy(() => import('./pages/ConversionFunnel'));
+const ROICalculator = lazy(() => import('./pages/ROICalculator'));
+const BusinessModel = lazy(() => import('./pages/BusinessModel'));
+const AICompany = lazy(() => import('./pages/AICompany'));
+const Billing = lazy(() => import('./pages/Billing'));
+const VRIO = lazy(() => import('./pages/VRIO'));
+const Marketplace = lazy(() => import('./pages/Marketplace'));
+const Roadmap = lazy(() => import('./pages/Roadmap'));
+const Team = lazy(() => import('./pages/Team'));
+const Admin = lazy(() => import('./pages/Admin'));
+const Marketing = lazy(() => import('./pages/Marketing'));
+const ISO9001 = lazy(() => import('./pages/ISO9001'));
+const BadgeGenerator = lazy(() => import('./components/BadgeGenerator'));
 
 const STORAGE_KEY = 'cjux2';
 
@@ -158,9 +161,31 @@ export default function App() {
     if (id) { setWorkspaces(await listWorkspaces()); setActiveWs(id); }
   }
 
+  // ลบเวิร์กสเปซถาวร (PDPA erasure) — ลบ DB (cascade) + purge ประวัติ AI + reset ข้อมูลในเครื่อง
+  async function handleDeleteWorkspace(id: string) {
+    const res = await deleteWorkspace(id);
+    if (res !== 'ok') { alert('ลบไม่สำเร็จ: ' + res); return; }
+    clearAgentHistory(id); // best-effort purge ประวัติแชทใน Durable Object
+    const list = await listWorkspaces();
+    setWorkspaces(list);
+    if (activeWs === id) {
+      // reset ข้อมูลในเครื่องก่อนสลับ — กันข้อมูลที่ถูกลบถูก sync กลับขึ้นคลาวด์
+      try { localStorage.removeItem(STORAGE_KEY); } catch {}
+      setData(JSON.parse(JSON.stringify(DEFAULT_DATA)) as AppData);
+      setActiveWs(list[0]?.id ?? null);
+      if (!list.length) {
+        const def = await ensureDefaultWorkspace();
+        if (def) { setWorkspaces(await listWorkspaces()); setActiveWs(def); }
+      }
+    }
+  }
+
   useEffect(() => () => { clearTimeout(toastTimer.current); clearTimeout(cloudTimer.current); }, []);
 
   async function signOut() {
+    // ล้างข้อมูลที่ค้างบนเครื่อง กัน data remanence บนอุปกรณ์ที่ใช้ร่วมกัน (ISO 27040 / control 8.10)
+    try { localStorage.removeItem(STORAGE_KEY); } catch {}
+    setData(JSON.parse(JSON.stringify(DEFAULT_DATA)) as AppData);
     if (supabase) await supabase.auth.signOut();
   }
 
@@ -224,9 +249,11 @@ export default function App() {
         activeWs={activeWs}
         onSwitchWs={setActiveWs}
         onCreateWs={handleCreateWorkspace}
+        onDeleteWs={handleDeleteWorkspace}
       />
 
       <main className="main">
+        <Suspense fallback={<div className="page-loading">กำลังโหลด…</div>}>
         {activePage === 'dashboard' && <Dashboard data={data} onNavigate={setActivePage} />}
         {activePage === 'journey' && (
           <JourneyMap data={data} activeStage={activeStage} onStageChange={setActiveStage} onUpdate={updateData} />
@@ -251,6 +278,7 @@ export default function App() {
         {activePage === 'team' && <Team activeWs={activeWs} workspaces={workspaces} currentUserId={session?.user.id ?? null} data={data} />}
         {activePage === 'admin' && <Admin currentUserEmail={session?.user.email ?? null} data={data} onUpdate={updateData} />}
         {activePage === 'iso9001' && <ISO9001 data={data} onUpdate={updateData} />}
+        </Suspense>
       </main>
 
       <div className={`toast ${toastVisible ? 'show' : ''}`}>
@@ -269,14 +297,16 @@ export default function App() {
       </button>
 
       {showBadge && (
-        <BadgeGenerator
-          defaultName={data.personas[0]?.name ?? ''}
-          onClose={() => setShowBadge(false)}
-        />
+        <Suspense fallback={null}>
+          <BadgeGenerator
+            defaultName={data.personas[0]?.name ?? ''}
+            onClose={() => setShowBadge(false)}
+          />
+        </Suspense>
       )}
 
       <CmdK activePage={activePage} onNavigate={setActivePage} data={data} />
-      <AiAssist activePage={activePage} data={data} />
+      <AiAssist activePage={activePage} data={data} agentId={activeWs ?? session?.user.id ?? undefined} />
     </div>
   );
 }

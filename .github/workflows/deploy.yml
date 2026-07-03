@@ -1,17 +1,12 @@
-name: Deploy to GitHub Pages
+name: Deploy to Cloudflare Workers
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
 jobs:
-  build:
+  deploy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,27 +15,19 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      # build เว็บ (Vite → dist) ก่อน แล้ว wrangler จะ deploy Worker + เสิร์ฟ dist เป็น static assets
       - run: npm run build
         env:
-          # Custom domain ceoaithailand.com → serve from root '/'
-          # (ถ้ากลับไปใช้ GitHub Pages subdomain ให้ตั้งเป็น /vite-react/)
+          # Cloudflare Workers เสิร์ฟจาก root domain → base '/'
           BASE_PATH: /
-          # ตั้งค่าใน repo: Settings → Secrets and variables → Actions
-          # ถ้าไม่ตั้ง แอปจะ deploy ในโหมด local (ใช้งานได้ แต่ไม่มี cloud/login)
+          # ตั้งใน repo: Settings → Secrets and variables → Actions
+          # ถ้าไม่ตั้ง แอปจะ build โหมด local (ใช้งานได้ แต่ไม่มี cloud/login)
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-      - uses: actions/configure-pages@v4
-      - uses: actions/upload-pages-artifact@v3
+      - name: Deploy to Cloudflare Workers
+        uses: cloudflare/wrangler-action@v3
         with:
-          path: dist
-
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: build
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # ANTHROPIC_API_KEY ตั้งเป็น secret ที่ Worker แยกครั้งเดียว:
+          #   npx wrangler secret put ANTHROPIC_API_KEY

@@ -36,6 +36,13 @@ export async function createWorkspace(name: string): Promise<string | null> {
   return data as string;
 }
 
+/** ลบเวิร์กสเปซของตัวเอง (เจ้าของเท่านั้น) — cascade ลบ members + state (PDPA erasure, control 8.10) */
+export async function deleteWorkspace(workspaceId: string): Promise<string> {
+  if (!supabase) return 'no_supabase';
+  const { data, error } = await supabase.rpc('delete_workspace', { p_workspace: workspaceId });
+  return error ? error.message : (data as string);
+}
+
 /** เชิญสมาชิกด้วยอีเมล (ต้องเป็นผู้ใช้ที่ลงทะเบียนแล้ว) — คืน 'ok' | 'not_found' | 'forbidden' | error */
 export async function inviteMember(workspaceId: string, email: string): Promise<string> {
   if (!supabase) return 'no_supabase';

@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import type { AppData, PageId } from '../types';
 import { isSupabaseEnabled, supabase } from '../lib/supabase';
+import { askAgent, type AgentResponse } from '../lib/agentClient';
 
 interface Props {
   activePage: PageId;
   data: AppData;
+  /** ตัวแยกผู้เช่าของ AI agent (workspace/user id) — กันประวัติแชทปนข้ามผู้ใช้ */
+  agentId?: string;
 }
 
 // ป้ายชื่อ + บริบท + คำสั่งลัด ของแต่ละหน้า (AI agent รู้ว่ากำลังช่วยขั้นตอนไหน)
@@ -29,7 +32,7 @@ const PAGE_INFO: Record<PageId, { label: string; prompts: string[]; context: (d:
   iso9001: { label: 'ISO 9001:2015 QMS', prompts: ['สรุปสถานะการรับรอง ISO', 'เสนอวิธีแก้ NC ที่เปิดอยู่', 'แนะนำการเตรียมตรวจ Internal Audit'], context: d => `ISO QMS: ${d.iso9001?.clauses?.filter(c => c.status === 'green').length ?? 0}/${d.iso9001?.clauses?.length ?? 0} ข้อผ่าน` },
 };
 
-export default function AiAssist({ activePage, data }: Props) {
+export default function AiAssist({ activePage, data, agentId }: Props) {
   const [open, setOpen] = useState(false);
   const [instruction, setInstruction] = useState('');
   const [busy, setBusy] = useState(false);
@@ -38,20 +41,32 @@ export default function AiAssist({ activePage, data }: Props) {
 
   const info = PAGE_INFO[activePage];
 
+  /** เรียกผ่าน Supabase Edge Function `ai-assist` (fallback / host ที่ไม่ใช่ CF Workers) */
+  async function askViaSupabase(q: string): Promise<AgentResponse> {
+    if (!isSupabaseEnabled || !supabase) {
+      throw new Error('ไม่มี AI backend — deploy บน Cloudflare Workers หรือเปิดใช้ Supabase + ฟังก์ชัน ai-assist (ดู supabase/README.md)');
+    }
+    const { data: res, error } = await supabase.functions.invoke('ai-assist', {
+      body: { page: activePage, pageLabel: info.label, instruction: q, context: info.context(data) },
+    });
+    if (error) throw error;
+    return { summary: res?.summary ?? '', suggestions: res?.suggestions ?? [] };
+  }
+
   async function ask(text: string) {
     const q = text.trim();
     if (!q) return;
-    if (!isSupabaseEnabled || !supabase) {
-      setError('AI Agent ต้องเปิดใช้ Supabase + deploy ฟังก์ชัน ai-assist (ตั้ง ANTHROPIC_API_KEY) ก่อน — ดู supabase/README.md');
-      return;
-    }
     setBusy(true); setError(null); setResult(null);
     try {
-      const { data: res, error } = await supabase.functions.invoke('ai-assist', {
-        body: { page: activePage, pageLabel: info.label, instruction: q, context: info.context(data) },
-      });
-      if (error) throw error;
-      setResult({ summary: res?.summary ?? '', suggestions: res?.suggestions ?? [] });
+      let res: AgentResponse;
+      // 1) ลอง Cloudflare Agent ก่อน (WebSocket → Durable Object; ทำงานเมื่อ deploy บน CF Workers)
+      try {
+        res = await askAgent({ text: q, page: activePage, pageLabel: info.label, context: info.context(data), agentId });
+      } catch {
+        // 2) fallback → Supabase Edge Function
+        res = await askViaSupabase(q);
+      }
+      setResult(res);
     } catch (e) {
       setError('เรียก AI ไม่สำเร็จ: ' + ((e as Error).message || 'error'));
     } finally {

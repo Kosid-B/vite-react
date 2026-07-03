@@ -23,6 +23,13 @@ export default tseslint.config(
         'warn',
         { allowConstantExport: true },
       ],
+      // ยอมรับ arg/var/catch ที่ตั้งใจไม่ใช้ ถ้าขึ้นต้นด้วย _ (สอดคล้องกับ tsc noUnusedParameters)
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
+      ],
+      // อนุญาต catch {} ว่าง — best-effort swallow (localStorage/JSON parse) เป็น pattern ตั้งใจ
+      'no-empty': ['error', { allowEmptyCatch: true }],
     },
   },
 )

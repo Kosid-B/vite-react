@@ -1,9 +1,0 @@
-# Disabled — not needed for this project
-name: Node.js Package
-on:
-  workflow_dispatch:
-jobs:
-  placeholder:
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo "This workflow is disabled."

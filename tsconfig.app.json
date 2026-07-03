@@ -20,5 +20,8 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  // ไฟล์ฝั่ง Cloudflare Worker คอมไพล์แยกใน tsconfig.worker.json (ใช้ workers types)
+  // wrangler ใช้ esbuild ของตัวเอง deploy โค้ดส่วนนี้ — ไม่พึ่ง tsc frontend
+  "exclude": ["src/server.ts", "src/agent"]
 }

@@ -18,9 +18,10 @@ interface Props {
   activeWs?: string | null;
   onSwitchWs?: (id: string) => void;
   onCreateWs?: (name: string) => void;
+  onDeleteWs?: (id: string) => void;
 }
 
-export default function Sidebar({ activePage, onNavigate, doneCount, totalActions, isOpen, onClose, onExport, onImportFile, userEmail, onSignOut, workspaces, activeWs, onSwitchWs, onCreateWs }: Props) {
+export default function Sidebar({ activePage, onNavigate, doneCount, totalActions, isOpen, onClose, onExport, onImportFile, userEmail, onSignOut, workspaces, activeWs, onSwitchWs, onCreateWs, onDeleteWs }: Props) {
   const pct = totalActions > 0 ? Math.round((doneCount / totalActions) * 100) : 0;
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -38,6 +39,15 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
             </select>
             <button className="ws-new" title="สร้างบริษัท/เวิร์กสเปซใหม่"
               onClick={() => { const n = window.prompt('ชื่อบริษัท/เวิร์กสเปซใหม่'); if (n && onCreateWs) onCreateWs(n); }}>＋</button>
+            {onDeleteWs && activeWs && (
+              <button className="ws-del" title="ลบเวิร์กสเปซนี้ถาวร"
+                onClick={() => {
+                  const ws = workspaces?.find(w => w.id === activeWs);
+                  if (ws && window.confirm(`ลบเวิร์กสเปซ "${ws.name}" ถาวร?\nข้อมูลทั้งหมด (สมาชิก + แผนธุรกิจ + ประวัติ AI) จะถูกลบและกู้คืนไม่ได้`)) {
+                    onDeleteWs(activeWs);
+                  }
+                }}>🗑</button>
+            )}
           </div>
         )}
       </div>

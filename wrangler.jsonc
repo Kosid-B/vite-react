@@ -21,8 +21,6 @@
       "tag": "v1",
       "new_sqlite_classes": ["CeoAiAgent"]
     }
-  ],
-  "vars": {
-    "ANTHROPIC_API_KEY": ""
-  }
+  ]
+  // ANTHROPIC_API_KEY ตั้งเป็น secret (ไม่ใช่ var) ด้วย:  npx wrangler secret put ANTHROPIC_API_KEY
 }

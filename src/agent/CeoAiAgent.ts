@@ -92,7 +92,7 @@ export class CeoAiAgent extends Agent<Env> {
       // Persist to history
       this.history = [
         ...messages,
-        { role: 'assistant', content: raw },
+        { role: 'assistant' as const, content: raw },
       ].slice(-20);
 
       connection.send(JSON.stringify({ type: 'response', ...parsed }));
@@ -101,9 +101,16 @@ export class CeoAiAgent extends Agent<Env> {
     }
   }
 
+  // ล้างประวัติแชท (PDPA right-to-erasure — เรียกตอนลบ workspace ที่ผูก agentId นี้; control 8.10)
+  @callable()
+  async clearHistory(): Promise<{ ok: true }> {
+    this.history = [];
+    return { ok: true };
+  }
+
   // REST endpoint — callable from non-WS clients
   @callable()
-  async ask(text: string, page = '', pageLabel = '', context = ''): Promise<{ summary: string; suggestions: string[] }> {
+  async ask(text: string, _page = '', pageLabel = '', context = ''): Promise<{ summary: string; suggestions: string[] }> {
     const userContent = [pageLabel && `[หน้า: ${pageLabel}]`, context && `[บริบท: ${context}]`, text].filter(Boolean).join('\n');
 
     const res = await fetch('https://api.anthropic.com/v1/messages', {

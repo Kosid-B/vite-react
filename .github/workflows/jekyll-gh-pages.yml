@@ -1,9 +1,0 @@
-# Disabled — Vite build handled by deploy.yml
-name: Deploy Jekyll with GitHub Pages dependencies preinstalled
-on:
-  workflow_dispatch:
-jobs:
-  placeholder:
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo "This workflow is disabled. Use deploy.yml instead."
