@@ -29,3 +29,22 @@ dist-ssr
 # local env
 .env
 .env.local
+
+# ===== ไฟล์ลับ / ความลับ — ห้าม commit เด็ดขาด =====
+Project key.txt
+*key*.txt
+RECOVERY-CODES*
+factory_access.png
+*.pem
+*.key
+secrets*
+# credentials ที่อาจถูกวางไว้ชั่วคราว
+**/service-role*
+**/*serviceaccount*
+
+# ===== build / temp artifacts =====
+.wrangler/
+supabase/.temp/
+
+# ===== เอกสารอ้างอิง / สกิล / สกรีนช็อต (เก็บบนดิสก์ ไม่ขึ้น git) =====
+reference/
