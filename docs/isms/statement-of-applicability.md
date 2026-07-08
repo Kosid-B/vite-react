@@ -128,7 +128,7 @@
 | 8.28 | Secure coding | ใช่ | ✅ | gitleaks secret scanning + `npm audit` ใน CI (`security-scan.yml`) | R7 |
 | 8.29 | Security testing in development and acceptance | ใช่ | 🟡 | **มี security test รันซ้ำได้** [security_checks.sql](../../supabase/tests/security_checks.sql) (5 checks: anon RPC/RLS/authenticated/storage/lead_count) — เหลือเพิ่มเข้า CI + test เชิงลึก | — |
 | 8.30 | Outsourced development | ไม่ใช่ | ⚪ | ไม่มีการจ้าง dev ภายนอก (เท่าที่ตรวจพบ) | — |
-| 8.31 | Separation of dev/test/prod | ใช่ | 🟡 | **สร้าง dev project แล้ว** `ceo-ai-thailand-dev` (`oudykxmtrnjeskglaluh`) แยกจาก prod สมบูรณ์ 2026-07-07 — เหลือ apply schema + สลับ `.env` dev (R15) | R15 |
+| 8.31 | Separation of dev/test/prod | ใช่ | ✅ | **dev project แยกสมบูรณ์** `ceo-ai-thailand-dev` (`oudykxmtrnjeskglaluh`, สิงคโปร์, free) — apply schema ครบ 2026-07-08 (27 tables / 14 functions / RLS + grants ตรง prod, ยืนยัน `lead_count→anon`=true) แยกทั้ง DB และ frontend env จาก prod (R15 ปิด) · เหลือฝั่ง user สลับ `.env` local ชี้ dev | R15 |
 | 8.32 | Change management | ใช่ | 🟡 | มี git branch + PR workflow แต่ไม่มี CODEOWNERS/branch protection ยืนยันได้ | — |
 | 8.33 | Test information | ไม่ใช่ | ⚪ | Seed data ที่พบ (`0018_tis_write_policies_and_seed.sql`) เป็น catalog data ไม่ใช่ PII จริง; จะเกี่ยวข้องเมื่อมี dev env แยก (8.31) | R15 |
 | 8.34 | Protection during audit testing | ใช่ | 🟡 | นโยบายป้องกันระหว่าง audit [technical-security-controls.md](technical-security-controls.md) §8.34 (scope/read-only/backup/off-peak) — เหลือ audit จริง | — |
@@ -142,9 +142,10 @@
 | 5 — Organizational | 37 | 1 | 36 | 0 | 0 |
 | 6 — People | 8 | 1 | 7 | 0 | 0 |
 | 7 — Physical | 14 | 6 | 5 | 0 | 3 |
-| 8 — Technological | 34 | 10 | 17 | 0 | 7 |
-| **รวม** | **93** | **18** | **65** | **0** | **10** |
+| 8 — Technological | 34 | 11 | 16 | 0 | 7 |
+| **รวม** | **93** | **19** | **64** | **0** | **10** |
 
+**เวอร์ชัน 2.8 (2026-07-08):** apply dev schema ครบ (27 tables/14 functions/RLS/grants ตรง prod) + ดึง dev anon key ผ่าน MCP → **8.31 = ✅** (dev/test/prod แยกจริงทั้ง DB+frontend, R15 ปิด) · ✅ 19 · 🟡 64 · ⚪ 10
 **เวอร์ชัน 2.7 (2026-07-07):** สร้าง dev project (R15) → 8.31 = 🟡 · **🔴 = 0 แล้ว! ทุก control ที่ applicable มีเอกสาร/มาตรการรองรับครบ** (เหลือ operational execution — ลายเซ็น, DPA, drill, audit) · ✅ 18 · 🟡 65 · ⚪ 10
 **เวอร์ชัน 2.6 (2026-07-07):** กลุ่ม E — เจ้าของยืนยันกายภาพหน้างาน (co-working) → 7.2/7.3/7.5/7.8/7.13 = ✅, 7.4 = 🟡 (รอยืนยัน CCTV) · **🔴 เหลือเพียง 1 = 8.31 (dev/staging, R15)** · ✅ เพิ่มเป็น 18
 **เวอร์ชัน 2.5 (2026-07-07):** ทำกลุ่ม F — 6 controls (8.6,8.11,8.16,8.26,8.29,8.34) จาก 🔴→🟡 ด้วย [technical-security-controls.md](technical-security-controls.md) + [security_checks.sql](../../supabase/tests/security_checks.sql) (security test รันซ้ำได้) · **🔴 รวมลดเหลือ 7** = หมวด 7 กายภาพ 6 (รอเจ้าของสำรวจ) + 8.31 dev/staging (R15)
