@@ -36,6 +36,7 @@ const Team = lazy(() => import('./pages/Team'));
 const Admin = lazy(() => import('./pages/Admin'));
 const Marketing = lazy(() => import('./pages/Marketing'));
 const ISO9001 = lazy(() => import('./pages/ISO9001'));
+const ISMS = lazy(() => import('./pages/ISMS'));
 const CaseStudies = lazy(() => import('./pages/CaseStudies'));
 const Factory = lazy(() => import('./pages/Factory'));
 const Analytics = lazy(() => import('./pages/Analytics'));
@@ -102,6 +103,7 @@ function migrate(parsed: AppData): AppData {
   if (!parsed.feedback) parsed.feedback = DEFAULT_DATA.feedback;
   if (!parsed.gtmAuditChecks) parsed.gtmAuditChecks = DEFAULT_DATA.gtmAuditChecks;
   if (!parsed.iso9001) parsed.iso9001 = DEFAULT_DATA.iso9001;
+  if (!parsed.isms) parsed.isms = DEFAULT_DATA.isms;
   if (!parsed.sipoc) parsed.sipoc = DEFAULT_DATA.sipoc;
   if (!parsed.factory) {
     parsed.factory = DEFAULT_DATA.factory!;
@@ -394,6 +396,11 @@ export default function App() {
           canAccess(data, 'iso9001')
             ? <ISO9001 data={data} onUpdate={updateData} />
             : <UpgradeWall page="iso9001" data={data} onNavigate={setActivePage} />
+        )}
+        {activePage === 'isms' && (
+          canAccess(data, 'isms')
+            ? <ISMS data={data} onUpdate={updateData} />
+            : <UpgradeWall page="isms" data={data} onNavigate={setActivePage} />
         )}
         {activePage === 'cases' && <CaseStudies />}
         {activePage === 'analytics' && (

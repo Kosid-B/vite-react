@@ -31,6 +31,7 @@ export const PAGE_MIN_PLAN: Partial<Record<PageId, PlanId>> = {
   market:    'growth',
   team:      'growth',
   iso9001:   'growth',
+  isms:      'scale',  // AI ISMS (ISO 27001) — มูลค่าสูง ผู้ซื้อคือธุรกิจที่ต้องผ่าน vendor security review
   analytics: 'growth',
   sipoc:     'growth', // SIPOC Process — ฟีเจอร์ในแพ็กเกจเสียเงิน
   admin:     'scale',

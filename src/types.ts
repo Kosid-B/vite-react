@@ -458,6 +458,100 @@ export interface ISO9001Data {
   qualityObjectives: string[];
 }
 
+/* ===== ISO/IEC 27001:2022 — AI ISMS ===== */
+
+/** หมวด Annex A: 5=องค์กร 6=บุคลากร 7=กายภาพ 8=เทคโนโลยี */
+export type AnnexCategory = 5 | 6 | 7 | 8;
+
+/** มาตรการใน catalog (ข้อมูลคงที่ ไม่เก็บสถานะ) */
+export interface AnnexControl {
+  id: string;
+  category: AnnexCategory;
+  title: string;
+  titleTh: string;
+  /** เป็น control ใหม่ใน ฉบับ 2022 (11 ข้อ) */
+  isNew?: boolean;
+}
+
+/** ข้อกำหนด ISMS ข้อ 4–10 ใน catalog */
+export interface ISMSClause {
+  id: string;
+  title: string;
+}
+
+/** โปรไฟล์ธุรกิจ — 10 คำตอบที่ derive ความเกี่ยวข้องของทั้ง 93 controls */
+export interface OrgProfile {
+  hasServerRoom: boolean;
+  hasOnPremNetwork: boolean;
+  managesOwnOS: boolean;
+  outsourcesDev: boolean;
+  usesRealDataInTest: boolean;
+  hasEmployees: boolean;
+  processesPII: boolean;
+  usesCloudSuppliers: boolean;
+  developsSoftware: boolean;
+  needsCertification: boolean;
+}
+
+/** ✅ นำไปใช้แล้ว · 🟡 บางส่วน · 🔴 ยังไม่ทำ · ⚪ ไม่นำไปใช้ */
+export type SoAStatus = 'implemented' | 'partial' | 'gap' | 'excluded';
+
+/**
+ * หนึ่งแถวใน Statement of Applicability (ข้อ 6.1.3 d)
+ * มาตรฐานบังคับให้มี: นำไปใช้หรือไม่ · เหตุผลที่ใช้/ไม่ใช้ · สถานะการนำไปปฏิบัติ
+ */
+export interface SoAControl {
+  id: string;
+  applicable: boolean;
+  status: SoAStatus;
+  /** เหตุผลการนำไปใช้ หรือการไม่นำไปใช้ (บังคับโดยมาตรฐาน) */
+  justification: string;
+  evidence: string;
+  riskIds: string[];
+  owner: string;
+  /** ระบบ/AI เป็นผู้ตัดสินให้ — ต้องมีคนยืนยันก่อนถือเป็นหลักฐานสมบูรณ์ */
+  aiGenerated: boolean;
+  /** ผู้ยืนยัน — ว่างแปลว่ายังไม่ผ่านการอนุมัติโดยมนุษย์ */
+  approvedBy: string;
+  approvedAt: string;
+  /** query/log/ไฟล์ที่ AI Auditor ใช้ตัดสิน — ให้ผู้ตรวจตรวจซ้ำได้ */
+  evidenceRefs: string[];
+}
+
+/** ความเสี่ยงตาม ISO 27005 (likelihood × impact) */
+export interface ISMSRisk {
+  id: string;
+  description: string;
+  /** ผลกระทบต่อ C / I / A */
+  cia: string;
+  likelihood: 1 | 2 | 3;
+  impact: 1 | 2 | 3;
+  treatment: 'modify' | 'retain' | 'avoid' | 'share';
+  controlIds: string[];
+  owner: string;
+  status: 'open' | 'in_progress' | 'closed';
+  note: string;
+}
+
+export interface ISMSData {
+  enabled: boolean;
+  scope: string;
+  ismsPolicy: string;
+  certBody: string;
+  certExpiry: string;
+  nextAuditDate: string;
+  /** ตอบครบแล้วหรือยัง — ใช้ตัดสินว่าจะโชว์ wizard */
+  profileCompleted: boolean;
+  profile: OrgProfile;
+  clauses: ISOClauseCheck[];
+  soa: SoAControl[];
+  risks: ISMSRisk[];
+  nonconformities: Nonconformity[];
+  documents: ISODocument[];
+  audits: InternalAudit[];
+  objectives: string[];
+}
+
 export interface AppData {
   stages: Stage[];
   personas: Persona[];
@@ -476,11 +570,12 @@ export interface AppData {
   feedback: FeedbackAnalysis;
   gtmAuditChecks?: boolean[];
   iso9001?: ISO9001Data;
+  isms?: ISMSData;
   factory?: FactoryData;
   sipoc?: SipocProcess[];
 }
 
-export type PageId = 'dashboard' | 'journey' | 'funnel' | 'roi' | 'personas' | 'content' | 'actions' | 'aisearch' | 'bmc' | 'aicompany' | 'billing' | 'vrio' | 'market' | 'team' | 'admin' | 'roadmap' | 'marketing' | 'iso9001' | 'cases' | 'analytics' | 'factory' | 'sipoc' | 'storefront' | 'trade';
+export type PageId = 'dashboard' | 'journey' | 'funnel' | 'roi' | 'personas' | 'content' | 'actions' | 'aisearch' | 'bmc' | 'aicompany' | 'billing' | 'vrio' | 'market' | 'team' | 'admin' | 'roadmap' | 'marketing' | 'iso9001' | 'isms' | 'cases' | 'analytics' | 'factory' | 'sipoc' | 'storefront' | 'trade';
 
 /* ===== Factory / โรงงานอัจฉริยะ ===== */
 export type MachineStatus = 'running' | 'idle' | 'maintenance' | 'breakdown';

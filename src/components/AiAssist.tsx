@@ -30,6 +30,22 @@ const PAGE_INFO: Record<PageId, { label: string; prompts: string[]; context: (d:
   admin: { label: 'ผู้ดูแลระบบ', prompts: ['สรุปภาพรวมการใช้งานระบบ'], context: () => 'หน้าผู้ดูแลระบบ' },
   marketing: { label: 'กลยุทธ์การตลาด', prompts: ['วิเคราะห์ช่องทางที่ดีที่สุด', 'เสนอแคมเปญที่ควรทำถัดไป', 'วิธีลด CAC'], context: d => `งบ ${d.marketing?.monthlyBudget ?? 0} บาท, ${d.marketing?.channels?.length ?? 0} ช่องทาง` },
   iso9001: { label: 'ISO 9001:2015 QMS', prompts: ['สรุปสถานะการรับรอง ISO', 'เสนอวิธีแก้ NC ที่เปิดอยู่', 'แนะนำการเตรียมตรวจ Internal Audit'], context: d => `ISO QMS: ${d.iso9001?.clauses?.filter(c => c.status === 'green').length ?? 0}/${d.iso9001?.clauses?.length ?? 0} ข้อผ่าน` },
+  isms: {
+    label: 'AI ISMS · ISO 27001',
+    prompts: [
+      'ร่างเหตุผล (justification) ให้มาตรการที่ยังไม่ได้กรอก',
+      'ประเมินความเสี่ยงของระบบเราตาม ISO 27005',
+      'มาตรการใดควรทำก่อนเพื่อผ่าน vendor security review',
+    ],
+    context: d => {
+      const soa = d.isms?.soa ?? [];
+      const n = (s: string) => soa.filter(x => x.status === s).length;
+      const unapproved = soa.filter(x => x.aiGenerated && !x.approvedBy).length;
+      const openNC = (d.isms?.nonconformities ?? []).filter(x => x.status === 'open').length;
+      const openRisk = (d.isms?.risks ?? []).filter(r => r.status !== 'closed').length;
+      return `SoA (93 controls): นำไปใช้แล้ว ${n('implemented')} · บางส่วน ${n('partial')} · ยังไม่ทำ ${n('gap')} · ไม่นำไปใช้ ${n('excluded')} | รอมนุษย์ยืนยัน ${unapproved} | ความเสี่ยงเปิด ${openRisk} | NC เปิด ${openNC}`;
+    },
+  },
   cases: { label: 'Case Studies', prompts: ['สรุปบทเรียนจาก Tencent', 'แนะนำ Mission Prompt สำหรับ SaaS ไทย', 'เปรียบเทียบกลยุทธ์ M&A กับธุรกิจของเรา'], context: () => 'หน้า Case Studies — บทเรียนธุรกิจจาก Tencent & Mission-Driven AI' },
   analytics: { label: 'SaaS Analytics', prompts: ['วิเคราะห์ LTV:CAC ของเราเทียบ benchmark', 'แนะนำวิธีลด churn rate', 'เสนอกลยุทธ์เพิ่ม MRR ไตรมาสนี้'], context: d => `แผน: ${d.subscription.plan}, สถานะ: ${d.subscription.status}, invoices: ${d.subscription.invoices.length} รายการ` },
   factory: { label: 'โรงงานอัจฉริยะ', prompts: ['วิเคราะห์ OEE และเสนอวิธีเพิ่มประสิทธิภาพ', 'หาต้นเหตุของเสียและแนวทางแก้ไข', 'เสนอแผน Lean / Kaizen ที่ควรทำต่อไป'], context: d => `โรงงาน: ${d.factory?.name ?? '-'}, เครื่องจักร: ${d.factory?.machines.length ?? 0}, OEE เฉลี่ย: ${d.factory ? Math.round(d.factory.machines.reduce((s, m) => s + m.oee, 0) / Math.max(1, d.factory.machines.length)) : 0}%` },
