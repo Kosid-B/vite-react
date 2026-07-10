@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { track } from '../lib/analytics';
+import LegalLinks from '../components/LegalLinks';
+import IsmsBadge from '../components/IsmsBadge';
 
 interface Props {
   onGetStarted: () => void;
@@ -142,7 +144,7 @@ export default function LandingPage({ onGetStarted }: Props) {
             จ้าง AI พนักงานตัวแรกของคุณ — ฟรี 15 วัน
           </button>
           <div style={{ marginTop: 12, color: C.slate5, fontSize: 13 }}>
-            เหลือสิทธิ์จ้างงานวันนี้อีก <strong style={{ color: C.amber4 }}>8 บริษัท</strong>
+            ไม่ต้องใช้บัตรเครดิต · เริ่มฟรี 15 วัน · ยกเลิกได้ทุกเมื่อ
           </div>
           <a
             href="/shop"
@@ -308,6 +310,9 @@ export default function LandingPage({ onGetStarted }: Props) {
         โทร <a href="tel:08178177773" style={{ color: C.cyan4, textDecoration: 'none', fontWeight: 600 }}>081-7817-7773</a>
         <br />
         © 2026 CEO AI Thailand · ceoaithailand.org · B. Training Consultant Co., Ltd.
+        <br />
+        <LegalLinks linkStyle={{ color: C.slate5, textDecoration: 'none' }} />
+        <div style={{ marginTop: 16 }}><IsmsBadge /></div>
       </footer>
     </div>
   );

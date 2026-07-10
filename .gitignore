@@ -53,3 +53,4 @@ supabase/.temp/
 # data backups & office temp files (PII/junk - never commit)
 backup-*.json
 ~$*
+content-prototype-seed.json

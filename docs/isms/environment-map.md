@@ -74,16 +74,8 @@
 ├─ GitHub Actions (deploy.yml) ────────────────────────────────────
 │ Secrets           : VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, CLOUDFLARE_* 
 │ ⚠️ ต้องเช็คว่าค่าจริงชี้ waigsnxhrlwtiotspaim (ถ้า build ผ่าน Actions)
-├─ CEO AI Thailand — Dev/staging (R15 ปิด 2026-07-08) ─────────────
-│ Supabase project  : oudykxmtrnjeskglaluh  (org vercel_icfg_... · Free)  ✅ dev แยกจริง
-│ URL               : https://oudykxmtrnjeskglaluh.supabase.co
-│ Schema            : apply ครบ 2026-07-08 (18 main-app migrations, ข้าม cron/TIS, รวม 0024)
-│                     → 27 tables / 14 functions / RLS + grants ตรง prod (lead_count→anon=true)
-│ anon key          : ref=oudykxmtrnjeskglaluh (public โดยดีไซน์ · ดึงผ่าน MCP get_publishable_keys)
-│ เข้าถึงผ่าน MCP    : ✅ (org vercel_icfg_...)
 ├─ Dev/local ──────────────────────────────────────────────────────
-│ .env เป้าหมาย      : ชี้ oudykxmtrnjeskglaluh (dev) — เลิกต่อ prod ตรง (แก้ต้นเหตุ R15/R13)
-│ กติกา              : .env ห้าม commit · anon key = public · ทดสอบ/debug บน dev เท่านั้น
+│ .env ปัจจุบัน      : ชี้ waigsnxhrlwtiotspaim (ระวัง — local dev ต่อ prod จริงตรง)
 └──────────────────────────────────────────────────────────────────
 ```
 

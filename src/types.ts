@@ -16,6 +16,8 @@ export interface Persona {
   bg: string;
   tc: string;
   quote: string;
+  pains?: string[];  // Pain Points — ปัญหา/ความเจ็บปวดที่ลูกค้าเจอ (Value Proposition Canvas)
+  gains?: string[];  // Gain Points — สิ่งที่ลูกค้าอยากได้/ผลลัพธ์ที่ต้องการ
   goal: string[];
   fear: string[];
   search: string[];
@@ -229,6 +231,7 @@ export interface AICompany {
   competencyMap: RoleCompetency[]; // HRD กำหนด Competency Level ต่อตำแหน่ง
   toolOwners?: Record<string, string>; // toolId → agentId — C-level ที่ CEO มอบหมายให้ดูแลเครื่องมือแต่ละตัว
   productDesc?: string; // บอร์ดอธิบายผลิตภัณฑ์/บริการของบริษัท (ใช้ให้ CEO ร่าง BMC)
+  productVp?: string;   // Value Proposition — คุณค่าหลัก (ทำก่อน BMC ตามหลัก MIT: ลูกค้าได้อะไร ลด pain เพิ่ม gain)
   productDbd?: string;  // หมวดผลิตภัณฑ์/บริการตาม DBD (TSIC) — ใช้จัดกลุ่มใน Marketplace และงานการตลาด
   bmcDraft?: { bmc: BMCData; note: string; proposedAt: string }; // ร่าง BMC จาก CEO รอบอร์ดอนุมัติ
 }
@@ -326,6 +329,26 @@ export interface WinStory {
   lessons: string[];
   whyItMatters: string;
   documentedBy: string;
+}
+
+/* ===== Case Study (Admin นำเข้าเอง — เก็บใน AppData ต่อ workspace) ===== */
+export interface CaseStudyExample { label: string; prompt: string; api: string; }
+export interface CaseStudyLesson { icon?: string; title?: string; body: string; }
+export interface CaseStudy {
+  id: string;
+  title: string;
+  lessons: CaseStudyLesson[];
+  tag?: string;
+  company?: string;
+  industry?: string;
+  origin?: string;
+  result?: string;
+  color?: string;
+  keyLesson?: string;
+  applyTo?: string[];
+  examples?: CaseStudyExample[];
+  source?: 'form' | 'json' | 'notebooklm' | string; // ช่องทางที่นำเข้า
+  createdAt?: string;
 }
 
 /* ===== Feedback Analysis ===== */
@@ -566,6 +589,7 @@ export interface AppData {
   marketplace: Marketplace;
   roadmap: RoadmapItem[];
   winStories: WinStory[];
+  caseStudies?: CaseStudy[]; // Case Study ที่แอดมินนำเข้าเอง (แสดงต่อท้ายชุด built-in ในหน้า Case Studies)
   marketing: MarketingStrategy;
   feedback: FeedbackAnalysis;
   gtmAuditChecks?: boolean[];
@@ -573,9 +597,44 @@ export interface AppData {
   isms?: ISMSData;
   factory?: FactoryData;
   sipoc?: SipocProcess[];
+  visitedMarket?: boolean; // เข้าหน้าตลาด/หน้าร้านแล้ว — ใช้ติ๊ก Quest "เข้าตลาดธุรกิจ"
+  visitedPages?: PageId[]; // หน้าที่เคยเปิดแล้ว — ใช้ติ๊กความคืบหน้าใน Journey Guide (ตัวนำทาง gamification)
+  journeyHidden?: boolean;  // ผู้ใช้ซ่อนตัวนำทาง Journey Guide
+  finance?: FinanceEntry[]; // รายรับ-รายจ่ายที่กรอกเอง — ขับเศรษฐกิจเมืองบริษัท (SIM)
+  // ===== รางวัลจากเกมเมืองบริษัท (SIM) =====
+  claimedRewards?: string[];              // id รางวัลที่รับแล้ว
+  coupon?: { pct: number; reason: string }; // ส่วนลดค่าแพ็กเกจล่าสุด (เก็บ % สูงสุด)
+  featuredVoucherDays?: number;           // สิทธิ์ดันร้านขึ้น "แนะนำ" สะสม (วัน)
+  cityUnlocks?: string[];                 // ของปลดล็อกในเกม (cosmetic)
+  streak?: { count: number; lastDay: string }; // ส่วนต่อเนื่องรายวัน (ทำงานจริงในแอป)
+  proMode?: boolean;                      // โหมดโปร — ซ่อนองค์ประกอบเกมบน Dashboard
+  // CMO วิเคราะห์ตลาด+กลุ่มลูกค้า (Segmentation) รายสัปดาห์ทุกวันศุกร์ (ดึงข้อมูลตลาดจริง)
+  cmoMarket?: { analysis: string; webUsed: boolean; updatedAt: string; weekTag: string };
+  // C-Level ทุกตำแหน่งวิเคราะห์ + รายงานผลต่อ CEO ทุกวันศุกร์
+  cLevelReports?: { weekTag: string; items: { agentId: string; role: string; name: string; color?: string; analysis: string; at: string }[] };
+  // CMO หาข้อมูลตลาดไทย (ประชากร/Gen/พื้นที่) → กลยุทธ์เสนอ CEO พิจารณาเสนอบอร์ด
+  cmoInsight?: { analysis: string; webUsed: boolean; updatedAt: string; weekTag: string };
+  // CMO ตั้งทีมขาย (Sales) → แผนดำเนินงานทีมขายจาก pipeline จริง
+  cmoSales?: { plan: string; webUsed: boolean; updatedAt: string };
+  // CMO สร้าง Personal Brand ของบริษัท (persona/voice/pillars/ช่องทาง) — ปรับด้วย agent
+  cmoBrand?: { kit: string; webUsed: boolean; updatedAt: string };
+  // CMO พิสูจน์ไอเดียก่อนลงทุนสร้าง (VRIO/JTBD/TAM-SAM-SOM/Kill-Pivot) → GO/PIVOT/KILL
+  cmoValidation?: { idea: string; report: string; verdict: 'go' | 'pivot' | 'kill' | ''; webUsed: boolean; updatedAt: string };
+  // Pulse & A/B — วัด "อะไรทำให้อยากใช้งานต่อ" แบบโปร่งใส (opt-in, ไม่ระบุตัวตน) — ดู lib/experiments.ts
+  experiments?: import('./lib/experiments').ExperimentsState;
 }
 
-export type PageId = 'dashboard' | 'journey' | 'funnel' | 'roi' | 'personas' | 'content' | 'actions' | 'aisearch' | 'bmc' | 'aicompany' | 'billing' | 'vrio' | 'market' | 'team' | 'admin' | 'roadmap' | 'marketing' | 'iso9001' | 'isms' | 'cases' | 'analytics' | 'factory' | 'sipoc' | 'storefront' | 'trade';
+/* ===== การเงินธุรกิจ (ขับเมืองบริษัท) ===== */
+export interface FinanceEntry {
+  id: string;
+  label: string;
+  amount: number;                 // บาท (จำนวนบวก)
+  kind: 'revenue' | 'expense';
+  date: string;                   // yyyy-mm-dd
+  recurring?: boolean;            // รายการรายเดือนซ้ำ
+}
+
+export type PageId = 'dashboard' | 'journey' | 'funnel' | 'roi' | 'personas' | 'content' | 'actions' | 'aisearch' | 'bmc' | 'aicompany' | 'billing' | 'vrio' | 'market' | 'team' | 'admin' | 'roadmap' | 'marketing' | 'iso9001' | 'isms' | 'cases' | 'analytics' | 'factory' | 'sipoc' | 'storefront' | 'trade' | 'city' | 'citytrade' | 'citylevelup' | 'pulse';
 
 /* ===== Factory / โรงงานอัจฉริยะ ===== */
 export type MachineStatus = 'running' | 'idle' | 'maintenance' | 'breakdown';

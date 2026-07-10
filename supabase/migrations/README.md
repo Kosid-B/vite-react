@@ -14,14 +14,19 @@ migration ต่อไปนี้เป็นของ **TIS Automate (project 
 ## 🚫 ห้าม `supabase db push` กับ prod/dev ตรงๆ
 เพราะจะลาก 0016/0017/0018 (TIS) ไป apply ผิดโปรเจกต์ → สร้างตาราง TIS ที่ไม่ควรมี
 - **แก้ prod/dev** → ใช้ MCP `apply_migration` / SQL Editor เฉพาะไฟล์ที่ต้องการ หรือ `migration repair` (ดูประวัติการ reconcile ใน environment-map)
-- prod (`waigsnxhrlwtiotspaim`) migration history reconcile แล้ว 2026-07-07: applied 0001–0015, 0018–0024 (0016/0017 ว่าง = ถูกต้อง)
-  - หมายเหตุ: 0018 ถูก mark applied บน prod จาก history เดิม แต่จริง ๆ เป็น TIS — ให้ถือว่า no-op บน prod
+- dev (`oudykxmtrnjeskglaluh`) — apply แล้ว ยืนยันสด ดู [NC-01-migration-verification.md](../../docs/isms/NC-01-migration-verification.md)
+- prod (`waigsnxhrlwtiotspaim`) — **ยังยืนยัน migration history ไม่ได้จากที่นี่** (ไม่อยู่ใน MCP ที่เชื่อมอยู่) → ห้ามอ้างว่า "applied แล้ว" จนกว่าจะตรวจด้วยสิทธิ์ prod (NC-03)
 - **แผนถาวร:** แยก TIS (โฟลเดอร์ `tis-automate/` + 0016/0017/0018) ออกไป repo ของ TIS เอง เพื่อลบ landmine นี้
 
-## หมายเหตุ config drift (แก้ 2026-07-07)
-- `0024` เดิมอ้างฟังก์ชัน `update_updated_at()` + `delete_workspace()` ที่ **ไม่มี migration ไหนสร้าง** (prod มีของนอก repo)
-  → แก้แล้ว: `0024` เพิ่มนิยาม 2 ฟังก์ชันนี้แบบ idempotent ที่ต้นไฟล์ ให้ repo reproduce prod ได้
+## 🔴 NC-02 — repo ยัง build ใหม่จากศูนย์ไม่ผ่าน (เปิดอยู่)
+`0027_reconcile_prod_rpc_grants.sql` **grant/revoke** บนฟังก์ชัน `delete_workspace(uuid)` และ `update_updated_at()`
+ซึ่ง **ไม่มี migration ไหนใน repo สร้างเลย** (prod มีอยู่จริงแบบนอก repo = config drift, control 8.9)
+→ DB ที่ apply จาก repo ล้วน ๆ จะ **fail ที่ 0027** (`ERROR 42883: function does not exist`)
+
+**ห้ามแก้ด้วยการเขียนนิยามฟังก์ชันขึ้นเอง** — จะเป็นการเดา body ของฟังก์ชันที่ prod ใช้จริง และถ้า `create or replace`
+ถูกรันกับ prod จะ **เขียนทับของจริงเงียบ ๆ** · ทางแก้ที่ถูกคือ **export นิยามจริงจาก prod**
+(`select pg_get_functiondef(oid) …`) แล้ว commit เป็น migration ที่ลำดับก่อน 0027 — รอสิทธิ์ prod
 
 ## ลำดับ main-app (apply กับ prod/dev)
-`0001–0015`, `0019`, `0020`, `0021`, `0022`, `0023`, `0024`
-(cron: `0004`, `0008` ตั้ง pg_cron — ข้ามได้บน dev)
+`0001–0015`, `0019`–`0028` (ข้าม `0016`/`0017`/`0018` = TIS)
+(cron: `0004`, `0008`, `0021`, `0022` ตั้ง pg_cron — ข้ามได้บน dev)

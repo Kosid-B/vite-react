@@ -22,7 +22,7 @@ Publishable Key : sb_publishable__FxwCTv8Cij9FnS6fxCUig_RczqazCT  (ฝังใ�
 Region          : ap-southeast-1 (สิงคโปร์) · Free tier ฿0/เดือน
 Org             : kosid-btc's projects
 ```
-⚠️ **ห้ามสับสนกับ project หลัก** `rsjbqmnvocvtveelselj` (CEO AI Thailand) — ทุก migration/query
+⚠️ **ห้ามสับสนกับ project หลัก** `waigsnxhrlwtiotspaim` (CEO AI Thailand) — ทุก migration/query
 ของ TIS ต้องยิงที่ `galtbbkcddugnsfkgyqm` เท่านั้น
 
 ## Database Schema (applied ครบแล้ว)
@@ -80,6 +80,10 @@ Local = production backend เดียวกัน (ไม่มี local mode 
 - [ ] Deploy production + subdomain `tis.ceoaithailand.org` (Cloudflare)
 - [ ] Marketing events → funnel dashboard (ตาราง marketing_events พร้อมแล้ว)
 - [ ] Billing/แพ็กเกจ — รอ Payment Gateway ของระบบหลัก
+
+## เอกสารประกอบการขาย/ตรวจ ISO (ใน repo แม่)
+- `../docs/SOP-ACCESS-CONTROL-SSO.md` — SOP ควบคุมการเข้าถึง + นโยบาย SSO/MFA + แบบฟอร์มขอสิทธิ์
+- `../docs/POLICY-ISO27001-DATA-CONTROL.md` — นโยบายควบคุมข้อมูลตาม ISO/IEC 27001 (เอกสารแนบส่งลูกค้า)
 
 ## Workflow / กติกา
 - ห้ามสร้าง `.env` ที่มี secret ใน repo (publishable key ฝังได้ — เป็น public key)

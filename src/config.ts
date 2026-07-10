@@ -19,8 +19,8 @@ export const COMPANY = {
   address: '72/76 หมู่ที่ - ตำบลเนินพระ อำเภอเมืองระยอง จังหวัดระยอง 21000',
   tel: '081-781-7773',
   website: 'https://www.b-tctraining.com/',
-  // ⬇️ ใส่เลขประจำตัวผู้เสียภาษี 13 หลัก เพื่อให้ใบกำกับภาษีสมบูรณ์ตามกฎหมาย
-  taxId: '',
+  // เลขประจำตัวผู้เสียภาษี 13 หลัก (นิติบุคคล) — ใช้ในใบกำกับภาษี + หน้าข้อมูลบริษัท
+  taxId: '0215558006160',
 };
 
 // ช่องทางรับชำระเงิน (แสดงบนหน้าจ่ายเงิน + ใบกำกับภาษี)
@@ -32,4 +32,26 @@ export const PAYMENT = {
   accountNo: '005-3-92560-0', // ⚠️ โปรดยืนยันเลขบัญชีให้ถูกต้อง
   // PromptPay (สำหรับ QR) — ใช้เบอร์/เลขผู้เสียภาษีที่ลงทะเบียนพร้อมเพย์ไว้
   promptpayId: '0817817773',
+  // ⚙️ ชำระออนไลน์อัตโนมัติผ่าน Xendit — เปลี่ยนเป็น true เมื่อ Xendit อนุมัติบัญชี (ผ่าน KYC),
+  //    deploy ฟังก์ชัน create-invoice + xendit-webhook และตั้ง XENDIT keys ครบแล้ว (ดู COMMAND.md)
+  xenditLive: false,
+  // 🔁 ตัดเงินอัตโนมัติทุกงวด (auto-renew · Xendit Recurring API) — เปิดเมื่อ xenditLive แล้ว +
+  //    deploy create-recurring-plan + recurring-webhook และตั้ง webhook URL ใน Xendit dashboard
+  recurringLive: false,
+};
+
+// การเชื่อมต่อที่ User ทำเอง (OAuth) — gate จนกว่าจะตั้งค่า + deploy ครบ (ดู supabase/README.md)
+export const INTEGRATIONS = {
+  // Google Sheets: User เชื่อมบัญชี Google ของตัวเอง → ระบบเขียนรายงานลงชีตของเขา
+  // เปลี่ยนเป็น true เมื่อ: (1) สร้าง OAuth Client ใน Google Cloud + ใส่ googleClientId ด้านล่าง
+  //   (2) deploy ฟังก์ชัน sheets-oauth + sheets-sync (3) ตั้ง secret GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET
+  sheetsLive: false,
+  // OAuth 2.0 Client ID (เป็นค่า public ฝังได้) จาก Google Cloud Console → Credentials
+  googleClientId: '',
+  // เส้นทาง callback ที่ต้องลงทะเบียนใน Google Cloud (Authorized redirect URI)
+  googleRedirectPath: '/oauth/google',
+  // theossphere → CEO AI Context Handoff (แผน 24 ขั้น → pre-fill บริษัท AI)
+  // เปลี่ยนเป็น true เมื่อ: deploy handoff-import + ตั้ง secret THEOSSPHERE_HANDOFF_SECRET (แชร์กับ theossphere)
+  //   (ดู docs/integrations/theossphere-handoff.md) · route /handoff รับ token แล้ว pre-fill
+  theossphereLive: false,
 };

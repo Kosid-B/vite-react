@@ -3,6 +3,8 @@ import type { AppData, BMCData, PageId } from '../types';
 import { companyXP, getCompanyLevel, COMPANY_LEVELS, QUESTS, ACHIEVEMENTS, ACTIVITY_XP } from '../lib/gamification';
 import DBDSelect from '../components/DBDSelect';
 import FirstDealWidget from '../components/FirstDealWidget';
+import ExpertEdge from '../components/ExpertEdge';
+import WeeklyDigest from '../components/WeeklyDigest';
 
 interface Props {
   data: AppData;
@@ -12,13 +14,14 @@ interface Props {
 }
 
 // CEO ร่าง BMC 9 ช่องจากคำอธิบายผลิตภัณฑ์/บริการ + หมวด DBD ที่บอร์ดให้ไว้
-function ceoDraftBMC(desc: string, productDbd: string, industry: string, goal: string): BMCData {
+function ceoDraftBMC(desc: string, productDbd: string, industry: string, goal: string, vp = ''): BMCData {
   const product = desc.trim().length > 60 ? desc.trim().slice(0, 57) + '…' : desc.trim();
   const ind = productDbd?.trim() || industry?.trim() || 'ธุรกิจของบริษัท';
+  const vpLine = vp.trim() ? (vp.trim().length > 70 ? vp.trim().slice(0, 67) + '…' : vp.trim()) : 'แก้ปัญหาลูกค้าได้จริง วัดผลได้ ใช้งานง่าย';
   return {
     value: [
+      vpLine,             // Value Proposition ที่บอร์ดกำหนด (customer-first) มาก่อน
       product,
-      'แก้ปัญหาลูกค้าได้จริง วัดผลได้ ใช้งานง่าย',
       'คุ้มค่ากว่าทางเลือกเดิมในตลาดไทย',
     ],
     segments: [
@@ -76,6 +79,8 @@ const BMC_BLOCK_LABELS: { key: keyof BMCData; label: string }[] = [
   { key: 'revenue', label: '💰 กระแสรายได้' },
 ];
 
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+
 function exportReport(data: AppData) {
   const { actions, funnel, aiCompany, roadmap, vrio } = data;
   const doneActions = actions.filter(a => a.done).length;
@@ -84,7 +89,7 @@ function exportReport(data: AppData) {
   const overallConv = ((lastLeads / Math.max(firstLeads, 1)) * 100).toFixed(2);
 
   const agentRows = aiCompany.agents.map(a =>
-    `<tr><td>${a.avatar} ${a.name}</td><td>${a.role}</td><td>${a.mandate}</td><td>${a.status}</td></tr>`
+    `<tr><td>${esc(a.avatar)} ${esc(a.name)}</td><td>${esc(a.role)}</td><td>${esc(a.mandate)}</td><td>${esc(a.status)}</td></tr>`
   ).join('');
 
   const taskTotal = aiCompany.tasks.length;
@@ -92,17 +97,36 @@ function exportReport(data: AppData) {
   const taskBlocked = aiCompany.tasks.filter(t => t.status === 'blocked').length;
   const taskRows = aiCompany.tasks.slice(0, 10).map(t => {
     const ag = aiCompany.agents.find(a => a.id === t.agentId);
-    return `<tr><td>${t.title}</td><td>${ag?.name ?? '—'}</td><td>${t.status}</td><td>${t.output ? t.output.slice(0, 120) + '…' : '—'}</td></tr>`;
+    return `<tr><td>${esc(t.title)}</td><td>${esc(ag?.name ?? '—')}</td><td>${esc(t.status)}</td><td>${t.output ? esc(t.output.slice(0, 120)) + '…' : '—'}</td></tr>`;
   }).join('');
 
   const roadmapDone = roadmap.filter(r => r.status === 'done').length;
   const roadmapRows = roadmap.map(r =>
-    `<tr><td>${r.title}</td><td>${r.quarter} ${r.year}</td><td>${r.status}</td><td>${r.priority}</td></tr>`
+    `<tr><td>${esc(r.title)}</td><td>${esc(r.quarter)} ${esc(r.year)}</td><td>${esc(r.status)}</td><td>${esc(r.priority)}</td></tr>`
   ).join('');
 
   const vrioRows = vrio.map(item =>
-    `<tr><td>${item.resource}</td><td>${item.v ? '✓' : '✗'}</td><td>${item.r ? '✓' : '✗'}</td><td>${item.i ? '✓' : '✗'}</td><td>${item.o ? '✓' : '✗'}</td></tr>`
+    `<tr><td>${esc(item.resource)}</td><td>${item.v ? '✓' : '✗'}</td><td>${item.r ? '✓' : '✗'}</td><td>${item.i ? '✓' : '✗'}</td><td>${item.o ? '✓' : '✗'}</td></tr>`
   ).join('');
+
+  // Business Model Canvas (9 ช่อง) — เพื่อรวมโมเดลธุรกิจในรายงานผู้บริหาร
+  const bmc = data.businessModel?.bmc;
+  const BMC_ROWS: { key: keyof BMCData; title: string; sub: string }[] = [
+    { key: 'segments', title: 'Customer Segments', sub: 'กลุ่มลูกค้า' },
+    { key: 'value', title: 'Value Propositions', sub: 'คุณค่าที่นำเสนอ' },
+    { key: 'channels', title: 'Channels', sub: 'ช่องทาง' },
+    { key: 'relationships', title: 'Customer Relationships', sub: 'ความสัมพันธ์ลูกค้า' },
+    { key: 'revenue', title: 'Revenue Streams', sub: 'กระแสรายได้' },
+    { key: 'resources', title: 'Key Resources', sub: 'ทรัพยากรหลัก' },
+    { key: 'activities', title: 'Key Activities', sub: 'กิจกรรมหลัก' },
+    { key: 'partners', title: 'Key Partners', sub: 'พันธมิตรหลัก' },
+    { key: 'costs', title: 'Cost Structure', sub: 'โครงสร้างต้นทุน' },
+  ];
+  const bmcRows = bmc ? BMC_ROWS.map(b => {
+    const items = (Array.isArray(bmc[b.key]) ? bmc[b.key] : []).filter(Boolean);
+    const body = items.length ? items.map(x => esc(x)).join(' · ') : '<span style="color:#bbb">—</span>';
+    return `<tr><td style="white-space:nowrap"><b>${b.title}</b><br><span style="color:#888;font-size:11px">${b.sub}</span></td><td>${body}</td></tr>`;
+  }).join('') : '';
 
   const now = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
 
@@ -119,7 +143,7 @@ function exportReport(data: AppData) {
 <html lang="th">
 <head>
 <meta charset="UTF-8">
-<title>รายงานธุรกิจ — ${aiCompany.name}</title>
+<title>รายงานธุรกิจ — ${esc(aiCompany.name)}</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: 'Segoe UI', Tahoma, sans-serif; color: #1c1814; background: #faf8f5; margin: 0; padding: 0; }
@@ -154,8 +178,8 @@ function exportReport(data: AppData) {
 <!-- Executive Summary Cover -->
 <div class="cover">
   <div class="cover-tag">CEO AI Thailand · Business Report</div>
-  <div class="cover-title">${aiCompany.name}</div>
-  <div class="cover-sub">${aiCompany.industry || 'Business'} · ${now}</div>
+  <div class="cover-title">${esc(aiCompany.name)}</div>
+  <div class="cover-sub">${esc(aiCompany.industry || 'Business')} · ${now}</div>
   <div class="cover-grid">
     <div class="cover-kpi">
       <div class="cover-kpi-label">Overall Conversion</div>
@@ -196,16 +220,22 @@ function exportReport(data: AppData) {
   <div class="kpi"><div class="kpi-label">Leads (เริ่ม→จบ)</div><div class="kpi-val">${firstLeads}→${lastLeads}</div></div>
 </div>
 
+${bmcRows ? `<h2>Business Model Canvas</h2>
+<table>
+  <tr><th>ช่อง (Block)</th><th>รายการ</th></tr>
+  ${bmcRows}
+</table>` : ''}
+
 <h2>AI Company — Agents (${aiCompany.agents.length} คน)</h2>
-<div style="color:#555;font-size:13px;margin-bottom:8px;">${aiCompany.mission || ''}</div>
+<div style="color:#555;font-size:13px;margin-bottom:8px;">${esc(aiCompany.mission || '')}</div>
 <table>
   <tr><th>ชื่อ</th><th>บทบาท</th><th>พันธกิจ</th><th>สถานะ</th></tr>
   ${agentRows}
 </table>
 
-<h2>AI Tasks (ล่าสุด 10 รายการ)</h2>
+<h2>งานที่มอบหมาย — AI Tasks (ล่าสุด 10 รายการ)</h2>
 <table>
-  <tr><th>งาน</th><th>ผู้ดำเนินการ</th><th>สถานะ</th><th>ผลลัพธ์</th></tr>
+  <tr><th>งาน</th><th>ผู้รับผิดชอบ</th><th>สถานะ</th><th>ผลลัพธ์</th></tr>
   ${taskRows || '<tr><td colspan="4" style="color:#aaa">ยังไม่มีงาน</td></tr>'}
 </table>
 
@@ -245,7 +275,7 @@ export default function Dashboard({ data, onNavigate, onUpdate, wsId = null }: P
     onUpdate({ ...data, aiCompany: { ...aiCompany, ...patch } });
   const proposeBMC = () => {
     setBmcApprovedMsg(false);
-    const bmc = ceoDraftBMC(aiCompany.productDesc ?? '', aiCompany.productDbd ?? '', aiCompany.industry, aiCompany.goal);
+    const bmc = ceoDraftBMC(aiCompany.productDesc ?? '', aiCompany.productDbd ?? '', aiCompany.industry, aiCompany.goal, aiCompany.productVp ?? '');
     saveCompany({
       bmcDraft: {
         bmc,
@@ -326,16 +356,27 @@ export default function Dashboard({ data, onNavigate, onUpdate, wsId = null }: P
           <span className="meta-chip">{stages.length} Stages</span>
           <span className="meta-chip">{data.personas.length} Personas</span>
           <span className="meta-chip">{contentPlan.length} เดือน Content</span>
-          <button className="db-export-btn" onClick={() => exportReport(data)}>
-            ⬇ Export รายงาน
+          <button className="db-export-btn" onClick={() => exportReport(data)}
+            title="ดาวน์โหลดรายงานผู้บริหาร (รวม BMC + งานที่มอบหมาย) — เปิดไฟล์แล้วสั่งพิมพ์ → บันทึกเป็น PDF ได้">
+            🖨️ รายงานผู้บริหาร (PDF)
           </button>
         </div>
       </div>
 
+      {/* ===== สรุปสัปดาห์นี้ (retention) ===== */}
+      <WeeklyDigest data={data} onNavigate={onNavigate} />
+
       {/* ===== First Revenue Engine: ภารกิจดีลแรกใน 30 วัน (แก้ churn) ===== */}
+      <ExpertEdge compact onNavigate={onNavigate} />
+
       <FirstDealWidget data={data} wsId={wsId} onNavigate={onNavigate} />
 
       {/* ===== Gamification: ระดับบริษัท + Setup Quest + Badges ===== */}
+      {data.proMode ? (
+        <button className="gm-restore" onClick={() => onUpdate({ ...data, proMode: false })}>
+          🎮 โหมดเกมถูกซ่อน (โหมดโปร) — แตะเพื่อแสดง Quest / เลเวล / รางวัล
+        </button>
+      ) : (
       <div className="gm-panel">
         <div className="gm-level-row">
           <div className="gm-level-badge" style={{ background: level.color }}>{level.badge} {level.rank}</div>
@@ -350,22 +391,13 @@ export default function Dashboard({ data, onNavigate, onUpdate, wsId = null }: P
             🎯 Quest {questsDone}/{QUESTS.length}
             <span className="gm-quest-bonus">+{ACTIVITY_XP.questBonus} XP/ข้อ</span>
           </div>
+          <button className="gm-pro-toggle" title="ซ่อนองค์ประกอบเกม (สำหรับผู้ใช้ที่ต้องการโฟกัสข้อมูล)"
+            onClick={() => onUpdate({ ...data, proMode: true })}>โหมดโปร ✕</button>
         </div>
 
         {questsDone < QUESTS.length && (
-          <div className="gm-quest-list">
-            {QUESTS.map(q => {
-              const done = q.done(data);
-              return (
-                <button key={q.id} className={`gm-quest${done ? ' done' : ''}`} onClick={() => onNavigate(q.page)}
-                  title={q.desc}>
-                  <span className="gm-quest-check">{done ? '✅' : '⬜'}</span>
-                  <span className="gm-quest-ico">{q.icon}</span>
-                  <span className="gm-quest-label">{q.label}</span>
-                  {!done && <span className="gm-quest-go">ไปทำ →</span>}
-                </button>
-              );
-            })}
+          <div className="gm-quest-hint">
+            🧭 ดูขั้นตอนถัดไปทั้งหมดได้ที่ <strong>ตัวช่วยนำทาง</strong> (ปุ่ม 🧭 มุมซ้ายล่าง) — บอกทีละขั้นว่าต้องทำอะไรต่อ
           </div>
         )}
 
@@ -411,26 +443,44 @@ export default function Dashboard({ data, onNavigate, onUpdate, wsId = null }: P
           );
         })()}
       </div>
+      )}
 
       {/* ===== ผลิตภัณฑ์/บริการ → CEO ร่าง BMC → บอร์ดอนุมัติ ===== */}
-      <div className="gm-panel bmc-prop">
+      <div className="gm-panel bmc-prop" id="bmc-idea">
         <div className="bmc-prop-hd">🧩 ผลิตภัณฑ์ / บริการของบริษัท → ให้ CEO ทำ BMC เสนอบอร์ด</div>
         <div className="bmc-prop-sub">
           บอร์ด (คุณ) อธิบายผลิตภัณฑ์/บริการ และจัดหมวดตาม DBD (ใช้จัดกลุ่มใน Marketplace และงานการตลาด)
           จากนั้น CEO จะร่าง Business Model Canvas เสนอกลับมาให้บอร์ดอนุมัติ
         </div>
-        <textarea className="bmc-prop-desc" rows={2}
-          placeholder="อธิบายผลิตภัณฑ์/บริการของบริษัท เช่น แพลตฟอร์ม SaaS สร้างบริษัท AI อัตโนมัติสำหรับ SME ไทย…"
+        <div className="bmc-step-lbl">💡 ขั้น 1 · ไอเดีย / สินค้าของคุณ</div>
+        <textarea className="bmc-prop-desc bmc-idea-lg" rows={5}
+          placeholder="เล่าไอเดียของคุณแบบเต็มที่ — ทำอะไร ขายใคร แก้ปัญหาอะไร เช่น 'แพลตฟอร์ม SaaS สร้างบริษัท AI อัตโนมัติสำหรับ SME ไทย ที่ช่วยลดต้นทุนที่ปรึกษาและทำงานเอกสารมาตรฐานให้เร็วขึ้น'…"
           defaultValue={aiCompany.productDesc ?? ''} key={'pd' + (aiCompany.productDesc ?? '')}
           onBlur={e => saveCompany({ productDesc: e.target.value })} spellCheck={false} />
+
+        <div className="bmc-step-lbl">
+          🎯 ขั้น 2 · Value Proposition (คุณค่าหลัก) — <b>ทำก่อน BMC</b>
+        </div>
+        <div className="bmc-vp-hint">
+          ตามหลัก MIT: กำหนด "คุณค่า" จากลูกค้าก่อนออกแบบโมเดลธุรกิจ — ลูกค้าได้อะไร? ลด Pain ไหน? เพิ่ม Gain อะไร?
+          {onNavigate && <button className="db-link" onClick={() => onNavigate('personas')}>ดู Pain/Gain ของ Persona →</button>}
+        </div>
+        <textarea className="bmc-prop-desc bmc-vp-inp" rows={3}
+          placeholder="คุณค่าหลัก 1 ประโยค เช่น 'ช่วย SME ไทยได้ทีมทำงานมาตรฐาน ISO/เอกสารครบใน 3 วินาที ลดค่าที่ปรึกษาหลักแสน (ลด Pain ต้นทุน+เวลา / เพิ่ม Gain ความเร็ว+ความมั่นใจ)'"
+          defaultValue={aiCompany.productVp ?? ''} key={'vp' + (aiCompany.productVp ?? '')}
+          onBlur={e => saveCompany({ productVp: e.target.value })} spellCheck={false} />
+
         <div className="bmc-prop-row">
           <span className="bmc-prop-lbl">หมวดผลิตภัณฑ์/บริการ (DBD)</span>
           <DBDSelect className="bmc-prop-dbd" value={aiCompany.productDbd ?? ''}
             onChange={v => saveCompany({ productDbd: v })} />
           <button className="bmc-prop-btn" onClick={proposeBMC}
-            disabled={!(aiCompany.productDesc ?? '').trim()}
-            title={(aiCompany.productDesc ?? '').trim() ? 'CEO ร่าง BMC จากคำอธิบายด้านบน' : 'กรอกคำอธิบายผลิตภัณฑ์/บริการก่อน'}>
-            ✦ ให้ CEO ร่าง BMC เสนอบอร์ด
+            disabled={!(aiCompany.productDesc ?? '').trim() || !(aiCompany.productVp ?? '').trim()}
+            title={
+              !(aiCompany.productDesc ?? '').trim() ? 'กรอกไอเดีย/สินค้า (ขั้น 1) ก่อน'
+              : !(aiCompany.productVp ?? '').trim() ? 'กรอก Value Proposition (ขั้น 2) ก่อนทำ BMC'
+              : 'CEO ร่าง BMC จากไอเดีย + Value Proposition ด้านบน'}>
+            ✦ ขั้น 3 · ให้ CEO ร่าง BMC เสนอบอร์ด
           </button>
         </div>
 
@@ -742,9 +792,10 @@ export default function Dashboard({ data, onNavigate, onUpdate, wsId = null }: P
         </div>
       </div>
 
-      {/* Featured Insight */}
-      <div className="db-insight" style={{ marginTop: 14 }}>
-        <div className="db-insight-eyebrow">✦ บทเรียนธุรกิจวันนี้</div>
+      {/* Featured Insight — ยุบได้ (progressive disclosure) ลดความรกบนหน้าแรกสำหรับมือใหม่ */}
+      <details className="db-insight-details" style={{ marginTop: 14 }}>
+        <summary className="db-insight-summary">✦ บทเรียนธุรกิจวันนี้ · Case Study (แตะเพื่อดู)</summary>
+        <div className="db-insight">
         <div className="db-insight-grid">
           <div className="db-insight-card db-insight-tencent">
             <div className="db-insight-tag">Case Study · Tencent</div>
@@ -763,7 +814,8 @@ export default function Dashboard({ data, onNavigate, onUpdate, wsId = null }: P
             <button className="db-link" onClick={() => onNavigate('cases')}>ดูตัวอย่าง Mission Prompts →</button>
           </div>
         </div>
-      </div>
+        </div>
+      </details>
     </div>
   );
 }

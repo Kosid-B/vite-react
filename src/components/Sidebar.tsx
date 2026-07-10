@@ -4,6 +4,8 @@ import type { Workspace } from '../lib/workspaces';
 import { BRAND, COMPANY, isAdminEmail } from '../config';
 import { canAccess, planLabel, PLAN_COLOR, PAGE_MIN_PLAN } from '../lib/access';
 import MfaSetup from './MfaSetup';
+import IsmsBadge from './IsmsBadge';
+import AmbientMusic from './AmbientMusic';
 
 interface Props {
   activePage: PageId;
@@ -21,42 +23,51 @@ interface Props {
   onSwitchWs?: (id: string) => void;
   onCreateWs?: (name: string) => void;
   data?: AppData;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
-// เครื่องมือ — sub-menu ของ บริษัท AI
-const TOOL_ITEMS: { id: PageId; label: string; icon: string; desc: string }[] = [
-  { id: 'journey', label: 'Journey Map', icon: 'M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7',
-    desc: 'แผนที่เส้นทางลูกค้า 8 ขั้น — touchpoints, pain points และโอกาสในแต่ละ stage' },
-  { id: 'funnel', label: 'Conversion Funnel', icon: 'M3 4a1 1 0 011-1h16a1 1 0 011 1v2a1 1 0 01-.293.707L13 13.414V19a1 1 0 01-.553.894l-4 2A1 1 0 017 21v-7.586L3.293 6.707A1 1 0 013 6V4z',
-    desc: 'วิเคราะห์อัตราแปลงลูกค้าแต่ละขั้น หาจุดที่ lead หลุดมากที่สุด' },
-  { id: 'roi', label: 'ROI Calculator', icon: 'M13 7h8m0 0v8m0-8l-8 8-4-4-6 6',
-    desc: 'คำนวณผลตอบแทนการลงทุน เทียบต้นทุน–รายได้' },
-  { id: 'personas', label: 'Personas', icon: 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z',
-    desc: 'โปรไฟล์ลูกค้าในอุดมคติ — พฤติกรรม แรงจูงใจ และปัญหา' },
-  { id: 'content', label: 'Content Plan', icon: 'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z',
-    desc: 'แผนคอนเทนต์รายเดือนต่อช่องทาง พร้อมหัวข้อและ keyword' },
-  { id: 'actions', label: 'Priority Actions', icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4',
-    desc: 'รายการงานสำคัญเรียงตามความเร่งด่วน (P1–P3)' },
-  { id: 'bmc', label: 'Business Model · MIT24', icon: 'M4 5a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM14 5a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1v-4zM14 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z',
-    desc: 'กรอบสร้างธุรกิจ 24 ขั้นตอนของ MIT — Beachhead Market ถึง MVBP' },
-  { id: 'roadmap', label: 'Product Roadmap', icon: 'M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2',
-    desc: 'แผนพัฒนาผลิตภัณฑ์รายไตรมาส จัดลำดับฟีเจอร์' },
-  { id: 'marketing', label: 'กลยุทธ์การตลาด', icon: 'M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z',
-    desc: 'วางแผนช่องทางการตลาด งบประมาณ และ CPL' },
-  { id: 'vrio', label: 'VRIO Analysis', icon: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z',
-    desc: 'วิเคราะห์ความได้เปรียบเชิงแข่งขัน — Value, Rarity, Imitability, Organization' },
-  { id: 'sipoc', label: 'SIPOC Process', icon: 'M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z',
-    desc: 'แผนผังกระบวนการ Supplier → Input → Process → Output → Customer หา Gap และคอขวด' },
+// เครื่องมือ — sub-menu ของ บริษัท AI · เรียงตาม "ลำดับขั้นการพัฒนาธุรกิจ" (ทำ 1 → 11 ตามนี้)
+// 4 ระยะ: เข้าใจลูกค้า → ออกแบบธุรกิจ → วางแผนการตลาด → ลงมือ & วัดผล
+const TOOL_ITEMS: { id: PageId; label: string; icon: string; desc: string; stage: string }[] = [
+  // ระยะ 1 — เข้าใจลูกค้า & ตลาด
+  { id: 'personas', label: 'ลูกค้าเป้าหมาย (Personas)', stage: 'เข้าใจลูกค้า & ตลาด', icon: 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z',
+    desc: 'ขั้น 1 · โปรไฟล์ลูกค้าในอุดมคติ — พฤติกรรม แรงจูงใจ และปัญหา (เริ่มจากรู้ว่าขายใคร)' },
+  { id: 'journey', label: 'เส้นทางลูกค้า (Journey)', stage: 'เข้าใจลูกค้า & ตลาด', icon: 'M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7',
+    desc: 'ขั้น 2 · แผนที่เส้นทางลูกค้า 8 ขั้น — touchpoints, pain points และโอกาสในแต่ละ stage' },
+  // ระยะ 2 — ออกแบบธุรกิจ
+  { id: 'bmc', label: 'โมเดลธุรกิจ 24 ขั้น (MIT)', stage: 'ออกแบบธุรกิจ', icon: 'M4 5a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM14 5a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1v-4zM14 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z',
+    desc: 'ขั้น 3 · กรอบสร้างธุรกิจ 24 ขั้นตอนของ MIT — Beachhead Market ถึง MVBP' },
+  { id: 'vrio', label: 'จุดแข็งที่ยั่งยืน (VRIO)', stage: 'ออกแบบธุรกิจ', icon: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z',
+    desc: 'ขั้น 4 · วิเคราะห์ความได้เปรียบเชิงแข่งขัน — Value, Rarity, Imitability, Organization' },
+  // ระยะ 3 — วางแผนการตลาด
+  { id: 'marketing', label: 'กลยุทธ์การตลาด', stage: 'วางแผนการตลาด', icon: 'M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z',
+    desc: 'ขั้น 5 · วางแผนช่องทางการตลาด งบประมาณ และ CPL' },
+  { id: 'content', label: 'แผนคอนเทนต์ (Content)', stage: 'วางแผนการตลาด', icon: 'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z',
+    desc: 'ขั้น 6 · แผนคอนเทนต์รายเดือนต่อช่องทาง พร้อมหัวข้อและ keyword' },
+  { id: 'funnel', label: 'กรวยลูกค้า (Funnel)', stage: 'วางแผนการตลาด', icon: 'M3 4a1 1 0 011-1h16a1 1 0 011 1v2a1 1 0 01-.293.707L13 13.414V19a1 1 0 01-.553.894l-4 2A1 1 0 017 21v-7.586L3.293 6.707A1 1 0 013 6V4z',
+    desc: 'ขั้น 7 · วิเคราะห์อัตราแปลงลูกค้าแต่ละขั้น หาจุดที่ lead หลุดมากที่สุด' },
+  // ระยะ 4 — ลงมือ & วัดผล
+  { id: 'sipoc', label: 'ผังกระบวนการ (SIPOC)', stage: 'ลงมือ & วัดผล', icon: 'M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z',
+    desc: 'ขั้น 8 · แผนผังกระบวนการ Supplier → Input → Process → Output → Customer หา Gap และคอขวด' },
+  { id: 'actions', label: 'งานสำคัญก่อน (Actions)', stage: 'ลงมือ & วัดผล', icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4',
+    desc: 'ขั้น 9 · รายการงานสำคัญเรียงตามความเร่งด่วน (P1–P3)' },
+  { id: 'roi', label: 'คำนวณคุ้มทุน (ROI)', stage: 'ลงมือ & วัดผล', icon: 'M13 7h8m0 0v8m0-8l-8 8-4-4-6 6',
+    desc: 'ขั้น 10 · คำนวณผลตอบแทนการลงทุน เทียบต้นทุน–รายได้' },
+  { id: 'roadmap', label: 'แผนพัฒนาสินค้า (Roadmap)', stage: 'ลงมือ & วัดผล', icon: 'M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2',
+    desc: 'ขั้น 11 · แผนพัฒนาผลิตภัณฑ์รายไตรมาส จัดลำดับฟีเจอร์' },
 ];
 const TOOL_PAGE_IDS = TOOL_ITEMS.map(t => t.id);
+// หน้าในกลุ่ม "ธุรกิจ & การขาย" (ยุบได้)
+const BIZ_PAGE_IDS: PageId[] = ['market', 'storefront', 'trade', 'team', 'factory', 'analytics'];
 
-export default function Sidebar({ activePage, onNavigate, doneCount, totalActions, isOpen, onClose, onExport, onImportFile, userEmail, onSignOut, workspaces, activeWs, onSwitchWs, onCreateWs, data }: Props) {
+export default function Sidebar({ activePage, onNavigate, doneCount, totalActions, isOpen, onClose, onExport, onImportFile, userEmail, onSignOut, workspaces, activeWs, onSwitchWs, onCreateWs, data, collapsed, onToggleCollapse }: Props) {
   const pct = totalActions > 0 ? Math.round((doneCount / totalActions) * 100) : 0;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const locked = (page: PageId) => !!(data && PAGE_MIN_PLAN[page] && !canAccess(data, page));
   const [toolsOpen, setToolsOpen] = useState<boolean>(() => {
     const saved = localStorage.getItem('ceo_ai_tools_open');
-    return saved === null ? true : saved === '1';
+    return saved === null ? false : saved === '1';   // default ยุบไว้ — ค่อยกดเปิดตามลำดับขั้น (ลดความรกตอนเริ่มใช้)
   });
   const toggleTools = () => {
     setToolsOpen(o => {
@@ -64,17 +75,48 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
       return !o;
     });
   };
-  // เปิด sub-menu อัตโนมัติเมื่ออยู่ในหน้าเครื่องมือ
+  // โหมดมือใหม่ — ซ่อนเมนูขั้นสูง (โรงงาน/ISO/RFQ/การค้าระหว่างเมือง/Pulse) ลดของล้นจอ
+  // default: เปิดสำหรับผู้ใช้ที่เพิ่งเริ่ม (เปิดหน้าน้อยกว่า 3 หน้า) · แตะสลับได้เสมอ
+  const [beginner, setBeginner] = useState<boolean>(() => {
+    const saved = localStorage.getItem('ceo_ai_beginner');
+    if (saved !== null) return saved === '1';
+    return (data?.visitedPages?.length ?? 0) < 3;
+  });
+  const toggleBeginner = () => setBeginner(b => {
+    localStorage.setItem('ceo_ai_beginner', b ? '0' : '1');
+    return !b;
+  });
+  const ADVANCED_PAGES: PageId[] = ['pulse', 'citytrade', 'trade', 'factory', 'iso9001'];
+  const hideAdv = (p: PageId) => beginner && ADVANCED_PAGES.includes(p);
+  // กลุ่ม "ธุรกิจ & การขาย" — ยุบได้ ลดจำนวนเมนูที่เห็นพร้อมกัน (ลด surface area)
+  const [bizOpen, setBizOpen] = useState<boolean>(() => {
+    const saved = localStorage.getItem('ceo_ai_biz_open');
+    return saved === null ? false : saved === '1';
+  });
+  const toggleBiz = () => setBizOpen(o => {
+    localStorage.setItem('ceo_ai_biz_open', o ? '0' : '1');
+    return !o;
+  });
+  // เปิด sub-menu อัตโนมัติเมื่ออยู่ในหน้าเครื่องมือ / หน้าในกลุ่มธุรกิจ
   useEffect(() => {
     if (TOOL_PAGE_IDS.includes(activePage)) setToolsOpen(true);
+    if (BIZ_PAGE_IDS.includes(activePage)) setBizOpen(true);
   }, [activePage]);
 
   return (
-    <nav className={`sidebar${isOpen ? ' open' : ''}`}>
+    <nav className={`sidebar${isOpen ? ' open' : ''}${collapsed ? ' collapsed' : ''}`}>
       <div className="sidebar-brand">
         <div className="brand-serif">{BRAND.product}</div>
         <div className="brand-sub">{BRAND.tagline}</div>
         <button className="sidebar-close" onClick={onClose} aria-label="ปิดเมนู">×</button>
+        {onToggleCollapse && (
+          <button className="sidebar-collapse" onClick={onToggleCollapse}
+            aria-label={collapsed ? 'ขยายเมนู' : 'ยุบเมนู'} title={collapsed ? 'ขยายเมนู' : 'ยุบเมนู'}>
+            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
+              <path d="M15 19l-7-7 7-7" />
+            </svg>
+          </button>
+        )}
 
         {data && (() => {
           const label = planLabel(data);
@@ -102,24 +144,16 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
       </div>
 
       <div className="nav-section">
-        <div className="nav-label">ภาพรวม</div>
-        <button className={`nav-item ${activePage === 'dashboard' ? 'active' : ''}`} onClick={() => onNavigate('dashboard')}>
-          <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
-            <path d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
-          </svg>
-          Dashboard
-          <span className="nav-dot" />
-        </button>
-      </div>
-
-      <div className="nav-section">
-        <div className="nav-label">✦ องค์กร AI</div>
+        <div className="nav-label">✦ เริ่มที่นี่ · องค์กร AI</div>
 
         <div className="nav-parent">
-          <button className={`nav-item ${activePage === 'aicompany' ? 'active' : ''}`} onClick={() => onNavigate('aicompany')}>
-            <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
-              <path d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0H5m14 0h2m-16 0H3m6-12h0m6 0h0m-6 4h0m6 0h0m-6 4h0m6 0h0" />
-            </svg>
+          <button className={`nav-item ${activePage === 'aicompany' ? 'active' : ''}${data && !(data.visitedPages ?? []).includes('aicompany') ? ' nav-pulse' : ''}`} onClick={() => onNavigate('aicompany')}>
+            <span className="nav-ico-wrap">
+              <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
+                <path d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0H5m14 0h2m-16 0H3m6-12h0m6 0h0m-6 4h0m6 0h0m-6 4h0m6 0h0" />
+              </svg>
+              <span className="nav-ai-live" aria-hidden="true" title="ทีม AI พร้อมทำงาน" />
+            </span>
             บริษัท AI
             <span className="nav-dot" />
           </button>
@@ -132,76 +166,135 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
 
         {toolsOpen && (
           <div className="nav-sub">
-            <div className="nav-label">เครื่องมือ</div>
-            {TOOL_ITEMS.map(t => (
-              <button key={t.id} className={`nav-item ${activePage === t.id ? 'active' : ''}${locked(t.id) ? ' nav-locked' : ''}`}
-                onClick={() => onNavigate(t.id)} title={t.desc}>
-                <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
-                  <path d={t.icon} />
-                </svg>
-                {t.label}
-                {locked(t.id) ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
-              </button>
-            ))}
+            <div className="nav-label">เครื่องมือ · ทำตามลำดับ 1 → {TOOL_ITEMS.length}</div>
+            {TOOL_ITEMS.map((t, i) => {
+              const newStage = i === 0 || TOOL_ITEMS[i - 1].stage !== t.stage;
+              return (
+                <div key={t.id}>
+                  {newStage && <div className="nav-stage">{t.stage}</div>}
+                  <button className={`nav-item nav-item-tool ${activePage === t.id ? 'active' : ''}${locked(t.id) ? ' nav-locked' : ''}`}
+                    onClick={() => onNavigate(t.id)}>
+                    <span className="nav-step">{i + 1}</span>
+                    <span className="nav-tool-text">
+                      <span className="nav-tool-label">{t.label}</span>
+                      <span className="nav-tool-desc">{t.desc}</span>
+                    </span>
+                    {locked(t.id) ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
 
-        <button className={`nav-item ${activePage === 'market' ? 'active' : ''}${locked('market') ? ' nav-locked' : ''}`} onClick={() => onNavigate('market')}>
+        {/* กลุ่ม "ธุรกิจ & การขาย" — ยุบได้ ลดจำนวนเมนูที่เห็นพร้อมกัน */}
+        <button className={`nav-item nav-group-toggle${bizOpen ? ' open' : ''}`} onClick={toggleBiz}
+          aria-label={bizOpen ? 'ยุบกลุ่มธุรกิจ & การขาย' : 'ขยายกลุ่มธุรกิจ & การขาย'}>
           <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
-            <path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+            <path d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
           </svg>
-          Marketplace
-          {locked('market') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+          ธุรกิจ &amp; การขาย
+          <svg className="nav-group-caret" width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.2"><path d="M19 9l-7 7-7-7" /></svg>
         </button>
+        {bizOpen && (
+          <div className="nav-sub">
+            <button className={`nav-item ${activePage === 'market' ? 'active' : ''}${locked('market') ? ' nav-locked' : ''}`} onClick={() => onNavigate('market')}>
+              <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
+                <path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+              </svg>
+              Marketplace
+              {locked('market') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+            </button>
 
-        <button className={`nav-item ${activePage === 'storefront' ? 'active' : ''}`} onClick={() => onNavigate('storefront')}
-          title="หน้าร้านสาธารณะของธุรกิจคุณ — ลูกค้าเข้าชมและติดต่อได้โดยไม่ต้องล็อกอิน">
+            <button className={`nav-item ${activePage === 'storefront' ? 'active' : ''}`} onClick={() => onNavigate('storefront')}
+              title="หน้าร้านสาธารณะของธุรกิจคุณ — ลูกค้าเข้าชมและติดต่อได้โดยไม่ต้องล็อกอิน">
+              <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
+                <path d="M3 9l1-5h16l1 5M3 9a3 3 0 006 0 3 3 0 006 0 3 3 0 006 0M5 9v11a1 1 0 001 1h12a1 1 0 001-1V9M9 21v-6h6v6" />
+              </svg>
+              หน้าร้านของฉัน
+              <span className="nav-dot" />
+            </button>
+
+            {!hideAdv('trade') && (
+            <button className={`nav-item ${activePage === 'trade' ? 'active' : ''}${locked('trade') ? ' nav-locked' : ''}`} onClick={() => onNavigate('trade')}
+              title="ขอใบเสนอราคา (RFQ) จากธุรกิจในระบบ และติดตามออเดอร์ซื้อขาย">
+              <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
+                <path d="M8 7h12m0 0l-4-4m4 4l-4 4M16 17H4m0 0l4 4m-4-4l4-4" />
+              </svg>
+              ซื้อขาย B2B (RFQ)
+              {locked('trade') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+            </button>
+            )}
+
+            <button className={`nav-item ${activePage === 'team' ? 'active' : ''}${locked('team') ? ' nav-locked' : ''}`} onClick={() => onNavigate('team')}>
+              <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
+                <path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+              ทีม / สมาชิก
+              {locked('team') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+            </button>
+
+            {!hideAdv('factory') && (
+            <button className={`nav-item ${activePage === 'factory' ? 'active' : ''}`} onClick={() => onNavigate('factory')}>
+              <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
+                <path d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16M3 21h18M9 21V10.5M15 21V10.5M9 7h.01M15 7h.01M5 21V9.5l7-4 7 4V21" />
+              </svg>
+              โรงงานอัจฉริยะ
+              <span className="nav-dot" />
+            </button>
+            )}
+
+            <button className={`nav-item ${activePage === 'analytics' ? 'active' : ''}${locked('analytics') ? ' nav-locked' : ''}`} onClick={() => onNavigate('analytics')}>
+              <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
+                <path d="M16 8v8m-4-5v5m-4-2v2m-2 4h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              </svg>
+              SaaS Analytics
+              {locked('analytics') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+            </button>
+          </div>
+        )}
+
+        {/* เติบโต & มีส่วนร่วม — เกม/เมือง/ฟีดแบ็ก (ต่อจาก build → sell เป็น grow) */}
+        <div className="nav-label">🌱 เติบโต &amp; มีส่วนร่วม</div>
+
+        <button className={`nav-item ${activePage === 'city' ? 'active' : ''}`} onClick={() => onNavigate('city')}
+          title="เมืองบริษัทของคุณ — เกมส์ SIM ที่เมืองโตตามความคืบหน้าธุรกิจจริง">
           <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
-            <path d="M3 9l1-5h16l1 5M3 9a3 3 0 006 0 3 3 0 006 0 3 3 0 006 0M5 9v11a1 1 0 001 1h12a1 1 0 001-1V9M9 21v-6h6v6" />
+            <path d="M19 21V7l-6-4v4L7 3v18M3 21h18M9 9v.01M9 12v.01M9 15v.01M15 12v.01M15 15v.01" />
           </svg>
-          หน้าร้านของฉัน
+          🏙️ เมืองบริษัท
           <span className="nav-dot" />
         </button>
 
-        <button className={`nav-item ${activePage === 'trade' ? 'active' : ''}${locked('trade') ? ' nav-locked' : ''}`} onClick={() => onNavigate('trade')}
-          title="ขอใบเสนอราคา (RFQ) จากธุรกิจในระบบ และติดตามออเดอร์ซื้อขาย">
+        {!hideAdv('pulse') && (
+        <button className={`nav-item ${activePage === 'pulse' ? 'active' : ''}`} onClick={() => onNavigate('pulse')}
+          title="Pulse & A/B — วัดว่าอะไรทำให้อยากใช้งานต่อ แบบโปร่งใส (ยินยอมก่อน · ปิดได้ทุกเมื่อ · ดูข้อมูลตัวเองได้)">
           <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
-            <path d="M8 7h12m0 0l-4-4m4 4l-4 4M16 17H4m0 0l4 4m-4-4l4-4" />
+            <path d="M3 12h4l2 5 4-14 2 9h6" />
           </svg>
-          ซื้อขาย B2B (RFQ)
-          {locked('trade') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
-        </button>
-
-        <button className={`nav-item ${activePage === 'team' ? 'active' : ''}${locked('team') ? ' nav-locked' : ''}`} onClick={() => onNavigate('team')}>
-          <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
-            <path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
-          </svg>
-          ทีม / สมาชิก
-          {locked('team') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
-        </button>
-
-        <button className={`nav-item ${activePage === 'factory' ? 'active' : ''}`} onClick={() => onNavigate('factory')}>
-          <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
-            <path d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16M3 21h18M9 21V10.5M15 21V10.5M9 7h.01M15 7h.01M5 21V9.5l7-4 7 4V21" />
-          </svg>
-          โรงงานอัจฉริยะ
+          💓 Pulse & A/B
           <span className="nav-dot" />
         </button>
+        )}
 
+        {!hideAdv('citytrade') && (
+        <button className={`nav-item ${activePage === 'citytrade' ? 'active' : ''}`} onClick={() => onNavigate('citytrade')}
+          title="การค้าระหว่างเมืองธุรกิจ — CEO+CMO จับคู่ดีลอัตโนมัติ บอร์ดกำกับ">
+          <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
+            <path d="M7 8h10M7 8l3-3M7 8l3 3m7 5H7m10 0l-3 3m3-3l-3-3" />
+          </svg>
+          🤝 การค้าระหว่างเมือง
+          <span className="nav-dot" />
+        </button>
+        )}
+
+        {/* แพ็กเกจ & ชำระเงิน — แสดงเสมอ (สำคัญต่อรายได้ ไม่ซ่อนในกลุ่ม) */}
         <button className={`nav-item ${activePage === 'billing' ? 'active' : ''}`} onClick={() => onNavigate('billing')}>
           <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
             <path d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
           </svg>
           แพ็กเกจ & ชำระเงิน
           <span className="nav-dot" />
-        </button>
-
-        <button className={`nav-item ${activePage === 'analytics' ? 'active' : ''}${locked('analytics') ? ' nav-locked' : ''}`} onClick={() => onNavigate('analytics')}>
-          <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
-            <path d="M16 8v8m-4-5v5m-4-2v2m-2 4h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-          </svg>
-          SaaS Analytics
-          {locked('analytics') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
         </button>
 
         {isAdminEmail(userEmail) && (
@@ -215,6 +308,7 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
         )}
       </div>
 
+      {!hideAdv('iso9001') && (
       <div className="nav-section">
         <div className="nav-label">มาตรฐาน ISO</div>
         <button className={`nav-item ${activePage === 'iso9001' ? 'active' : ''}${locked('iso9001') ? ' nav-locked' : ''}`} onClick={() => onNavigate('iso9001')}>
@@ -232,6 +326,7 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
           {locked('isms') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
         </button>
       </div>
+      )}
 
       <div className="nav-section" style={{ marginTop: 4 }}>
         <div className="nav-label">✦ AI Powered</div>
@@ -258,6 +353,23 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
           Case Studies
         </button>
       </div>
+
+      <div className="nav-section">
+        <div className="nav-label">ภาพรวม (ดูสรุปเมื่อพร้อม)</div>
+        <button className={`nav-item ${activePage === 'dashboard' ? 'active' : ''}`} onClick={() => onNavigate('dashboard')}>
+          <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
+            <path d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+          </svg>
+          Dashboard
+          <span className="nav-dot" />
+        </button>
+      </div>
+
+      <button className="beginner-toggle" onClick={toggleBeginner}>
+        {beginner
+          ? '🔰 โหมดมือใหม่ (ซ่อนเมนูขั้นสูง) — แตะเพื่อแสดงครบ'
+          : '⚙️ แสดงครบทุกเมนู — แตะเพื่อกลับโหมดมือใหม่'}
+      </button>
 
       <div style={{ padding: '0 12px', marginTop: 8 }}>
         <div className="progress-block">
@@ -298,6 +410,8 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
           onChange={e => { const f = e.target.files?.[0]; if (f) { onImportFile(f); e.target.value = ''; } }}
         />
 
+        <AmbientMusic />
+
         {onSignOut && (
           <div className="sidebar-account">
             <div className="sidebar-account-email" title={userEmail ?? ''}>{userEmail ?? 'บัญชีของฉัน'}</div>
@@ -310,6 +424,7 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
           <div className="sidebar-company-name">{COMPANY.nameTh}</div>
           <a className="sidebar-company-link" href={COMPANY.website} target="_blank" rel="noreferrer">{COMPANY.website.replace(/^https?:\/\//, '').replace(/\/$/, '')}</a>
           <div className="sidebar-company-tel">โทร {COMPANY.tel}</div>
+          <IsmsBadge compact />
         </div>
       </div>
     </nav>

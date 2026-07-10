@@ -1,69 +1,42 @@
 import { useEffect, useRef, useState } from 'react';
 import { trackAiCall } from '../lib/usage';
-import type { AppData, Agent, AgentStatus, ApprovalStatus, TaskStatus, SkillPlanItem, CustomSkill, RoleCompetency } from '../types';
+import type { AppData, Agent, ApprovalStatus, TaskStatus, SkillPlanItem, CustomSkill, RoleCompetency } from '../types';
 import { autoH } from '../utils';
 import { isSupabaseEnabled, supabase } from '../lib/supabase';
 import { invokeFn } from '../lib/invokeWithTimeout';
 import { SKILL_CATALOG, CATEGORY_META, TIER_META, type SkillCategory, type SkillEntry } from '../data/skillCatalog';
 import { listAdminSkills } from '../lib/adminSkills';
+import { recommendSkills } from '../lib/skillAdvisor';
 import SkillAuction from '../components/SkillAuction';
+import SkillAdvisor from '../components/SkillAdvisor';
+import Integrations from '../components/Integrations';
 import type { Auction } from '../lib/auctions';
 import { trackSkillPurchase } from '../lib/skillStats';
 import { withSkillDirectives } from '../lib/skillDirectives';
 import { COMPANY_LEVELS, XP_PER_TIER, getCompanyLevel } from '../lib/gamification';
+import { hasAdminFullAccess } from '../lib/access';
 import DBDSelect from '../components/DBDSelect';
-
-// ---- Org Chart Node (recursive) ----
-interface OcNodeProps {
-  agent: Agent;
-  agents: Agent[];
-  onAdd: (parentId: string) => void;
-  onFire: (id: string) => void;
-  onSaveField: (id: string, field: keyof Agent, value: string) => void;
-  onGenJD: (id: string) => void;
-  generatingJD: string | null;
-}
-function OcNode({ agent, agents, onAdd, onFire, onSaveField, onGenJD, generatingJD }: OcNodeProps) {
-  const children = agents.filter(a => a.reportsTo === agent.id);
-  const isGenJD = generatingJD === agent.id;
-  return (
-    <div className="oc-subtree">
-      <div className="oc-node" style={{ borderTopColor: agent.color }}>
-        <div className="oc-node-av" style={{ background: agent.color + '22' }}>{agent.avatar}</div>
-        <div className="oc-node-info">
-          <input className="oc-role-inp"
-            defaultValue={agent.role} key={'ocr' + agent.id + agent.role}
-            onBlur={e => onSaveField(agent.id, 'role', e.target.value)} spellCheck={false} />
-          <input className="oc-name-inp"
-            defaultValue={agent.name} key={'ocn' + agent.id + agent.name}
-            onBlur={e => onSaveField(agent.id, 'name', e.target.value)} spellCheck={false} />
-        </div>
-        <div className="oc-node-actions">
-          <button className="oc-jd-btn" onClick={() => onGenJD(agent.id)} disabled={isGenJD} title="สร้าง Job Description">
-            {isGenJD ? '⏳' : '📄'}
-          </button>
-          <button className="oc-add-btn" onClick={() => onAdd(agent.id)} title="เพิ่มตำแหน่งใต้บังคับบัญชา">＋</button>
-          <button className="oc-del-btn" onClick={() => onFire(agent.id)} title="ลบตำแหน่ง">×</button>
-        </div>
-        {agent.jd && (
-          <details className="oc-jd-detail">
-            <summary className="oc-jd-summary">📄 Job Description</summary>
-            <pre className="oc-jd-body">{agent.jd}</pre>
-          </details>
-        )}
-      </div>
-      {children.length > 0 && (
-        <div className="oc-children">
-          {children.map(child => (
-            <OcNode key={child.id} agent={child} agents={agents}
-              onAdd={onAdd} onFire={onFire} onSaveField={onSaveField}
-              onGenJD={onGenJD} generatingJD={generatingJD} />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
+import { reviewTasks, nextStepTasks, reportByPosition, boardReportText } from '../lib/boardReport';
+import { DEFAULT_DATA } from '../data';
+import { cfoReportText } from '../lib/cfoReport';
+import { segmentationInstruction, shouldRunWeekly, weekTag } from '../lib/segmentation';
+import { marketInsightInstruction } from '../lib/marketInsightTH';
+import { SALES_TEAM, salesTeamInstruction } from '../lib/salesTeam';
+import { cLevelAgents, shouldRunCLevel, weeklyInstruction } from '../lib/weeklyReports';
+import SkillInvestmentPlan from '../components/SkillInvestmentPlan';
+import PersonalBrand from '../components/PersonalBrand';
+import { brandInstruction } from '../lib/personalBrand';
+import MarketValidation from '../components/MarketValidation';
+import { validationInstruction, extractVerdict } from '../lib/marketValidation';
+import CSuiteReports from '../components/CSuiteReports';
+import IntakePanel from '../components/IntakePanel';
+import OcNode from './aicompany/OcNode';
+import {
+  STATUS_LABEL, TASK_COLS, AGENT_PALETTE, AVATARS, MODELS, AVAILABLE_SKILLS,
+  HEARTBEAT_OPTS, fmtHeartbeat, FEED_TEMPLATES, TOOL_SPECS, TOOL_DATA_KEY,
+  C_LEVEL_SPECS, NAME_POOLS, GENERIC_NAMES, M_CUSTOM, isCLevel, mSuggestionsFor,
+  PAY_METHODS, nowTime,
+} from './aicompany/constants';
 
 interface Props {
   data: AppData;
@@ -71,174 +44,6 @@ interface Props {
   wsId?: string | null; // workspace ปัจจุบัน — ใช้ประกอบสถิติการซื้อ Skill
 }
 
-const STATUS_LABEL: Record<AgentStatus, string> = {
-  working: 'กำลังทำงาน',
-  idle: 'ว่าง',
-  waiting: 'รออนุมัติ',
-};
-
-const TASK_COLS: { key: TaskStatus; hd: string; color: string }[] = [
-  { key: 'queued', hd: 'ต้องทำ', color: '#8a8278' },
-  { key: 'in_progress', hd: 'กำลังทำ', color: '#1a4f8a' },
-  { key: 'review', hd: 'ตรวจสอบ', color: '#a05c1a' },
-  { key: 'done', hd: 'เสร็จแล้ว', color: '#2d6a4f' },
-  { key: 'blocked', hd: 'ถูกบล็อก', color: '#c44b2b' },
-];
-
-const AGENT_PALETTE = ['#c44b2b', '#1a4f8a', '#2d6a4f', '#a05c1a', '#6b3fa0', '#0e7490'];
-const AVATARS = ['🤖', '🧠', '📈', '🛠️', '🎯', '🔬', '💡', '🗂️'];
-const MODELS = ['claude-opus-4-8', 'claude-sonnet-4-6', 'claude-haiku-4-5', 'OpenAI Codex', 'gpt-4o'];
-
-
-const AVAILABLE_SKILLS = [
-  'business-building-24-step','value-proposition-canvas','risk-assessment','revenue-model','kpi-dashboard',
-  'product-roadmap','saas-onboarding-flow','customer-persona','customer-segmentation','customer-journey-map',
-  'customer-win-story','conversion-funnel-analysis','pricing-strategy','pricing-analysis','pricing-calculator',
-  'keyword-research','marketplace-seo','sentiment-analysis','salesforce-developer','automation-workflow',
-  'data-driven-ai-agent','market-insight-thailand','market-validation-discovery',
-  'ab-test-plan','analytics-setup-guide','attribution-model','benchmarking-report','cohort-analysis',
-  'data-collection-plan','data-dashboard-design','feedback-analysis','metric-definition-guide',
-  'saas-metrics-dashboard','customer-lifetime-value','marketplace-metrics','impact-report','grant-report',
-  'social-impact-measurement','survey-analysis','knowledge-base-builder','job-posting',
-  // HR & Team bundle
-  'team-onboarding','performance-review','training-plan','talent-acquisition','compensation-design',
-  // ISO Compliance
-  'iso-9001-compliance-autopilot',
-];
-
-// ยิ่งรอบสั้น ทำงานเร็วแต่ใช้ token ถี่ (งบบานปลาย) · ยิ่งรอบยาว ประหยัดงบ
-const HEARTBEAT_OPTS = [
-  { sec: 60, label: 'ทุก 1 นาที' },
-  { sec: 300, label: 'ทุก 5 นาที' },
-  { sec: 600, label: 'ทุก 10 นาที · แนะนำตอนเริ่ม' },
-  { sec: 1800, label: 'ทุก 30 นาที' },
-  { sec: 3600, label: 'ทุก 1 ชั่วโมง · ประหยัดงบ' },
-  { sec: 86400, label: 'วันละครั้ง · ประหยัดสุด' },
-];
-
-function fmtHeartbeat(sec: number): string {
-  if (sec < 60) return sec + ' วินาที';
-  if (sec < 3600) return sec / 60 + ' นาที';
-  if (sec < 86400) return sec / 3600 + ' ชั่วโมง';
-  return sec / 86400 + ' วัน';
-}
-
-// เทมเพลตข้อความสำหรับ "ฟีดงานสด" จำลองการทำงาน 24 ชม.
-const FEED_TEMPLATES: ((role: string, name: string, goal: string) => string)[] = [
-  (r, n) => `${r} ${n} กำลังวิเคราะห์ข้อมูลตลาดและคู่แข่ง`,
-  (r, n) => `${r} ${n} ร่างแผนงานสัปดาห์ถัดไปเสร็จแล้ว`,
-  (r, n) => `${r} ${n} มอบหมายงานย่อย 3 รายการให้ทีม`,
-  (r, n) => `${r} ${n} เรียกใช้ Web Search เพื่อหาข้อมูลลูกค้าใหม่`,
-  (r, n) => `${r} ${n} เขียนร่างคอนเทนต์โฆษณา 3 เวอร์ชัน`,
-  (r, n) => `${r} ${n} ส่งอีเมลติดตามลูกค้า 18 ราย`,
-  (r, n, g) => `${r} ${n} ตรวจความคืบหน้าเทียบเป้าหมาย: "${g.slice(0, 28)}…"`,
-  (r, n) => `${r} ${n} ขออนุมัติงบจากบอร์ดสำหรับแคมเปญใหม่`,
-  (r, n) => `${r} ${n} อัปเดตรายงานผลลัพธ์ลง Google Sheets`,
-];
-
-// เครื่องมือ (sub-menu ของ บริษัท AI) + ตำแหน่ง C-level ที่เหมาะจะดูแลแต่ละตัว
-const TOOL_SPECS: { id: string; label: string; icon: string; owner: string; desc: string }[] = [
-  { id: 'journey', label: 'Journey Map', icon: '🗺️', owner: 'CMO',
-    desc: 'แผนที่เส้นทางลูกค้า 8 ขั้น — touchpoints, ความรู้สึก, pain points และโอกาสในแต่ละ stage' },
-  { id: 'funnel', label: 'Conversion Funnel', icon: '⏬', owner: 'CMO',
-    desc: 'วิเคราะห์อัตราแปลงลูกค้าแต่ละขั้น หาจุดที่ lead หลุดมากที่สุดเพื่อแก้ให้ตรงจุด' },
-  { id: 'roi', label: 'ROI Calculator', icon: '💹', owner: 'CFO',
-    desc: 'คำนวณผลตอบแทนการลงทุน เทียบต้นทุน–รายได้ เพื่อตัดสินใจใช้งบอย่างคุ้มค่า' },
-  { id: 'personas', label: 'Personas', icon: '👥', owner: 'CMO',
-    desc: 'โปรไฟล์ลูกค้าในอุดมคติ — พฤติกรรม แรงจูงใจ ปัญหา และช่องทางที่เข้าถึงได้' },
-  { id: 'content', label: 'Content Plan', icon: '📝', owner: 'CMO',
-    desc: 'แผนคอนเทนต์รายเดือนต่อช่องทาง (Blog/SEO, Social, Email) พร้อมหัวข้อและ keyword' },
-  { id: 'actions', label: 'Priority Actions', icon: '✅', owner: 'COO',
-    desc: 'รายการงานสำคัญเรียงตามความเร่งด่วน (P1–P3) พร้อมติดตามสถานะจนเสร็จ' },
-  { id: 'bmc', label: 'Business Model · MIT24', icon: '🧩', owner: 'CSO',
-    desc: 'กรอบสร้างธุรกิจ 24 ขั้นตอนของ MIT — ตั้งแต่ Beachhead Market จนถึง MVBP' },
-  { id: 'roadmap', label: 'Product Roadmap', icon: '🛣️', owner: 'CPO',
-    desc: 'แผนพัฒนาผลิตภัณฑ์รายไตรมาส จัดลำดับฟีเจอร์ must / should / nice-to-have' },
-  { id: 'marketing', label: 'กลยุทธ์การตลาด', icon: '📣', owner: 'CMO',
-    desc: 'วางแผนช่องทางการตลาด งบประมาณ, CPL และอัตราแปลงต่อช่องทาง' },
-  { id: 'vrio', label: 'VRIO Analysis', icon: '🏆', owner: 'CSO',
-    desc: 'วิเคราะห์ความได้เปรียบเชิงแข่งขัน — Value, Rarity, Imitability, Organization' },
-  { id: 'sipoc', label: 'SIPOC Process', icon: '🔄', owner: 'COO',
-    desc: 'แผนผังกระบวนการ Supplier → Input → Process → Output → Customer หา Gap และคอขวด' },
-];
-
-// สเปกตำแหน่ง C-level ที่ CEO สร้างอัตโนมัติเมื่อยังไม่มีในผังองค์กร
-const C_LEVEL_SPECS: Record<string, { avatar: string; color: string; name: string; mandate: string }> = {
-  CMO: { avatar: '📣', color: '#c44b2b', name: 'มณี', mandate: 'บริหารการตลาดและลูกค้า — ดูแล Journey Map, Conversion Funnel, Personas, Content Plan และกลยุทธ์การตลาด' },
-  CFO: { avatar: '💰', color: '#2d6a4f', name: 'บุญมี', mandate: 'บริหารการเงินและการลงทุน — ดูแล ROI Calculator วิเคราะห์ความคุ้มค่าและงบประมาณ' },
-  COO: { avatar: '⚙️', color: '#a05c1a', name: 'สมชาย', mandate: 'บริหารปฏิบัติการ — ดูแล Priority Actions ติดตามงานสำคัญให้เสร็จตามแผน' },
-  CSO: { avatar: '🧭', color: '#6b3fa0', name: 'วิชัย', mandate: 'บริหารกลยุทธ์องค์กร — ดูแล Business Model (MIT24) และ VRIO Analysis' },
-  CPO: { avatar: '🛠️', color: '#0e7490', name: 'ดารา', mandate: 'บริหารผลิตภัณฑ์ — ดูแล Product Roadmap จัดลำดับฟีเจอร์และแผนการพัฒนา' },
-};
-
-// ชื่อไทยที่ CEO ใช้เสนอเป็นชื่อเรียกเอเจนต์แต่ละตำแหน่ง (บอร์ดเลือก/อนุมัติ)
-const NAME_POOLS: Record<string, string[]> = {
-  CEO: ['ปัญญา', 'ภูมิพัฒน์', 'ธนากร', 'อาทิตย์'],
-  CTO: ['ธารา', 'ปกรณ์', 'ศิวกร', 'เมธา'],
-  CMO: ['มณี', 'แพรวา', 'พิมพ์มาดา', 'ชุติมา'],
-  CFO: ['บุญมี', 'ธนัชพร', 'กันตพงศ์', 'รัตนา'],
-  COO: ['สมชาย', 'วรากร', 'ชลธิชา', 'ประเสริฐ'],
-  CSO: ['วิชัย', 'ปริญญา', 'ณัฐวุฒิ', 'สุขุม'],
-  CPO: ['ดารา', 'ภาสกร', 'ชนิกานต์', 'นวัต'],
-  HRD: ['อารีย์', 'สุภาพร', 'พัชราภา', 'เมตตา'],
-};
-const GENERIC_NAMES = ['จันทรา', 'นภา', 'คีรี', 'วารี', 'อรุณ', 'เสาวลักษณ์', 'พฤกษ์', 'ไผท'];
-
-// M-level ที่ C-level แต่ละสายขอเพิ่มได้ — mandate คือบทบาทที่ C-level กำหนด
-// (ใช้เป็นข้อมูลสร้าง AI Agent ตำแหน่งนั้นเมื่อบอร์ดอนุมัติ · แก้ไขได้ก่อนส่ง)
-const M_LEVEL_SUGGESTIONS: Record<string, { role: string; mandate: string }[]> = {
-  CEO: [
-    { role: 'General Manager', mandate: 'บริหารงานทั่วไปตามนโยบาย CEO ประสานงานทุกฝ่าย ติดตามผลการดำเนินงานและรายงานรายสัปดาห์' },
-  ],
-  CMO: [
-    { role: 'Marketing Manager', mandate: 'วางแผนและรันแคมเปญการตลาดรายเดือน ดูแล Content Plan, SEO และ Social Media ให้สอดคล้องกลยุทธ์ CMO พร้อมรายงาน CPL/Conversion ทุกสัปดาห์' },
-    { role: 'Sales Manager', mandate: 'บริหาร Pipeline การขายตั้งแต่ Lead ถึงปิดการขาย ดูแล Conversion Funnel ทำ Sales Forecast รายเดือนเสนอ CMO' },
-    { role: 'Content Manager', mandate: 'ผลิตและดูแลคอนเทนต์ทุกช่องทางตาม Content Plan ควบคุมคุณภาพ แบรนด์ และตารางเผยแพร่' },
-  ],
-  CFO: [
-    { role: 'Finance Manager', mandate: 'จัดทำงบประมาณ กระแสเงินสด และรายงานการเงินรายเดือน วิเคราะห์ต้นทุน/ROI สนับสนุนการตัดสินใจของ CFO' },
-    { role: 'Accounting Manager', mandate: 'ดูแลบัญชีรายรับ-รายจ่าย ใบกำกับภาษี และ Compliance ทางบัญชีให้ถูกต้องครบถ้วน' },
-  ],
-  COO: [
-    { role: 'Operations Manager', mandate: 'ควบคุมกระบวนการปฏิบัติงานประจำวัน ติดตาม Priority Actions และ SLA ประสานทีมให้ส่งมอบตรงเวลา' },
-    { role: 'Project Manager', mandate: 'วางแผนและติดตามโปรเจกต์ ควบคุม Scope/Timeline/Resource รายงานความคืบหน้าต่อ COO' },
-  ],
-  CTO: [
-    { role: 'Engineering Manager', mandate: 'บริหารทีมพัฒนา ดูแลคุณภาพระบบ การเชื่อมต่อ API และแผนงานเทคนิคตามทิศทาง CTO' },
-    { role: 'Data Manager', mandate: 'ดูแลข้อมูล ระบบวิเคราะห์ และ Dashboard ให้ทีมใช้ตัดสินใจได้ พร้อมควบคุม Data Governance' },
-  ],
-  CSO: [
-    { role: 'Strategy Manager', mandate: 'วิเคราะห์ตลาด/คู่แข่ง อัปเดต VRIO และ Business Model สนับสนุนการวางกลยุทธ์ของ CSO' },
-  ],
-  CPO: [
-    { role: 'Product Manager', mandate: 'ดูแล Product Roadmap เก็บ Feedback ผู้ใช้ จัดลำดับฟีเจอร์ และประสานทีมพัฒนาให้ส่งมอบตามแผน' },
-  ],
-};
-const M_LEVEL_GENERIC: { role: string; mandate: string }[] = [
-  { role: 'Manager', mandate: 'บริหารงานในสายงานตามที่ผู้บังคับบัญชากำหนด ติดตามงานทีมและรายงานผลรายสัปดาห์' },
-];
-const M_CUSTOM = '__custom__';
-
-// C-level = role รูปแบบ CxO (CEO, CMO, CFO, COO, CTO, CSO, CPO ฯลฯ)
-function isCLevel(role: string): boolean {
-  return /\bC[A-Z]O\b/i.test(role.trim());
-}
-function mSuggestionsFor(role: string): { role: string; mandate: string }[] {
-  const key = Object.keys(M_LEVEL_SUGGESTIONS).find(k => role.toUpperCase().includes(k));
-  return key ? M_LEVEL_SUGGESTIONS[key] : M_LEVEL_GENERIC;
-}
-
-// วิธีชำระเงินตอนซื้อ Skill (payment gateway จริงเปิดใช้เมื่อ WEBHOOK_SECRET พร้อม)
-const PAY_METHODS = [
-  { id: 'promptpay', label: 'PromptPay QR', icon: '📱' },
-  { id: 'card', label: 'บัตรเครดิต/เดบิต', icon: '💳' },
-  { id: 'transfer', label: 'โอนธนาคาร', icon: '🏦' },
-];
-
-function nowTime(): string {
-  const d = new Date();
-  return d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-}
 
 export default function AICompany({ data, onUpdate, wsId }: Props) {
   const c = data.aiCompany;
@@ -264,6 +69,18 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
   const [mktMsg, setMktMsg] = useState<string | null>(null);
   const [proposingMission, setProposingMission] = useState(false);
   const [missionMsg, setMissionMsg] = useState<string | null>(null);
+  const [boardReportMsg, setBoardReportMsg] = useState<string | null>(null);
+  const [toolsShown, setToolsShown] = useState(true);
+  const [toolDelMsg, setToolDelMsg] = useState<string | null>(null);
+  const [cfoShown, setCfoShown] = useState(false);
+  const [csuiteMsg, setCsuiteMsg] = useState<string | null>(null);
+  const [cmoRunning, setCmoRunning] = useState(false);
+  const [cmoInsightRunning, setCmoInsightRunning] = useState(false);
+  const [cmoSalesRunning, setCmoSalesRunning] = useState(false);
+  const [cmoBrandRunning, setCmoBrandRunning] = useState(false);
+  const [cmoValRunning, setCmoValRunning] = useState(false);
+  const [cLevelRunning, setCLevelRunning] = useState(false);
+  const [cLevelMsg, setCLevelMsg] = useState<string | null>(null);
   const [hrdPlanningSkills, setHrdPlanningSkills] = useState(false);
   const [skillPlanMsg, setSkillPlanMsg] = useState<string | null>(null);
   const [addCustomSkillOpen, setAddCustomSkillOpen] = useState(false);
@@ -1118,6 +935,39 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
           });
           return;
         }
+        if (meta.type === 'tool_delete') {
+          const key = TOOL_DATA_KEY[String(meta.toolId)];
+          const spec = TOOL_SPECS.find(t => t.id === meta.toolId);
+          if (key && key in DEFAULT_DATA) {
+            const fresh = JSON.parse(JSON.stringify(DEFAULT_DATA[key]));
+            onUpdate({
+              ...data,
+              [key]: fresh,
+              aiCompany: { ...c, approvals: c.approvals.map(a => a.id === id ? { ...a, status } : a) },
+            });
+          } else {
+            patch({ approvals: c.approvals.map(a => a.id === id ? { ...a, status } : a) });
+          }
+          setFeed(prev => [
+            { id: ++counter.current, time: nowTime(), text: `✅ บอร์ดอนุมัติ — ลบ/รีเซ็ตข้อมูล ${spec?.label ?? 'เครื่องมือ'} แล้ว`, color: AGENT_PALETTE[0] },
+            ...prev,
+          ].slice(0, 40));
+          return;
+        }
+        if (meta.type === 'board_report') {
+          const ids: string[] = Array.isArray(meta.taskIds) ? meta.taskIds : [];
+          const idSet = new Set(ids);
+          patch({
+            approvals: c.approvals.map(a => a.id === id ? { ...a, status } : a),
+            tasks: c.tasks.map(t => idSet.has(t.id) && t.status === 'review'
+              ? { ...t, status: 'done' as const } : t),
+          });
+          setFeed(prev => [
+            { id: ++counter.current, time: nowTime(), text: `✅ บอร์ดอนุมัติผลการดำเนินงาน ${ids.length} งาน — ดำเนินการขั้นตอนถัดไป`, color: AGENT_PALETTE[0] },
+            ...prev,
+          ].slice(0, 40));
+          return;
+        }
         if (meta.type === 'mission') {
           const missionTasks = c.agents.map((a, i) => ({
             id: 'mis-' + Date.now().toString(36) + i,
@@ -1140,13 +990,304 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
     patch({ approvals: c.approvals.map(a => a.id === id ? { ...a, status } : a) });
   }
 
-  /* ----- integrations ----- */
-  function toggleIntegration(id: string) {
-    patch({ integrations: c.integrations.map(it => it.id === id ? { ...it, connected: !it.connected } : it) });
+  /* ----- CEO รายงานบอร์ด: รวมผลงาน AI Agent (review) → เสนอบอร์ดอนุมัติขั้นต่อไป ----- */
+  function ceoReportToBoard() {
+    const rev = reviewTasks(c);
+    if (rev.length === 0) { setBoardReportMsg('ยังไม่มีผลงานรอรายงาน (ไม่มีงานสถานะ "ตรวจสอบ")'); return; }
+    if (c.approvals.some(a => a.status === 'pending' && a.id.startsWith('rpt-'))) {
+      setBoardReportMsg('มีรายงานรอบอร์ดอนุมัติอยู่แล้ว — ดูที่ "เรื่องรออนุมัติจากบอร์ด"'); return;
+    }
+    const ceo = c.agents.find(a => a.role.toLowerCase().includes('ceo')) ?? c.agents[0];
+    const approval: import('../types').Approval = {
+      id: 'rpt-' + Date.now().toString(36),
+      agentId: ceo?.id ?? '',
+      title: `📊 CEO รายงานผลการดำเนินงาน — ${rev.length} งานรออนุมัติ`,
+      detail: boardReportText(data),
+      impact: JSON.stringify({ type: 'board_report', taskIds: rev.map(t => t.id) }),
+      status: 'pending',
+    };
+    patch({ approvals: [approval, ...c.approvals] });
+    setBoardReportMsg(`✅ CEO ส่งรายงานให้บอร์ดแล้ว (${rev.length} งาน) — อนุมัติได้ที่ "เรื่องรออนุมัติจากบอร์ด"`);
+    setFeed(prev => [
+      { id: ++counter.current, time: nowTime(), text: `CEO รายงานผลการดำเนินงาน ${rev.length} งาน ต่อบอร์ด — รออนุมัติ`, color: ceo?.color ?? AGENT_PALETTE[0] },
+      ...prev,
+    ].slice(0, 40));
   }
-  function setApiKey(id: string, key: string) {
-    patch({ integrations: c.integrations.map(it => it.id === id ? { ...it, apiKey: key } : it) });
+
+  // บอร์ดอนุมัติผลทั้งหมดทันที (Automate): review → done โดยไม่ผ่านรอบขออนุมัติ
+  function boardApproveAllReview() {
+    const rev = reviewTasks(c);
+    if (rev.length === 0) { setBoardReportMsg('ไม่มีงานสถานะ "ตรวจสอบ" ให้อนุมัติ'); return; }
+    patch({ tasks: c.tasks.map(t => t.status === 'review' ? { ...t, status: 'done' as const } : t) });
+    setBoardReportMsg(`✅ บอร์ดอนุมัติผลทั้งหมด ${rev.length} งาน → เสร็จสมบูรณ์`);
+    setFeed(prev => [
+      { id: ++counter.current, time: nowTime(), text: `✅ บอร์ดอนุมัติผลทั้งหมด ${rev.length} งาน — ดำเนินการขั้นตอนถัดไป`, color: AGENT_PALETTE[0] },
+      ...prev,
+    ].slice(0, 40));
   }
+
+  /* ----- ลบข้อมูลเครื่องมือ: ผู้รับผิดชอบเสนอ → CEO → บอร์ดอนุมัติ ----- */
+  function requestToolDelete(toolId: string) {
+    const spec = TOOL_SPECS.find(t => t.id === toolId);
+    if (!spec) return;
+    const owner = c.agents.find(a => a.id === (c.toolOwners ?? {})[toolId]);
+    if (!owner) { setToolDelMsg(`⚠️ "${spec.label}" ยังไม่มีผู้รับผิดชอบ — มอบหมาย C-level ก่อนจึงขอลบข้อมูลได้`); return; }
+    if (c.approvals.some(a => a.status === 'pending' && a.id === 'del-' + toolId)) {
+      setToolDelMsg(`"${spec.label}" มีคำขอลบข้อมูลรอบอร์ดอนุมัติอยู่แล้ว`); return;
+    }
+    const ceo = c.agents.find(a => a.role.toLowerCase().includes('ceo')) ?? c.agents[0];
+    const approval: import('../types').Approval = {
+      id: 'del-' + toolId,
+      agentId: owner.id,
+      title: `🗑️ ขอลบข้อมูลเครื่องมือ: ${spec.icon} ${spec.label}`,
+      detail: `ผู้รับผิดชอบ: ${owner.role} ${owner.name} เสนอลบ/รีเซ็ตข้อมูล "${spec.label}"\n`
+        + `CEO ${ceo?.name ?? ''} เสนอบอร์ดพิจารณา — เมื่ออนุมัติ ข้อมูลเครื่องมือนี้จะถูกรีเซ็ตเป็นค่าเริ่มต้น (กู้คืนไม่ได้)`,
+      impact: JSON.stringify({ type: 'tool_delete', toolId }),
+      status: 'pending',
+    };
+    patch({ approvals: [approval, ...c.approvals] });
+    setToolDelMsg(`✅ ส่งคำขอลบข้อมูล "${spec.label}" ให้บอร์ดแล้ว — อนุมัติที่ "กล่องอนุมัติของบอร์ด"`);
+    setFeed(prev => [
+      { id: ++counter.current, time: nowTime(), text: `${owner.role} ${owner.name} ขอลบข้อมูล ${spec.label} — CEO เสนอบอร์ดอนุมัติ`, color: owner.color },
+      ...prev,
+    ].slice(0, 40));
+  }
+
+  /* ----- CFO เสนอรายงานการเงิน + บทวิเคราะห์ ต่อ CEO ----- */
+  function cfoSubmitToCeo() {
+    const cfo = c.agents.find(a => /cfo|การเงิน/i.test(a.role));
+    const ceo = c.agents.find(a => /ceo/i.test(a.role)) ?? c.agents[0];
+    patch({ approvals: [{
+      id: 'cfo-' + Date.now().toString(36),
+      agentId: cfo?.id ?? ceo?.id ?? '',
+      title: `💰 CFO เสนอรายงานการเงิน + บทวิเคราะห์ ต่อ CEO`,
+      detail: cfoReportText(data),
+      impact: JSON.stringify({ type: 'note' }),
+      status: 'pending',
+    }, ...c.approvals] });
+    setCsuiteMsg('✅ CFO ส่งรายงานการเงิน + บทวิเคราะห์ให้ CEO/บอร์ดแล้ว (ดูที่กล่องอนุมัติ)');
+    setFeed(prev => [
+      { id: ++counter.current, time: nowTime(), text: `CFO ${cfo?.name ?? ''} เสนอรายงานการเงิน + บทวิเคราะห์ต่อ CEO`, color: cfo?.color ?? AGENT_PALETTE[0] },
+      ...prev,
+    ].slice(0, 40));
+  }
+
+  /* ----- CMO วิเคราะห์ตลาด + กลุ่มลูกค้า (รายสัปดาห์ทุกวันศุกร์) ----- */
+  const runCmoSegmentation = async (auto = false) => {
+    if (!supabase || cmoRunning) return;
+    const cmo = c.agents.find(a => /cmo|market|ตลาด/i.test(a.role));
+    if (!cmo) { if (!auto) setCsuiteMsg('⚠️ ยังไม่มีตำแหน่ง CMO — ให้ CEO จัดผู้รับผิดชอบก่อน'); return; }
+    setCmoRunning(true); if (!auto) setCsuiteMsg('CMO กำลังดึงข้อมูลตลาด + วิเคราะห์กลุ่มลูกค้า…');
+    try {
+      trackAiCall();
+      const { data: res, error } = await supabase.functions.invoke('agent-run', {
+        body: {
+          role: cmo.role, name: cmo.name, mandate: cmo.mandate, model: cmo.model,
+          title: 'วิเคราะห์ตลาด + แบ่งกลุ่มลูกค้า (รายสัปดาห์)',
+          detail: segmentationInstruction(data),
+          goal: c.goal, industry: c.industry, companyName: c.name, orgContext: [],
+          useWebSearch: canWebSearch, searchQuery: `${c.industry} ตลาด คู่แข่ง กลุ่มลูกค้า ${new Date().getFullYear() + 543}`,
+        },
+      });
+      if (error) throw error;
+      onUpdate({ ...data, cmoMarket: {
+        analysis: res?.output ?? '', webUsed: !!res?.webSearchUsed, updatedAt: nowTime(), weekTag: weekTag(),
+      } });
+      setCsuiteMsg(`✅ CMO วิเคราะห์เสร็จ${res?.webSearchUsed ? ' (ดึงข้อมูลตลาดจริง 🌐)' : ''}`);
+      setFeed(prev => [
+        { id: ++counter.current, time: nowTime(), text: `CMO ${cmo.name} วิเคราะห์ตลาด + กลุ่มลูกค้าประจำสัปดาห์`, color: cmo.color },
+        ...prev,
+      ].slice(0, 40));
+    } catch (e) {
+      if (!auto) setCsuiteMsg('✕ วิเคราะห์ไม่สำเร็จ: ' + (e as Error).message);
+    } finally { setCmoRunning(false); }
+  };
+
+  // อัตโนมัติ: ทุกวันศุกร์ให้ CMO วิเคราะห์ตลาดรอบสัปดาห์ (รันครั้งเดียว/สัปดาห์)
+  useEffect(() => {
+    if (isSupabaseEnabled && shouldRunWeekly(data)) runCmoSegmentation(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c.agents.length]);
+
+  /* ----- CMO หาข้อมูลตลาดไทย (ประชากร/Gen/พื้นที่) → กลยุทธ์เสนอ CEO → บอร์ด ----- */
+  const runCmoInsight = async () => {
+    if (!supabase || cmoInsightRunning) return;
+    const cmo = c.agents.find(a => /cmo|market|ตลาด/i.test(a.role));
+    if (!cmo) { setCsuiteMsg('⚠️ ยังไม่มีตำแหน่ง CMO — ให้ CEO จัดผู้รับผิดชอบก่อน'); return; }
+    setCmoInsightRunning(true); setCsuiteMsg('CMO กำลังหาข้อมูลตลาดไทย + จัดทำกลยุทธ์เสนอ CEO…');
+    try {
+      trackAiCall();
+      const { data: res, error } = await supabase.functions.invoke('agent-run', {
+        body: {
+          role: cmo.role, name: cmo.name, mandate: cmo.mandate, model: cmo.model,
+          title: 'ข้อมูลตลาดไทยเชิงกลยุทธ์ (เสนอ CEO → บอร์ด)',
+          detail: marketInsightInstruction(data),
+          goal: c.goal, industry: c.industry, companyName: c.name, orgContext: [],
+          useWebSearch: canWebSearch, searchQuery: `${c.industry} ตลาดไทย พฤติกรรมผู้บริโภค เทรนด์ ${new Date().getFullYear() + 543}`,
+        },
+      });
+      if (error) throw error;
+      onUpdate({ ...data, cmoInsight: {
+        analysis: res?.output ?? '', webUsed: !!res?.webSearchUsed, updatedAt: nowTime(), weekTag: weekTag(),
+      } });
+      setCsuiteMsg(`✅ CMO จัดทำข้อมูลตลาดไทยเสร็จ — พร้อมให้ CEO เสนอบอร์ด${res?.webSearchUsed ? ' (ดึงข้อมูลจริง 🌐)' : ''}`);
+      setFeed(prev => [
+        { id: ++counter.current, time: nowTime(), text: `CMO ${cmo.name} หาข้อมูลตลาดไทย → เสนอ CEO พิจารณาเสนอบอร์ด`, color: cmo.color },
+        ...prev,
+      ].slice(0, 40));
+    } catch (e) {
+      setCsuiteMsg('✕ หาข้อมูลไม่สำเร็จ: ' + (e as Error).message);
+    } finally { setCmoInsightRunning(false); }
+  };
+
+  /* ----- CMO สร้างทีมขาย: เสนอตำแหน่งขายทั้งชุดผ่าน CMO → CEO → บอร์ด ----- */
+  const buildSalesTeam = () => {
+    const cmo = c.agents.find(a => /cmo|market|ตลาด/i.test(a.role));
+    if (!cmo) { setCsuiteMsg('⚠️ ยังไม่มีตำแหน่ง CMO — ให้ CEO จัดผู้รับผิดชอบก่อน'); return; }
+    const existing = new Set(c.agents.map(a => a.role.toLowerCase()));
+    const toAdd = SALES_TEAM.filter(r => !existing.has(r.role.toLowerCase()));
+    if (toAdd.length === 0) { setCsuiteMsg('ทีมขายครบทุกตำแหน่งแล้ว ✅'); return; }
+    const approvals = toAdd.map((r, i) => ({
+      id: 'hire-sales-' + Date.now().toString(36) + i,
+      agentId: cmo.id,
+      title: `📋 CMO ขอตั้งทีมขาย: ${r.role} — CEO เสนอบอร์ดอนุมัติ`,
+      detail: `บทบาทหน้าที่ (กำหนดโดย CMO ${cmo.name}):\n${r.mandate}\n\nรายงานต่อ: CMO · อนุมัติแล้วระบบสร้าง AI Agent ตำแหน่งนี้ทันที`,
+      impact: JSON.stringify({ type: 'hire', role: r.role, mandate: r.mandate, reportsToRole: cmo.role }),
+      status: 'pending' as const,
+    }));
+    patch({ approvals: [...c.approvals, ...approvals] });
+    setCsuiteMsg(`✅ CMO เสนอตั้งทีมขาย ${toAdd.length} ตำแหน่ง → CEO เสนอบอร์ด (ดูที่กล่องอนุมัติ)`);
+    setFeed(prev => [
+      { id: ++counter.current, time: nowTime(), text: `CMO ${cmo.name} เสนอตั้งทีมขาย ${toAdd.length} ตำแหน่ง — CEO เสนอบอร์ด`, color: cmo.color },
+      ...prev,
+    ].slice(0, 40));
+  };
+
+  /* ----- ให้ทีมขายดำเนินงาน: agent สร้างแผนลงมือจาก pipeline จริง ----- */
+  const runSalesTeam = async () => {
+    if (!supabase || cmoSalesRunning) return;
+    const lead = c.agents.find(a => /sales manager|หัวหน้าขาย/i.test(a.role))
+      ?? c.agents.find(a => /cmo|market|ตลาด/i.test(a.role));
+    if (!lead) { setCsuiteMsg('⚠️ ยังไม่มีหัวหน้าทีมขาย/CMO — ให้ CEO จัดทีมก่อน'); return; }
+    setCmoSalesRunning(true); setCsuiteMsg('ทีมขายกำลังจัดทำแผนดำเนินงานจาก pipeline…');
+    try {
+      trackAiCall();
+      const { data: res, error } = await supabase.functions.invoke('agent-run', {
+        body: {
+          role: lead.role, name: lead.name, mandate: lead.mandate, model: lead.model,
+          title: 'แผนดำเนินงานทีมขาย (จาก pipeline จริง)',
+          detail: salesTeamInstruction(data),
+          goal: c.goal, industry: c.industry, companyName: c.name, orgContext: [],
+          useWebSearch: false,
+        },
+      });
+      if (error) throw error;
+      onUpdate({ ...data, cmoSales: { plan: res?.output ?? '', webUsed: !!res?.webSearchUsed, updatedAt: nowTime() } });
+      setCsuiteMsg('✅ ทีมขายจัดทำแผนดำเนินงานเสร็จ — เสนอ CMO');
+      setFeed(prev => [
+        { id: ++counter.current, time: nowTime(), text: `ทีมขาย (${lead.role} ${lead.name}) จัดทำแผนดำเนินงานจาก pipeline`, color: lead.color },
+        ...prev,
+      ].slice(0, 40));
+    } catch (e) {
+      setCsuiteMsg('✕ ทีมขายดำเนินงานไม่สำเร็จ: ' + (e as Error).message);
+    } finally { setCmoSalesRunning(false); }
+  };
+
+  /* ----- CMO ปรับ Personal Brand ด้วย agent (ค้นเทรนด์จริง) ----- */
+  const runCmoBrand = async () => {
+    if (!supabase || cmoBrandRunning) return;
+    const cmo = c.agents.find(a => /cmo|market|ตลาด/i.test(a.role)) ?? c.agents[0];
+    if (!cmo) { setCsuiteMsg('⚠️ ยังไม่มีตำแหน่ง CMO — ให้ CEO จัดผู้รับผิดชอบก่อน'); return; }
+    setCmoBrandRunning(true); setCsuiteMsg('CMO กำลังสร้าง/ปรับ Personal Brand…');
+    try {
+      trackAiCall();
+      const { data: res, error } = await supabase.functions.invoke('agent-run', {
+        body: {
+          role: cmo.role, name: cmo.name, mandate: cmo.mandate, model: cmo.model,
+          title: 'สร้าง/ปรับ Personal Brand ของบริษัท',
+          detail: brandInstruction(data),
+          goal: c.goal, industry: c.industry, companyName: c.name, orgContext: [],
+          useWebSearch: canWebSearch, searchQuery: `${c.industry} personal brand คอนเทนต์ เทรนด์ ${new Date().getFullYear() + 543}`,
+        },
+      });
+      if (error) throw error;
+      onUpdate({ ...data, cmoBrand: { kit: res?.output ?? '', webUsed: !!res?.webSearchUsed, updatedAt: nowTime() } });
+      setCsuiteMsg(`✅ CMO ปรับ Personal Brand เสร็จ${res?.webSearchUsed ? ' (อิงเทรนด์จริง 🌐)' : ''}`);
+      setFeed(prev => [
+        { id: ++counter.current, time: nowTime(), text: `CMO ${cmo.name} สร้าง/ปรับ Personal Brand ของบริษัท`, color: cmo.color },
+        ...prev,
+      ].slice(0, 40));
+    } catch (e) {
+      setCsuiteMsg('✕ ปรับแบรนด์ไม่สำเร็จ: ' + (e as Error).message);
+    } finally { setCmoBrandRunning(false); }
+  };
+
+  /* ----- CMO พิสูจน์ไอเดียก่อนลงทุนสร้าง (GO/PIVOT/KILL) ----- */
+  const runCmoValidation = async (idea: string) => {
+    if (!supabase || cmoValRunning || !idea.trim()) return;
+    const cmo = c.agents.find(a => /cmo|market|ตลาด/i.test(a.role)) ?? c.agents[0];
+    if (!cmo) { setCsuiteMsg('⚠️ ยังไม่มีตำแหน่ง CMO — ให้ CEO จัดผู้รับผิดชอบก่อน'); return; }
+    setCmoValRunning(true); setCsuiteMsg('CMO กำลังพิสูจน์ไอเดีย (VRIO/JTBD/TAM-SAM-SOM)…');
+    try {
+      trackAiCall();
+      const { data: res, error } = await supabase.functions.invoke('agent-run', {
+        body: {
+          role: cmo.role, name: cmo.name, mandate: cmo.mandate, model: cmo.model,
+          title: 'พิสูจน์ไอเดียก่อนลงทุนสร้าง (Market Validation)',
+          detail: validationInstruction(data, idea),
+          goal: c.goal, industry: c.industry, companyName: c.name, orgContext: [],
+          useWebSearch: canWebSearch, searchQuery: `${idea} ตลาด คู่แข่ง ความต้องการ ราคา`,
+        },
+      });
+      if (error) throw error;
+      const report = res?.output ?? '';
+      onUpdate({ ...data, cmoValidation: {
+        idea, report, verdict: extractVerdict(report), webUsed: !!res?.webSearchUsed, updatedAt: nowTime(),
+      } });
+      setCsuiteMsg(`✅ CMO พิสูจน์ไอเดียเสร็จ${res?.webSearchUsed ? ' (ข้อมูลตลาดจริง 🌐)' : ''}`);
+      setFeed(prev => [
+        { id: ++counter.current, time: nowTime(), text: `CMO ${cmo.name} พิสูจน์ไอเดีย: "${idea.slice(0, 40)}"`, color: cmo.color },
+        ...prev,
+      ].slice(0, 40));
+    } catch (e) {
+      setCsuiteMsg('✕ พิสูจน์ไอเดียไม่สำเร็จ: ' + (e as Error).message);
+    } finally { setCmoValRunning(false); }
+  };
+
+  /* ----- C-Level ทุกตำแหน่งวิเคราะห์ + รายงานผลต่อ CEO (ทุกวันศุกร์) ----- */
+  const runCLevelWeekly = async (auto = false) => {
+    if (!supabase || cLevelRunning) return;
+    const agents = cLevelAgents(c);
+    if (agents.length === 0) { if (!auto) setCLevelMsg('ยังไม่มีตำแหน่ง C-level — ให้ CEO จัดทีมก่อน'); return; }
+    setCLevelRunning(true); if (!auto) setCLevelMsg(`C-Level ${agents.length} ตำแหน่งกำลังวิเคราะห์และรายงานต่อ CEO…`);
+    const items: NonNullable<AppData['cLevelReports']>['items'] = [];
+    for (const ag of agents) {
+      try {
+        trackAiCall();
+        const { data: res, error } = await supabase.functions.invoke('agent-run', {
+          body: {
+            role: ag.role, name: ag.name, mandate: ag.mandate, model: ag.model,
+            title: 'รายงานผลการดำเนินงานประจำสัปดาห์ต่อ CEO', detail: weeklyInstruction(ag, data),
+            goal: c.goal, industry: c.industry, companyName: c.name, orgContext: [], useWebSearch: false,
+          },
+        });
+        if (!error) items.push({ agentId: ag.id, role: ag.role, name: ag.name, color: ag.color, analysis: res?.output ?? '', at: nowTime() });
+      } catch { /* ข้ามตำแหน่งที่ล้มเหลว */ }
+    }
+    onUpdate({ ...data, cLevelReports: { weekTag: weekTag(), items } });
+    setCLevelRunning(false);
+    if (!auto) setCLevelMsg(`✅ C-Level ${items.length} ตำแหน่งรายงานต่อ CEO แล้ว`);
+    setFeed(prev => [
+      { id: ++counter.current, time: nowTime(), text: `C-Level ${items.length} ตำแหน่งรายงานผลประจำสัปดาห์ต่อ CEO`, color: AGENT_PALETTE[0] },
+      ...prev,
+    ].slice(0, 40));
+  };
+
+  // อัตโนมัติ: ทุกวันศุกร์ให้ C-Level ทุกตำแหน่งรายงานต่อ CEO (ครั้งเดียว/สัปดาห์)
+  useEffect(() => {
+    if (isSupabaseEnabled && shouldRunCLevel(data)) runCLevelWeekly(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c.agents.length]);
 
   const agentName = (id: string) => c.agents.find(a => a.id === id)?.role ?? '—';
   const pendingApprovals = c.approvals.filter(a => a.status === 'pending').length;
@@ -1161,9 +1302,6 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
           <span className="meta-chip">{c.agents.length} เอเจนต์</span>
           <span className="meta-chip">{queuedCount} งานในระบบ</span>
           {pendingApprovals > 0 && <span className="meta-chip" style={{ borderColor: 'var(--rust)', color: 'var(--rust)' }}>{pendingApprovals} รออนุมัติ</span>}
-          <span className="law-badge" data-tip={"Jakob's Law: ใช้รูปแบบ Kanban + org chart\nที่ผู้ใช้คุ้นจาก Trello/Asana อยู่แล้ว\nจึงเรียนรู้ได้ทันที"}>Jakob's Law</span>
-          <span className="law-badge" data-tip={"Doherty Threshold: ฟีดงานสดตอบสนอง < 400ms\nระบบรู้สึก 'มีชีวิต' ทำงานตลอดเวลา\nผู้ใช้จึงอยู่กับระบบนานขึ้น"}>Doherty Threshold</span>
-          <span className="law-badge" data-tip={"Miller's Law: สรุปตัวเลขเป็น 4 ก้อน\nไม่ล้น working memory ของบอร์ด"}>Miller's Law</span>
         </div>
       </div>
 
@@ -1244,6 +1382,9 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
         <div className="ai-stat"><div className="ai-stat-num">{c.tasks.filter(t => t.status === 'done').length}</div><div className="ai-stat-lbl">งานเสร็จแล้ว</div></div>
         <div className="ai-stat"><div className="ai-stat-num" style={{ color: pendingApprovals ? 'var(--rust)' : undefined }}>{pendingApprovals}</div><div className="ai-stat-lbl">รอบอร์ดอนุมัติ</div></div>
       </div>
+
+      {/* ===== รับข้อมูลจากผู้ใช้ → CEO มอบหมายงาน ===== */}
+      <IntakePanel data={data} onUpdate={onUpdate} />
 
       {/* ===== ผังองค์กร ===== */}
       <section className="ai-panel" style={{ marginTop: 16 }}>
@@ -1348,18 +1489,29 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
       {/* ===== เครื่องมือ & C-level ผู้รับผิดชอบ ===== */}
       <section className="ai-panel" style={{ marginTop: 16 }}>
         <div className="ai-panel-hd">
+          <button className="tool-collapse" onClick={() => setToolsShown(v => !v)}
+            aria-expanded={toolsShown} title={toolsShown ? 'ซ่อนเครื่องมือ' : 'ขยายเครื่องมือ'}>
+            {toolsShown ? '▾' : '▸'}
+          </button>
           🧰 เครื่องมือ & ผู้รับผิดชอบ (C-level)
+          <button className="tool-collapse-lbl" onClick={() => setToolsShown(v => !v)}>
+            {toolsShown ? 'ซ่อน' : 'ขยาย'}
+          </button>
           <button className="ai-suggest-btn" onClick={ceoAssignToolOwners}
             title="CEO เลือกเอเจนต์ที่เหมาะสม หรือสร้างตำแหน่ง C-level ใหม่ให้ดูแลเครื่องมือแต่ละตัว">
             ✦ ให้ CEO จัดผู้รับผิดชอบ
           </button>
         </div>
+        {toolsShown && (<>
         <div className="oc-tip">
-          CEO เลือกเอเจนต์ C-level ที่เหมาะกับเครื่องมือแต่ละตัว — ถ้ายังไม่มีตำแหน่งที่ต้องการ CEO จะสร้างให้อัตโนมัติ (ปรับเองได้จาก dropdown)
+          CEO เลือกเอเจนต์ C-level ที่เหมาะกับเครื่องมือแต่ละตัว — ถ้ายังไม่มีตำแหน่งที่ต้องการ CEO จะสร้างให้อัตโนมัติ (ปรับเองได้จาก dropdown) ·
+          การลบข้อมูลเครื่องมือต้องให้ผู้รับผิดชอบเสนอ แล้ว CEO เสนอบอร์ดอนุมัติก่อน
         </div>
+        {toolDelMsg && <div className="tool-del-msg">{toolDelMsg}</div>}
         <div className="tool-owner-grid">
           {TOOL_SPECS.map(t => {
             const owner = c.agents.find(a => a.id === (c.toolOwners ?? {})[t.id]);
+            const delPending = c.approvals.some(a => a.status === 'pending' && a.id === 'del-' + t.id);
             return (
               <div key={t.id} className="tool-owner-row">
                 <div className="tool-owner-info">
@@ -1374,12 +1526,61 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
                     <option value="">— เลือกเอเจนต์ —</option>
                     {c.agents.map(a => <option key={a.id} value={a.id}>{a.role} · {a.name}</option>)}
                   </select>
+                  <button className="tool-del-btn" onClick={() => requestToolDelete(t.id)} disabled={delPending}
+                    title="ผู้รับผิดชอบขอลบข้อมูลเครื่องมือนี้ → CEO เสนอบอร์ดอนุมัติ">
+                    {delPending ? 'รอบอร์ดอนุมัติ' : '🗑️ ขอลบข้อมูล'}
+                  </button>
                 </div>
               </div>
             );
           })}
         </div>
+        </>)}
       </section>
+
+      {/* ===== รายงาน C-Suite ต่อ CEO (แยกเป็น CSuiteReports.tsx) ===== */}
+      <CSuiteReports
+        data={data} onUpdate={onUpdate} isSupabaseEnabled={isSupabaseEnabled}
+        csuiteMsg={csuiteMsg} setCsuiteMsg={setCsuiteMsg}
+        cfoShown={cfoShown} setCfoShown={setCfoShown} cfoSubmitToCeo={cfoSubmitToCeo}
+        cmoRunning={cmoRunning} runCmoSegmentation={runCmoSegmentation}
+        cmoInsightRunning={cmoInsightRunning} runCmoInsight={runCmoInsight}
+        cmoSalesRunning={cmoSalesRunning} buildSalesTeam={buildSalesTeam} runSalesTeam={runSalesTeam}
+      />
+
+      {/* ===== C-Level รายงานผลต่อ CEO (ทุกวันศุกร์) ===== */}
+      <section className="ai-panel clw" style={{ marginTop: 16 }}>
+        <div className="ai-panel-hd">🗓️ C-Level รายงานผลต่อ CEO
+          <span className="clw-badge">อัตโนมัติทุกศุกร์</span>
+          {isSupabaseEnabled && (
+            <button className="clw-run" onClick={() => runCLevelWeekly(false)} disabled={cLevelRunning}>
+              {cLevelRunning ? 'กำลังรายงาน…' : 'ให้ C-Level รายงานตอนนี้'}
+            </button>
+          )}
+        </div>
+        <div className="clw-sub">ทุกวันศุกร์ C-Level ทุกตำแหน่งวิเคราะห์งาน + ประเมินความเสี่ยงจาก Mission ที่เกี่ยวกับภารกิจตำแหน่ง แล้วเสนอ CEO (ผลงาน · ตัวชี้วัด · ความเสี่ยง+แนวทางลด · ข้อเสนอ)</div>
+        {cLevelMsg && <div className="clw-msg">{cLevelMsg}</div>}
+        {!isSupabaseEnabled && <div className="clw-empty">เปิด Supabase เพื่อให้ C-Level agent วิเคราะห์และรายงาน</div>}
+        {data.cLevelReports?.items?.length
+          ? <>
+              <div className="clw-meta">รอบสัปดาห์ {data.cLevelReports.weekTag} · {data.cLevelReports.items.length} ตำแหน่ง</div>
+              <div className="clw-list">
+                {data.cLevelReports.items.map(r => (
+                  <details key={r.agentId} className="clw-item">
+                    <summary style={{ color: r.color }}>▸ {r.role} · {r.name} <span>({r.at})</span></summary>
+                    <pre className="clw-report">{r.analysis || '(ไม่มีเนื้อหา)'}</pre>
+                  </details>
+                ))}
+              </div>
+            </>
+          : isSupabaseEnabled && <div className="clw-empty">ยังไม่มีรายงานรอบสัปดาห์ — กดปุ่มด้านบน หรือรอรอบวันศุกร์</div>}
+      </section>
+
+      <SkillInvestmentPlan data={data} onUpdate={onUpdate} />
+
+      <PersonalBrand data={data} onUpdate={onUpdate} onRefine={runCmoBrand} refining={cmoBrandRunning} supabaseEnabled={isSupabaseEnabled} />
+
+      <MarketValidation data={data} onRun={runCmoValidation} running={cmoValRunning} supabaseEnabled={isSupabaseEnabled} />
 
       <div className="ai-2col">
         {/* ===== ทีมเอเจนต์ ===== */}
@@ -1590,6 +1791,61 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
         </div>
       </section>
 
+      {/* ===== CEO รายงานบอร์ด — รวมผลงาน AI Agent (review) → ขออนุมัติขั้นต่อไป ===== */}
+      {(() => {
+        const rev = reviewTasks(c);
+        const groups = reportByPosition(c);
+        const next = nextStepTasks(c);
+        const doneCount = c.tasks.filter(t => t.status === 'done').length;
+        if (rev.length === 0 && !boardReportMsg) return null;
+        return (
+          <section className="ai-panel brd" style={{ marginTop: 16 }}>
+            <div className="ai-panel-hd">🧑‍💼 CEO รายงานบอร์ด
+              <span className="brd-count">{rev.length} งานรอพิจารณา</span>
+            </div>
+            <div className="brd-sub">
+              AI Agent ดำเนินงานเสร็จ ระบบอัปเดตสถานะเป็น "ตรวจสอบ" อัตโนมัติ — CEO รวมผลเสนอบอร์ดเพื่ออนุมัติดำเนินการขั้นถัดไป
+            </div>
+
+            {groups.length > 0 && (
+              <div className="brd-groups">
+                {groups.map(g => (
+                  <div key={g.agentId} className="brd-group">
+                    <div className="brd-role" style={{ color: g.color }}>▸ {g.role} · {g.name} <span>({g.tasks.length})</span></div>
+                    <ul className="brd-tasks">
+                      {g.tasks.map(t => (
+                        <li key={t.id}>
+                          <span className="brd-t-title">{t.title}</span>
+                          {t.output && <span className="brd-t-out">— {t.output.replace(/\s+/g, ' ').slice(0, 90)}{t.output.length > 90 ? '…' : ''}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="brd-summary">
+              เสร็จสมบูรณ์ {doneCount} · รอบอร์ด {rev.length} · คิวถัดไป {next.length}
+            </div>
+
+            <div className="brd-actions">
+              <button className="brd-btn" onClick={ceoReportToBoard} disabled={rev.length === 0}>
+                📊 CEO รายงานบอร์ด & ขออนุมัติ
+              </button>
+              <button className="brd-btn approve" onClick={boardApproveAllReview} disabled={rev.length === 0}>
+                ✅ บอร์ดอนุมัติทั้งหมด & ไปขั้นต่อไป
+              </button>
+              <button className="brd-btn ghost" onClick={async () => {
+                try { await navigator.clipboard.writeText(boardReportText(data)); setBoardReportMsg('📋 คัดลอกรายงานแล้ว'); }
+                catch { setBoardReportMsg('คัดลอกไม่สำเร็จ'); }
+              }} disabled={rev.length === 0}>📋 คัดลอกรายงาน</button>
+            </div>
+            {boardReportMsg && <div className="brd-msg">{boardReportMsg}</div>}
+          </section>
+        );
+      })()}
+
       {/* ===== กระดานงาน ===== */}
       <section className="ai-panel" style={{ marginTop: 16 }}>
         <div className="ai-panel-hd">🗂️ กระดานงานของทีม
@@ -1705,28 +1961,8 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
         )}
       </section>
 
-      {/* ===== Integrations ===== */}
-      <section className="ai-panel" style={{ marginTop: 16 }}>
-        <div className="ai-panel-hd">🔌 เชื่อมต่อเครื่องมือภายนอก (API)</div>
-        <div className="ai-integrations">
-          {c.integrations.map(it => (
-            <div key={it.id} className={`ai-integration${it.connected ? ' on' : ''}`}>
-              <div className="ai-int-top">
-                <span className="ai-int-icon">{it.icon}</span>
-                <div className="ai-int-name">{it.name}</div>
-                <button className={`ai-int-toggle${it.connected ? ' on' : ''}`} onClick={() => toggleIntegration(it.id)}>
-                  {it.connected ? 'เชื่อมแล้ว' : 'เชื่อมต่อ'}
-                </button>
-              </div>
-              <div className="ai-int-desc">{it.desc}</div>
-              {it.connected && (
-                <input className="ai-int-key" type="password" placeholder="วาง API key ที่นี่"
-                  defaultValue={it.apiKey} onBlur={e => setApiKey(it.id, e.target.value)} spellCheck={false} />
-              )}
-            </div>
-          ))}
-        </div>
-      </section>
+      {/* ===== Integrations (แยก ระบบดูแลให้ vs เชื่อมบัญชีคุณเอง · เก็บ secret ปลอดภัย per-workspace) ===== */}
+      <Integrations wsId={wsId ?? null} data={data} />
 
       {/* ===== HRD Skill Plan ===== */}
       {(() => {
@@ -1820,6 +2056,12 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
           </div>
         )}
       </section>
+
+      {/* ===== 🧠 CEO เลือก Skill พัฒนาธุรกิจ (agentic) ===== */}
+      <SkillAdvisor
+        recs={recommendSkills(data, [...SKILL_CATALOG, ...adminSkillList])}
+        onPick={sk => { setMktCategory(sk.category); setBuyConfirm(sk); }}
+      />
 
       {/* ===== 🛒 Skill Marketplace ===== */}
       {(() => {
@@ -2031,12 +2273,22 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
                     {valueNote && <div className="skm-value-note">💎 {valueNote}</div>}
                     <div className="skm-card-foot">
                       <div className="skm-price">
-                        <span className="skm-price-thb">฿</span>
-                        <span className="skm-price-num">{sk.price.toLocaleString()}</span>
+                        {hasAdminFullAccess() ? (
+                          <span className="skm-price-num" style={{ color: '#4ade80' }}>ฟรี (แอดมิน)</span>
+                        ) : (
+                          <>
+                            <span className="skm-price-thb">฿</span>
+                            <span className="skm-price-num">{sk.price.toLocaleString()}</span>
+                          </>
+                        )}
                         <span className="skm-price-xp">+{XP_PER_TIER[sk.tier]} XP</span>
                       </div>
                       {owned ? (
                         <button className="skm-btn owned" disabled>✓ ใช้งานได้แล้ว</button>
+                      ) : hasAdminFullAccess() ? (
+                        <button className="skm-btn" onClick={() => { setMktMsg(null); purchaseSkill(sk, 'admin-free'); }}>
+                          🎁 รับฟรี
+                        </button>
                       ) : isConfirm ? (
                         <div className="skm-pay-box">
                           <div className="skm-pay-title">เลือกวิธีชำระเงิน ฿{sk.price.toLocaleString()}</div>

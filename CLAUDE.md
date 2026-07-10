@@ -17,26 +17,26 @@ Sidebar `button.nav-item` switches pages. Deployed on Cloudflare Workers + Supab
 Supabase Project ID : galtbbkcddugnsfkgyqm  (แยกจากระบบหลักโดยสมบูรณ์ — ทางเลือก B โดย Board)
 Supabase URL        : https://galtbbkcddugnsfkgyqm.supabase.co
 Region              : ap-southeast-1 (สิงคโปร์) · Free tier ฿0/เดือน
-Schema              : migrations/0016_tis_automate.sql + 0017_tis_rls_fixes.sql (applied แล้วทั้งคู่)
+Schema              : migrations/0016_tis_automate + 0017_tis_rls_fixes + 0018_tis_write_policies_and_seed
                       13 ตาราง (organizations/standards/clauses/projects/requirements/kanban/
                       documents/validations/marketing_events/…) + 5 enums + RLS ครบ
-หมายเหตุ            : 0016/0017 อยู่ใน repo นี้เพื่อเก็บประวัติ แต่ apply กับ project TIS เท่านั้น
-                      (ห้าม apply กับ waigsnxhrlwtiotspaim หรือ rsjbqmnvocvtveelselj) · frontend/subdomain ยังไม่สร้าง
+                      ⚠️ project galtbbkcddugnsfkgyqm = INACTIVE (ยืนยันผ่าน MCP 10 ก.ค. 2569) — สถานะ apply ต้องตรวจเมื่อ resume
+หมายเหตุ            : 0016–0018 อยู่ใน repo นี้เพื่อเก็บประวัติ แต่ apply กับ project TIS เท่านั้น
+                      (ห้าม apply กับ production หลัก waigsnxhrlwtiotspaim หรือ dev oudykxmtrnjeskglaluh) · frontend/subdomain ยังไม่สร้าง
 ```
 
 ## Production Credentials
-> ⚠️ **แก้ไข 2026-07-05 (รอบ 2)**: เจ้าของเลือกใช้ `waigsnxhrlwtiotspaim` เป็น production เพราะเป็น **Pro plan**
-> ‼️ ต้องมั่นใจว่า Edge Functions (ai-assist / ai-plan / agent-run) deploy บน `waigsnxhrlwtiotspaim` + ตั้ง ANTHROPIC_API_KEY แล้ว
->    มิฉะนั้นหน้าจอแชตจะค้างอีก (สาเหตุเดิม) — โปรเจกต์นี้เข้าถึงจากบัญชี MCP ที่เชื่อมอยู่ไม่ได้ ต้อง deploy/ตรวจเอง
-> `rsjbqmnvocvtveelselj` = โปรเจกต์ free (org Vercel) มี Edge Functions ครบ ACTIVE ใช้เป็น dev/สำรองได้ แต่ไม่ใช่ production ที่เลือก
 ```
-Supabase Project ID : waigsnxhrlwtiotspaim  (Pro plan — production ที่เลือก)
+Supabase Project ID : waigsnxhrlwtiotspaim  (org bgvyelbcbxhzzfrzuqnh, Pro — production จริง ยืนยัน 2026-07-07)
 Supabase URL        : https://waigsnxhrlwtiotspaim.supabase.co
-Anon Key            : eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndhaWdzbnhocmx3dGlvdHNwYWltIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ3MDc2ODEsImV4cCI6MjA5MDI4MzY4MX0.zkfV_L63DB_yGsMQqdyxkayVIYKKkUogMllKIjToOE4
+Public Key          : sb_publishable_Tf6Q7Mq6I2OLtfXot-EWJA_FESohA9E  (publishable = public โดยดีไซน์ ตรงกับ wrangler.jsonc)
 Custom Domain       : ceoaithailand.org
 Admin Email         : support@b-tctraining.com
 GA4                 : G-CHJ99RY1Q1 (ใส่ใน index.html แล้ว)
 ```
+> ⚠️ Production identity แก้ 2 รอบ (config drift R11/R19). ตัวจริง = `waigsnxhrlwtiotspaim` — ยืนยันด้วย JS bundle
+> เว็บจริง + deploy scripts + wrangler.jsonc. project เดิม `rsjbqmnvocvtveelselj` (Vercel org, Free) **ไม่ใช่ prod**
+> (เก็บเป็น backup รอตัดสินใจลบ). แหล่งความจริง: [docs/isms/environment-map.md](docs/isms/environment-map.md) v3.0
 
 ## Local Dev vs Production
 - **Local mode** (ไม่มี `.env`): ข้อมูลเก็บใน `localStorage`, ไม่ต้อง login, plan = Scale (full access)
@@ -54,12 +54,70 @@ src/components/UpgradeWall.tsx — locked page overlay
 src/components/Billing.tsx     — subscription management UI
 src/pages/AICompany.tsx        — บริษัท AI page (factory, agent tasks)
 src/pages/CaseStudies.tsx      — case studies + integration guides
+src/pages/CityLevelUp.tsx      — หน้า 'citylevelup' เมือง 3 มิติ Level Up (ใช้ lib/cityScape.ts)
+src/lib/cityScape.ts           — เอนจินวาดเมืองไอโซเมตริก SVG + auto-detect เวลา/ฤดู (framework-agnostic)
+src/pages/Pulse.tsx            — หน้า 'pulse' Pulse & A/B (opt-in, โปร่งใส) ใช้ lib/experiments.ts
+src/lib/experiments.ts         — registry A/B + assign แบบ deterministic + pulse + aggregate/export
 src/index.css                  — all styles (dark theme, CSS vars)
 supabase/functions/            — 6 Edge Functions
-supabase/migrations/           — 0001–0012 (ทั้งหมด applied แล้ว)
+supabase/migrations/           — 0001–0028 (สถานะ apply จริงยืนยันสดที่ docs/isms/NC-01-migration-verification.md — dev ตรวจแล้ว, prod ตรวจแยกด้วยสิทธิ์ prod)
 public/CNAME                   — custom domain (ceoaithailand.org)
 .github/workflows/deploy.yml   — GitHub Pages auto-deploy (legacy — production = Cloudflare Workers)
-wrangler.jsonc                 — Cloudflare Workers config (production)
+wrangler.jsonc                 — Cloudflare Workers config (production) + vars SEO (SUPABASE_URL/ANON_KEY/SITE_ORIGIN — public)
+src/server.ts                  — Worker: /api/agent DO + SEO ฝั่ง server (/b/<slug>, /b, /sitemap.xml)
+src/lib/seoData.ts             — pure SEO builders (title/meta/canonical/JSON-LD/sitemap) ใช้ร่วม worker+client
+src/lib/seo.ts                 — client applySeo() (idempotent) เรียกในหน้า public
+src/lib/ambientAudio.ts        — เพลงบรรเลงโปรซีเจอรัล (Web Audio API ไม่มีไฟล์/ลิขสิทธิ์) ปรับโทนตามเวลาจริง (reuse detectTime) · opt-in ปิดเป็นค่าเริ่มต้น · ปุ่ม components/AmbientMusic.tsx ใน sidebar footer
+docs/marketing/                — แผนการตลาด/หาลูกค้า (SEO, FB group, LinkedIn, networking, market research)
+```
+
+## เมืองบริษัท (Company City) — เกมส์ SIM การเติบโต
+```
+หน้า 'city' (nav ใต้ องค์กร AI) — เมืองโตตามงานจริง (gamification สำหรับ Gen Z/มือใหม่)
+src/lib/companyCity.ts  — cityStats(): อาคาร 13 หลังจากข้อมูลจริง (agents/tasks/skills/…+การเงิน)
+src/lib/finance.ts      — รายรับ/รายจ่าย (กรอกเอง d.finance + ดึงค่าแพ็กเกจ auto) → financeSummary()
+src/lib/rewards.ts      — REWARDS ปลดตามการเงิน+ระดับ → discount(คูปอง)/featured/unlock (claimReward)
+src/lib/streak.ts       — bumpStreak() ต่อเนื่องรายวัน (เรียกใน updateData ของ App.tsx)
+components/CityTreasury.tsx (คลังเมือง+ledger) · CityRewards.tsx (รับรางวัล)
+AppData: finance, claimedRewards, coupon{pct}, featuredVoucherDays, cityUnlocks, streak, proMode
+รางวัลใช้จริง: คูปอง→หน้า Billing · featured→ปุ่มใน MyStorefront (setFeatured) · proMode ซ่อนเกมบน Dashboard
+GA4 events: city_viewed, finance_entry_added, reward_claimed, streak_extended, featured_voucher_redeemed
+หน้า 'citytrade' — การค้าระหว่างเมือง: src/lib/interCityTrade.ts (CEO จับคู่/CMO ให้คะแนน rule-based
+จาก marketplace.partners) → tradeReport() บอร์ดดู · closeTrade() = Deal(closed)+finance entry
+(ขาย→รายได้หักฟี 3% / ซื้อ→รายจ่าย) ป้อนคลังเมือง · รับจ่ายจริง gate PAYMENT.xenditLive (รอ KYC)
+หน้า 'citylevelup' — เมืองบริษัทแบบไอโซเมตริก 3 มิติ (Level Up):
+  src/lib/cityScape.ts renderCityscape(svg,time,season) วาด SVG โปรซีเจอรัล (deterministic seed)
+  โหมดอัตโนมัติตามเวลาจริง: detectTime(นาฬิกาเครื่อง เช็คทุก 1 นาที) + detectSeason(เดือน ภูมิอากาศไทย
+  มี.ค.–พ.ค.ร้อน/มิ.ย.–ต.ค.ฝน/ก.พ.ใบไม้ผลิ/พ.ย.–ม.ค.หนาว) · เงาตามทิศแดด + อากาศ (ฝน/หิมะ/กลีบ/เมฆ)
+  กดปุ่มเอง=ปิดออโต้ · แถบ XP+การ์ดระดับ ผูกข้อมูลจริง (cityStats + COMPANY_LEVELS) ไม่ hardcode
+```
+
+## Pulse & A/B — วัด "อะไรทำให้อยากใช้งานต่อ" แบบโปร่งใส (opt-in)
+```
+หน้า 'pulse' (nav ใต้ องค์กร AI) — จริยธรรมมาก่อน (ตรงข้าม dark pattern):
+  ยินยอมก่อน (default ปิด) · ไม่ระบุตัวตน (uid สุ่ม) · ผู้ใช้เห็นกลุ่ม A/B ตัวเอง + ข้อมูลตัวเอง · ปิด/ลบได้
+src/lib/experiments.ts:
+  EXPERIMENTS[] (แต่ละอันมี ≥2 variant ซื่อสัตย์ ไม่ scarcity ปลอม) · variantFor() assign แบบ djb2 hash
+  recordPulse()/pulseSummary() (😕1/🙂2/😄3 รายวัน) · aggregateExperiments() รวมข้ามผู้ใช้ (ฝั่ง Admin)
+  expReportCsv()/expReportTsv() export ผล A/B · Experiment.goto = หน้าปลายทางปุ่ม "อยากทำต่อ"
+  recordActiveDay() (เรียกใน updateData เมื่อ enabled) เก็บ activeDays[] → retentionCohorts():
+    แบ่ง cohort ตาม pulse เฉลี่ย (สูง≥2.5/กลาง/ต่ำ<2) เทียบ retention 7/14 วัน + เส้น W0–W3 รายสัปดาห์
+    (สัปดาห์ยังมาไม่ถึง=null ไม่นับ churn) → ตอบ "pulse สูงกลับมาใช้ต่อจริงไหม"
+src/pages/Pulse.tsx: consent gate + pulse รายวัน + การ์ดทุกการทดลอง + สถิติตัวเอง (streak/เฉลี่ย/7วัน)
+AppData.experiments: {enabled,seenConsent,uid,assignments,pulses[],activations[]} (migrate default ใน App.tsx)
+Admin (แท็บเวิร์กสเปซ): loadOps → aggregateExperiments → เทียบ activationRate + pulseAvg ต่อ variant + ผู้ชนะ
+GA4 events: pulse_consent, experiment_exposed, pulse_submitted, pulse_activation, pulse_data_cleared
+เทสต์: src/lib/__tests__/experiments.test.ts
+```
+
+## Marketplace SEO (server-side)
+```
+Worker (src/server.ts) intercept GET /b/<slug>, /b, /sitemap.xml ก่อน fallback ASSETS →
+อ่าน public.storefronts ผ่าน Supabase REST (anon key = public) → HTMLRewriter inject
+title/meta/canonical/OG + JSON-LD (LocalBusiness/BreadcrumbList/ItemList) ลง index.html
+= Google index ได้โดยไม่รอ JS. client (src/lib/seo.ts applySeo) inject ซ้ำฝั่ง browser ให้ parity.
+seoData.ts = source of truth เดียว (escape กัน XSS). Deploy: merge → Cloudflare auto-deploy (ไม่ต้อง manual).
+งานคนหลัง merge: ส่ง sitemap.xml เข้า Google Search Console + Rich Results Test 1 หน้าร้าน.
 ```
 
 ## Plan / Access Control
@@ -74,10 +132,24 @@ PAGE_MIN_PLAN = {
 }
 Plans: free(0) → starter(1) ฿390/mo → growth(2) ฿1,490/mo → scale(3) ฿5,900/mo
 Trial: 15 วัน auto-start เมื่อ login ครั้งแรก
+Admin (support@b-tctraining.com): ใช้ Scale ฟรีเสมอ — App.tsx เรียก setAdminFullAccess(isAdminEmail(email))
+  → effectiveRank/isExpired/planLabel bypass (access.ts). ระบบ admin = app_admins table + is_app_admin() (0005)
+```
+
+## Admin Operating Summary (สรุปผลการดำเนินงานของ User)
+```
+หน้า admin แท็บ "เวิร์กสเปซ": ปุ่ม "📊 โหลดสรุปผลการดำเนินงาน" → wsLoad ทุก ws (RLS is_app_admin เห็นหมด)
+src/lib/adminOps.ts: workspaceOps(d) รวม revenue/expense/net + tasksDone/dealsClosed/agents/cityTier/streak
+  (ใช้ financeSummary + cityStats) · opsTotals() KPI รวม · opsCsv()/opsTsv() export (CSV ดาวน์โหลด / TSV วางลง Google Sheets)
+Google Sheets ของ User (เชื่อมบัญชีเอง) = Phase 2b — โค้ดเสร็จแล้ว (sheets-oauth + sheets-sync +
+  src/lib/sheets.ts + INTEGRATIONS flag ใน config.ts) gate ด้วย INTEGRATIONS.sheetsLive
+  รอ Board: สร้าง OAuth Client ใน Google Cloud + ตั้ง GOOGLE_CLIENT_ID/SECRET + deploy 2 ฟังก์ชัน (PowerShell)
+  callback = /oauth/google (App.tsx handleSheetsCallback) · ดู supabase/README.md
 ```
 
 ## Sidebar Pages (nav labels)
-`Dashboard`, `บริษัท AI`, `Marketplace`, `หน้าร้านของฉัน`, `ซื้อขาย B2B (RFQ)`,
+`Dashboard`, `บริษัท AI`, `เมืองบริษัท`, `เมือง · Level Up`, `Pulse & A/B`, `การค้าระหว่างเมือง`,
+`Marketplace`, `หน้าร้านของฉัน`, `ซื้อขาย B2B (RFQ)`,
 `ทีม / สมาชิก`, `โรงงานอัจฉริยะ`, `แพ็กเกจ & ชำระเงิน`, `SaaS Analytics`,
 `ผู้ดูแลระบบ` (admin email เท่านั้น), `ISO 9001:2015 QMS`, `AI Research`, `Case Studies`
 
@@ -102,6 +174,7 @@ public.rfqs               — ใบขอเสนอราคา B2B; seller_s
 public.orders             — ออเดอร์ + ค่าธรรมเนียม 3% (0010)
 public.skill_auctions     — ประมูล skill แบบ English Auction (0012)
 public.skill_bids         — บิดประมูล โปร่งใสเห็นกันหมด (0012)
+public.workspace_integrations — credential ของ integration ที่ User เชื่อมเอง (LINE/Sheets) RLS per-workspace, revoke anon; ไม่อยู่ใน workspace_state (กัน secret รั่ว) (0020)
 ```
 
 ## Edge Functions
@@ -124,23 +197,20 @@ const SERPER_KEY = Deno.env.get('SERPER_API_KEY') ?? '';
 ```
 
 ## Secrets / Environment Map (R11)
-> รายละเอียดเต็ม + หลักฐาน + action items: [docs/isms/environment-map.md](docs/isms/environment-map.md)
 ```
 ┌─ CEO AI Thailand (production หลัก) ──────────────────────────────
-│ Supabase project  : waigsnxhrlwtiotspaim  (Pro plan)  ✅ production ที่เลือก 2026-07-05
-│ GitHub Actions    : VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY (ต้องชี้ waigsnxhrlwtiotspaim แล้ว rebuild + deploy)
-│ Cloudflare Worker : ANTHROPIC_API_KEY (secret ผ่าน `wrangler secret put` — ใช้โดย CeoAiAgent DO)
-│ Supabase Fn       : ANTHROPIC_API_KEY, CRON_SECRET, SERPER_API_KEY, RESEND_API_KEY (‼️ ต้องตั้งบน waigsnxhrlwtiotspaim)
+│ Supabase project  : waigsnxhrlwtiotspaim (Pro · prod จริง — เดิม rsjbqmnvocvtveelselj = backup ไม่ใช่ prod)
+│ GitHub Actions    : VITE_SUPABASE_URL ✅, VITE_SUPABASE_ANON_KEY ✅ (ใช้โดย deploy.yml legacy)
+│ Cloudflare Worker : ANTHROPIC_API_KEY = secret (`wrangler secret put`) — ใช้โดย CeoAiAgent DO
+│                     ‼️ ห้ามใส่ใน `vars` ของ wrangler.jsonc — ค่าว่างใน vars จะทับ secret ตอน deploy
+│ Supabase Fn       : ANTHROPIC_API_KEY ✅, CRON_SECRET ✅, SERPER_API_KEY ✅, RESEND_API_KEY ✅
 │ Pending           : WEBHOOK_SECRET (ตั้งพร้อม payment gateway)
-├─ rsjbqmnvocvtveelselj — free (org: vercel_icfg_...) · dev/สำรอง ──
-│ ℹ️ มี Edge Functions ครบ+ACTIVE ใช้ทดสอบได้ · ไม่ใช่ production ที่เลือก (เพราะ waigsnxhrlwtiotspaim เป็น Pro)
 ├─ TIS Automate (แยก) ─────────────────────────────────────────────
 │ Supabase project  : galtbbkcddugnsfkgyqm — ไม่มี secret ฝั่ง client (publishable key ฝังได้)
 ├─ Dev/local ──────────────────────────────────────────────────────
-│ ไม่มี .env — local mode ใช้ localStorage · มี .env — ต่อ waigsnxhrlwtiotspaim ตรง (ระวังแก้ข้อมูล prod จริง)
+│ ไม่มี .env — local mode ใช้ localStorage · Vercel PR preview build โดยไม่มี VITE_SUPABASE_*
 └──────────────────────────────────────────────────────────────────
 กติกา: ห้ามใช้ secret ข้ามกล่อง · ห้าม commit .env · anon/publishable key = public โดยดีไซน์
-      ห้ามพิมพ์ project ref ในเอกสารใหม่โดยไม่ cross-check กับ environment-map.md ก่อน
 ```
 
 ## Dev Commands

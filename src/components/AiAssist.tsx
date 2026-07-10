@@ -22,7 +22,7 @@ const PAGE_INFO: Record<PageId, { label: string; prompts: string[]; context: (d:
   aisearch: { label: 'AI Research', prompts: ['สรุปประเด็นวิจัยที่ควรหา'], context: () => 'หน้าค้นคว้า' },
   bmc: { label: 'Business Model', prompts: ['ตรวจ Business Model Canvas', 'เสนอช่องทางรายได้เพิ่ม'], context: d => `BMC value: ${d.businessModel.bmc.value.slice(0, 3).join(', ')}` },
   aicompany: { label: 'บริษัท AI', prompts: ['เสนอเอเจนต์ที่ควรจ้างเพิ่ม', 'แตกงานจากเป้าหมาย'], context: d => `เป้าหมาย: ${d.aiCompany.goal}; เอเจนต์: ${d.aiCompany.agents.map(a => a.role).join(', ')}` },
-  market: { label: 'Marketplace', prompts: ['เสนอประเภทคู่ค้าที่ควรเพิ่ม', 'กลยุทธ์ matching'], context: d => `${d.marketplace.partners.length} คู่ค้า` },
+  market: { label: 'Marketplace', prompts: ['เสนอประเภทคู่ค้าที่ควรเพิ่ม', 'กลยุทธ์ matching'], context: d => `${(d.marketplace?.partners ?? []).length} คู่ค้า` },
   billing: { label: 'แพ็กเกจ & ราคา', prompts: ['เสนอกลยุทธ์ราคา', 'วิธีลด churn'], context: d => `แพ็กปัจจุบัน ${d.subscription.plan}` },
   vrio: { label: 'VRIO', prompts: ['วิเคราะห์จุดแข็งที่ยั่งยืน', 'เสนอทรัพยากรที่ควรสร้าง'], context: d => `${d.vrio.length} ทรัพยากร` },
   roadmap: { label: 'Product Roadmap', prompts: ['วิเคราะห์ Roadmap ที่มีอยู่', 'เสนอ feature ที่ควรเพิ่มใน Q ถัดไป'], context: d => `${d.roadmap?.length ?? 0} features, ${d.roadmap?.filter(r => r.status === 'done').length ?? 0} เสร็จแล้ว` },
@@ -52,6 +52,10 @@ const PAGE_INFO: Record<PageId, { label: string; prompts: string[]; context: (d:
   sipoc: { label: 'SIPOC Process', prompts: ['หา Gap และคอขวดในกระบวนการนี้', 'เสนอวิธีลดความซ้ำซ้อนของขั้นตอน', 'ประเมินว่ากระบวนการนี้พร้อมทำ Automation หรือยัง'], context: d => `กระบวนการ SIPOC: ${(d.sipoc ?? []).map(p => p.name).join(', ') || 'ยังไม่มี'}` },
   storefront: { label: 'หน้าร้านของฉัน', prompts: ['เขียนคำอธิบายธุรกิจให้ดึงดูดลูกค้า', 'เสนอสินค้า/บริการเด่นที่ควรโชว์', 'แนะนำวิธีโปรโมตลิงก์หน้าร้าน'], context: d => `ธุรกิจ: ${d.aiCompany.name} · หมวด: ${d.aiCompany.productDbd ?? d.aiCompany.industry}` },
   trade: { label: 'ซื้อขาย B2B (RFQ)', prompts: ['ร่างข้อความ RFQ ที่ได้ราคาดี', 'ช่วยตั้งราคาใบเสนอราคาให้แข่งขันได้', 'เช็คลิสต์ก่อนรับใบเสนอราคา'], context: d => `ธุรกิจ: ${d.aiCompany.name}` },
+  city: { label: 'เมืองบริษัท', prompts: ['อาคารไหนควรพัฒนาต่อเพื่อโตเร็วสุด', 'สรุปว่าเมืองยังขาดอะไร', 'วางลำดับการเติบโตให้บริษัท'], context: d => `เมืองบริษัท: เอเจนต์ ${d.aiCompany.agents.length}, งานเสร็จ ${d.aiCompany.tasks.filter(t => t.status === 'done').length}, skill ${(d.aiCompany.purchasedSkills ?? []).length}` },
+  citylevelup: { label: 'เมือง · Level Up', prompts: ['ต้องทำอะไรเพื่อขึ้นระดับเมืองถัดไป', 'สรุป XP ที่ยังขาดสู่ระดับถัดไป', 'อาคารไหนช่วยเพิ่ม XP ได้เร็วสุด'], context: d => `เมือง Level Up: XP ${(d.aiCompany.tasks.filter(t => t.status === 'done').length)} งานเสร็จ, เอเจนต์ ${d.aiCompany.agents.length}, skill ${(d.aiCompany.purchasedSkills ?? []).length}` },
+  pulse: { label: 'Pulse & A/B', prompts: ['อ่านผล pulse ของฉันแล้วแนะนำว่าควรทำอะไรต่อ', 'อธิบายว่าการทดลอง A/B นี้วัดอะไร', 'ทำไมบางวันฉันรู้สึกไม่อยากใช้งานต่อ'], context: d => { const e = d.experiments; const ps = e?.pulses ?? []; const avg = ps.length ? (ps.reduce((s, p) => s + p.score, 0) / ps.length).toFixed(2) : '—'; return `Pulse: ยินยอมวัดผล=${e?.enabled ? 'ใช่' : 'ไม่'}, จำนวน pulse=${ps.length}, คะแนนเฉลี่ย=${avg}/3`; } },
+  citytrade: { label: 'การค้าระหว่างเมือง', prompts: ['ดีลไหนควรปิดก่อนเพื่อกำไรสูงสุด', 'ประเมินความเสี่ยงของดีลนี้', 'เสนอกลยุทธ์เจรจาต่อรอง'], context: d => `การค้าระหว่างเมือง: พาร์ตเนอร์ ${(d.marketplace?.partners ?? []).length}, ปิดดีลแล้ว ${(d.marketplace?.deals ?? []).filter(x => x.status === 'closed').length}` },
 };
 
 export default function AiAssist({ activePage, data }: Props) {
@@ -83,7 +87,7 @@ export default function AiAssist({ activePage, data }: Props) {
     const q = text.trim();
     if (!q) return;
     if (!isSupabaseEnabled || !supabase) {
-      setError('AI Agent ต้องเปิดใช้ Supabase + deploy ฟังก์ชัน ai-assist (ตั้ง ANTHROPIC_API_KEY) ก่อน — ดู supabase/README.md');
+      setError('ตอนนี้อยู่ในโหมดทดลอง (Local) — ผู้ช่วย AI จะพร้อมช่วยเมื่อคุณเข้าสู่ระบบบนเว็บจริง 🙂');
       return;
     }
     const controller = new AbortController();
@@ -104,9 +108,9 @@ export default function AiAssist({ activePage, data }: Props) {
         setStreamText('');
         setResult({ summary: res?.summary ?? '', suggestions: res?.suggestions ?? [] });
       }
-    } catch (e) {
+    } catch {
       if (!controller.signal.aborted) {
-        setError('เรียก AI ไม่สำเร็จ: ' + ((e as Error).message || 'error'));
+        setError('ผู้ช่วย AI ไม่ตอบในตอนนี้ 🙏 กรุณาลองใหม่อีกครั้งในอีกสักครู่');
       }
     } finally {
       setBusy(false);

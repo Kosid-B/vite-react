@@ -2,21 +2,29 @@ import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react'
 import type { Session } from '@supabase/supabase-js';
 import type { AppData, PageId } from './types';
 import { DEFAULT_DATA } from './data';
+import { defaultExperiments, recordActiveDay } from './lib/experiments';
 import { isSupabaseEnabled, supabase } from './lib/supabase';
 import { ensureDefaultWorkspace, listWorkspaces, createWorkspace, wsLoad, wsSave, type Workspace } from './lib/workspaces';
 import { setAgentWorkspace } from './lib/agentClient';
+import { bumpStreak } from './lib/streak';
+import { track } from './lib/analytics';
+import { detectEmotionalMoment, type EmotionalMoment } from './lib/emotionalTriggers';
 import Auth from './components/Auth';
 import LandingPage from './pages/LandingPage';
 import Sidebar from './components/Sidebar';
-import AiAssist from './components/AiAssist';
-import BadgeGenerator from './components/BadgeGenerator';
-import CmdK from './components/CmdK';
+// perf: lazy-load เฉพาะตอนต้องใช้ (ไม่อยู่ใน critical path ของ first paint)
+const AiAssist = lazy(() => import('./components/AiAssist'));
+const JourneyGuide = lazy(() => import('./components/JourneyGuide'));
+const Celebrate = lazy(() => import('./components/Celebrate'));
+const BadgeGenerator = lazy(() => import('./components/BadgeGenerator'));
+const CmdK = lazy(() => import('./components/CmdK'));
+const OnboardingTour = lazy(() => import('./components/OnboardingTour'));
 import UpgradeWall from './components/UpgradeWall';
-import { canAccess } from './lib/access';
-import { isAdminEmail } from './config';
-import { PublicStorefrontPage, PublicDirectoryPage } from './pages/PublicStorefront';
-import StartLanding from './pages/StartLanding';
-import ShopSignup from './pages/ShopSignup';
+import { canAccess, setAdminFullAccess } from './lib/access';
+import { isSheetsCallback, handleSheetsCallback } from './lib/sheets';
+import { isAdminEmail, INTEGRATIONS } from './config';
+import { readPendingHandoff, applyPendingHandoff } from './lib/handoffClient';
+import LegalLinks from './components/LegalLinks';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const JourneyMap = lazy(() => import('./pages/JourneyMap'));
@@ -43,12 +51,19 @@ const Analytics = lazy(() => import('./pages/Analytics'));
 const Sipoc = lazy(() => import('./pages/Sipoc'));
 const MyStorefront = lazy(() => import('./pages/MyStorefront'));
 const Trade = lazy(() => import('./pages/Trade'));
+const CompanyCity = lazy(() => import('./pages/CompanyCity'));
+const Pulse = lazy(() => import('./pages/Pulse'));
+const InterCityTrade = lazy(() => import('./pages/InterCityTrade'));
 
 const STORAGE_KEY = 'cjux2';
 
 // ลำดับหน้า (ตาม sidebar) สำหรับปุ่ม ย้อนกลับ / หน้าถัดไป ท้ายทุกหน้า
 const PAGE_FLOW: { id: PageId; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
+  { id: 'city', label: 'เมืองบริษัท' },
+  { id: 'citylevelup', label: 'เมือง · Level Up' },
+  { id: 'pulse', label: 'Pulse & A/B' },
+  { id: 'citytrade', label: 'การค้าระหว่างเมือง' },
   { id: 'aicompany', label: 'บริษัท AI' },
   { id: 'journey', label: 'Journey Map' },
   { id: 'funnel', label: 'Conversion Funnel' },
@@ -87,6 +102,10 @@ function migrate(parsed: AppData): AppData {
     }
   }
   if (!parsed.aiCompany) parsed.aiCompany = DEFAULT_DATA.aiCompany;
+  // ความปลอดภัย: ลบ API key ที่เคยถูกเก็บใน AppData (ย้ายไปเก็บ per-workspace แบบ RLS แล้ว)
+  if (parsed.aiCompany?.integrations) {
+    parsed.aiCompany.integrations = parsed.aiCompany.integrations.map(i => ({ ...i, apiKey: '' }));
+  }
   if (!parsed.subscription) {
     parsed.subscription = DEFAULT_DATA.subscription;
   } else {
@@ -128,6 +147,7 @@ function migrate(parsed: AppData): AppData {
       });
     }
   }
+  if (!parsed.experiments) parsed.experiments = defaultExperiments();
   return parsed;
 }
 
@@ -141,13 +161,22 @@ function loadData(): AppData {
 
 export default function App() {
   const [data, setData] = useState<AppData>(loadData);
+  const dataRef = useRef(data);
+  useEffect(() => { dataRef.current = data; }, [data]);
+  const [celebration, setCelebration] = useState<EmotionalMoment | null>(null);
   const [activePage, setActivePage] = useState<PageId>('dashboard');
   const [activeStage, setActiveStage] = useState(0);
   const [activeMonth, setActiveMonth] = useState(0);
   const [toastVisible, setToastVisible] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [navCollapsed, setNavCollapsed] = useState(() => localStorage.getItem('ceo_ai_nav_collapsed') === '1');
   const [showBadge, setShowBadge] = useState(false);
+  const toggleNavCollapse = () => setNavCollapsed(v => {
+    const next = !v;
+    try { localStorage.setItem('ceo_ai_nav_collapsed', next ? '1' : '0'); } catch { /* noop */ }
+    return next;
+  });
   const [showAuth, setShowAuth] = useState(false);
   const [seenLanding, setSeenLanding] = useState(() => !!localStorage.getItem('ceo_ai_seen'));
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -168,6 +197,11 @@ export default function App() {
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => sub.subscription.unsubscribe();
   }, []);
+
+  // แอดมินระบบ (support@b-tctraining.com) = ใช้แพ็กสูงสุด (Scale) ฟรี ไม่ต้องจ่าย
+  useEffect(() => {
+    setAdminFullAccess(isAdminEmail(session?.user.email ?? null));
+  }, [session?.user.email]);
 
   // เมื่อล็อกอิน: หาเวิร์กสเปซเริ่มต้น + โหลดรายชื่อเวิร์กสเปซทั้งหมด
   useEffect(() => {
@@ -222,7 +256,30 @@ export default function App() {
     toastTimer.current = setTimeout(() => { setToastVisible(false); setToastMsg(''); }, msg ? 3000 : 1600);
   }, []);
 
-  const updateData = useCallback((next: AppData) => {
+  // กลับจากหน้ายินยอม Google (Sheets OAuth) — แลก token ฝั่ง server แล้วล้าง URL
+  useEffect(() => {
+    if (!isSheetsCallback()) return;
+    if (isSupabaseEnabled && !session) return; // รอ session พร้อมก่อน
+    handleSheetsCallback().then(r => {
+      window.history.replaceState({}, '', '/');
+      showToast(r.msg);
+    });
+  }, [session, showToast]);
+
+  const updateData = useCallback((incoming: AppData) => {
+    // ต่อ streak รายวันเมื่อทำงานจริง (แก้ข้อมูลครั้งแรกของวัน)
+    let next = bumpStreak(incoming);
+    if (next.streak && next.streak.count !== incoming.streak?.count) {
+      track('streak_extended', { count: next.streak.count });
+    }
+    // บันทึกวัน active สำหรับ retention cohort (เฉพาะผู้ยินยอม Pulse — recordActiveDay guard เอง)
+    if (next.experiments?.enabled) {
+      const exp = recordActiveDay(next.experiments);
+      if (exp !== next.experiments) next = { ...next, experiments: exp };
+    }
+    // Emotional trigger: ยิงการฉลอง/ให้กำลังใจทันทีเมื่อ 'เพิ่งข้าม' หมุดสำคัญ
+    const moment = detectEmotionalMoment(dataRef.current, next);
+    if (moment) { setCelebration(moment); track('emotional_trigger', { id: moment.id, tone: moment.tone }); }
     setData(next);
     try {
       const serial = JSON.stringify(next);
@@ -245,6 +302,37 @@ export default function App() {
   }
 
   useEffect(() => () => { clearTimeout(toastTimer.current); clearTimeout(cloudTimer.current); }, []);
+
+  // Context Handoff (theossphere): pre-fill แผน 24 ขั้นครั้งแรกหลังผู้ใช้พร้อม
+  // gate ด้วย theossphereLive (=false → dead code) · one-shot · หน่วงให้ workspace โหลดเสร็จก่อน
+  const handoffAppliedRef = useRef(false);
+  useEffect(() => {
+    if (!INTEGRATIONS.theossphereLive || handoffAppliedRef.current) return;
+    if (isSupabaseEnabled && !session) return;          // รอ login ก่อน (supabase mode)
+    if (!readPendingHandoff()) return;                  // ไม่มีแผนค้าง
+    handoffAppliedRef.current = true;
+    const t = setTimeout(() => {
+      const next = applyPendingHandoff(dataRef.current); // อ่าน stash → planToAppData → ล้าง stash
+      if (next) { updateData(next); showToast('นำแผนจาก theossphere มาเริ่มให้ทีม AI แล้ว 🎯'); }
+    }, isSupabaseEnabled ? 1200 : 0);
+    return () => clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady, activeWs, session?.user.id, updateData]);
+
+  // ติ๊ก Quest "เข้าตลาดธุรกิจ" + บันทึกหน้าที่เคยเปิด (ใช้ใน Journey Guide) เมื่อ navigate
+  useEffect(() => {
+    const vp = data.visitedPages ?? [];
+    const onMarket = activePage === 'market' || activePage === 'storefront';
+    const needMarket = onMarket && !data.visitedMarket;
+    const needPage = !vp.includes(activePage);
+    if (needMarket || needPage) {
+      updateData({
+        ...data,
+        visitedMarket: data.visitedMarket || onMarket,
+        visitedPages: needPage ? [...vp, activePage] : vp,
+      });
+    }
+  }, [activePage, data, updateData]);
 
   async function signOut() {
     if (supabase) await supabase.auth.signOut();
@@ -282,50 +370,35 @@ export default function App() {
     if (activePage !== 'trade') setActivePage('trade');
   }
 
-  // Marketplace M1: หน้าสาธารณะ /b (สารบัญธุรกิจ) และ /b/<slug> (หน้าร้าน)
-  // เข้าถึงได้โดยไม่ต้องล็อกอิน — มาก่อน gate ทุกตัว
-  const pubPath = window.location.pathname;
-  if (pubPath === '/b' || pubPath === '/b/' || pubPath.startsWith('/b/')) {
-    const slug = pubPath.split('/')[2] ?? '';
-    return slug ? <PublicStorefrontPage slug={slug} /> : <PublicDirectoryPage />;
-  }
-  // Landing ไวรัล "เริ่มธุรกิจ" — กลุ่ม Gen Z จบใหม่ + เสมือนว่างงาน (สาธารณะ)
-  if (pubPath === '/start' || pubPath === '/start/') {
-    return <StartLanding />;
-  }
-  // สมัครร้านตลาดฝากขายสินค้า — ฟอร์มสาธารณะ เบอร์โทร + LINE
-  if (pubPath === '/shop' || pubPath === '/shop/') {
-    return <ShopSignup />;
-  }
+  // หมายเหตุ: เส้นทางสาธารณะ (/b, /start, /shop, /legal…) ย้ายไปจัดการที่ Root.tsx แล้ว
+  // (โหลดเฉพาะหน้านั้นโดยไม่ดึง supabase เข้ามาใน first paint)
 
   // Loading Supabase session
   if (isSupabaseEnabled && !authReady) {
     return <div className="auth-wrap"><div className="auth-loading">กำลังโหลด…</div></div>;
   }
 
-  // LandingPage: แสดงเสมอถ้ายังไม่เคยผ่าน (ทั้ง local และ Supabase mode)
-  if (!seenLanding && !(isSupabaseEnabled && session)) {
-    if (showAuth) return <Auth />;
-    return (
-      <LandingPage
-        onGetStarted={() => {
-          localStorage.setItem('ceo_ai_seen', '1');
-          setSeenLanding(true);
-          if (isSupabaseEnabled) setShowAuth(true);
-        }}
-      />
-    );
+  // โหมด Supabase (production): ยังไม่ล็อกอิน → หน้า Landing สาธารณะเป็น "ด่านแรก" เสมอ
+  // ไม่บังคับ login ทันที — กดปุ่ม "เริ่ม/เข้าระบบ" ค่อยไปหน้า Auth (login เป็นด่านที่สอง)
+  if (isSupabaseEnabled && !session) {
+    if (showAuth) return <Auth onBack={() => setShowAuth(false)} />;
+    return <LandingPage onGetStarted={() => setShowAuth(true)} />;
   }
 
-  // Supabase mode + ยังไม่ได้ล็อกอิน (เคยเห็น landing แล้วแต่ยัง auth ไม่เสร็จ)
-  if (isSupabaseEnabled && authReady && !session) {
-    return <Auth />;
+  // โหมด local (ไม่มี backend): โชว์ landing ครั้งแรกครั้งเดียว แล้วเข้าแอปเลย
+  if (!isSupabaseEnabled && !seenLanding) {
+    return (
+      <LandingPage
+        onGetStarted={() => { localStorage.setItem('ceo_ai_seen', '1'); setSeenLanding(true); }}
+      />
+    );
   }
 
   const doneCount = data.actions.filter(a => a.done).length;
 
   return (
     <div className="app">
+      <Suspense fallback={null}><Celebrate moment={celebration} onDone={() => setCelebration(null)} /></Suspense>
       {sidebarOpen && <div className="sidebar-overlay" onClick={() => setSidebarOpen(false)} />}
 
       <button className="hamburger" onClick={() => setSidebarOpen(true)} aria-label="เปิดเมนู">
@@ -350,9 +423,11 @@ export default function App() {
         onSwitchWs={setActiveWs}
         onCreateWs={handleCreateWorkspace}
         data={data}
+        collapsed={navCollapsed}
+        onToggleCollapse={toggleNavCollapse}
       />
 
-      <main className="main">
+      <main className={`main${navCollapsed ? ' nav-collapsed' : ''}`}>
         <Suspense fallback={<div className="page-loading" />}>
         {activePage === 'dashboard' && <Dashboard data={data} onNavigate={setActivePage} onUpdate={updateData} wsId={activeWs} />}
         {activePage === 'journey' && (
@@ -372,7 +447,10 @@ export default function App() {
         {activePage === 'roi' && <ROICalculator data={data} onUpdate={updateData} />}
         {activePage === 'bmc' && <BusinessModel data={data} onUpdate={updateData} />}
         {activePage === 'aicompany' && <AICompany data={data} onUpdate={updateData} wsId={activeWs} />}
-        {activePage === 'billing' && <Billing data={data} onUpdate={updateData} />}
+        {(activePage === 'city' || activePage === 'citylevelup') && <CompanyCity data={data} onNavigate={setActivePage} onUpdate={updateData} />}
+        {activePage === 'pulse' && <Pulse data={data} onNavigate={setActivePage} onUpdate={updateData} />}
+        {activePage === 'citytrade' && <InterCityTrade data={data} onUpdate={updateData} onNavigate={setActivePage} />}
+        {activePage === 'billing' && <Billing data={data} onUpdate={updateData} wsId={activeWs} />}
         {activePage === 'vrio' && <VRIO data={data} onUpdate={updateData} />}
         {activePage === 'market' && (
           canAccess(data, 'market')
@@ -402,7 +480,7 @@ export default function App() {
             ? <ISMS data={data} onUpdate={updateData} />
             : <UpgradeWall page="isms" data={data} onNavigate={setActivePage} />
         )}
-        {activePage === 'cases' && <CaseStudies />}
+        {activePage === 'cases' && <CaseStudies data={data} />}
         {activePage === 'analytics' && (
           canAccess(data, 'analytics')
             ? <Analytics data={data} />
@@ -459,6 +537,8 @@ export default function App() {
           <a href="https://www.b-tctraining.com/" target="_blank" rel="noopener noreferrer" className="app-footer__link">
             www.b-tctraining.com
           </a>
+          <span className="app-footer__sep">·</span>
+          <LegalLinks linkClassName="app-footer__link" sep=" · " />
         </footer>
       </main>
 
@@ -478,14 +558,20 @@ export default function App() {
       </button>
 
       {showBadge && (
-        <BadgeGenerator
-          defaultName={data.personas[0]?.name ?? ''}
-          onClose={() => setShowBadge(false)}
-        />
+        <Suspense fallback={null}>
+          <BadgeGenerator
+            defaultName={data.personas[0]?.name ?? ''}
+            onClose={() => setShowBadge(false)}
+          />
+        </Suspense>
       )}
 
-      <CmdK activePage={activePage} onNavigate={setActivePage} data={data} />
-      <AiAssist activePage={activePage} data={data} />
+      <Suspense fallback={null}>
+        <CmdK activePage={activePage} onNavigate={setActivePage} data={data} />
+        <OnboardingTour data={data} onNavigate={setActivePage} onUpdate={updateData} />
+        <AiAssist activePage={activePage} data={data} />
+        <JourneyGuide data={data} onNavigate={setActivePage} onUpdate={updateData} />
+      </Suspense>
     </div>
   );
 }

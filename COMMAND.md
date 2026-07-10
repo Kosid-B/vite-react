@@ -118,6 +118,37 @@ npx supabase functions deploy agent-run      --project-ref waigsnxhrlwtiotspaim
 npx supabase functions deploy generate-badge --project-ref waigsnxhrlwtiotspaim
 npx supabase functions deploy billing-cron   --project-ref waigsnxhrlwtiotspaim
 npx supabase functions deploy promptpay-webhook --project-ref waigsnxhrlwtiotspaim
+npx supabase functions deploy delete-account  --project-ref waigsnxhrlwtiotspaim
+
+# ── Payment Gateway: Xendit (SaaS subscription) ──
+npx supabase functions deploy create-invoice  --project-ref waigsnxhrlwtiotspaim      # verify_jwt=true
+npx supabase functions deploy xendit-webhook  --no-verify-jwt --project-ref waigsnxhrlwtiotspaim
+
+# secrets Xendit (ตั้งครั้งเดียว — จาก dashboard.xendit.co/settings/developers)
+npx supabase secrets set XENDIT_SECRET_KEY=xnd_...        --project-ref waigsnxhrlwtiotspaim
+npx supabase secrets set XENDIT_CALLBACK_TOKEN=<token>    --project-ref waigsnxhrlwtiotspaim
+# แล้วตั้ง Webhook (Xendit → Settings → Webhooks → Invoices paid):
+#   https://waigsnxhrlwtiotspaim.supabase.co/functions/v1/xendit-webhook
+# copy Callback Verification Token จากหน้านั้นมาใส่ XENDIT_CALLBACK_TOKEN
+#
+# ── Auto-renew: Xendit Recurring API (ตัดเงินอัตโนมัติทุกงวด) ──
+npx supabase functions deploy create-recurring-plan --project-ref waigsnxhrlwtiotspaim   # verify_jwt=true
+npx supabase functions deploy recurring-webhook --no-verify-jwt --project-ref waigsnxhrlwtiotspaim
+# ตั้ง Webhook เพิ่ม (Xendit → Webhooks → Recurring: cycle.succeeded/failed, plan.activated/inactivated):
+#   https://waigsnxhrlwtiotspaim.supabase.co/functions/v1/recurring-webhook   (ใช้ XENDIT_CALLBACK_TOKEN เดิม)
+#
+# ── Refund (คืนเงิน — Admin) ──
+npx supabase functions deploy refund-invoice --project-ref waigsnxhrlwtiotspaim         # verify_jwt=true (ตรวจ admin)
+# หน้า ผู้ดูแลระบบ → การ์ด "💸 คืนเงิน (Refund)": ก่อน KYC = record-only (คืนเองแล้วบันทึก) · หลัง = ยิง Xendit จริง
+#
+# ✅ Checklist เปิดใช้ปุ่มจ่ายออนไลน์ (หลัง Xendit อนุมัติบัญชี/ผ่าน KYC):
+#   1. deploy create-invoice + xendit-webhook (2 คำสั่งด้านบน)
+#   2. set XENDIT_SECRET_KEY + XENDIT_CALLBACK_TOKEN + ตั้ง webhook URL
+#   3. แก้ src/config.ts → PAYMENT.xenditLive = true → commit + merge (Cloudflare deploy อัตโนมัติ)
+#      → ปุ่ม "จ่ายผ่าน Xendit" จะปรากฏบนหน้าแพ็กเกจ
+#   * ระหว่างรอ KYC: xenditLive=false → ลูกค้าโอน/QR + ส่งสลิป แอดมินเปิดใช้งานให้
+#   * Auto-renew: หลัง xenditLive แล้ว → deploy create-recurring-plan + recurring-webhook
+#     + ตั้ง PAYMENT.recurringLive = true → ปุ่ม "สมัครตัดเงินอัตโนมัติ" ปรากฏ
 
 # deploy ทุกตัวพร้อมกัน
 npx supabase functions deploy --project-ref waigsnxhrlwtiotspaim
@@ -233,3 +264,31 @@ GET  /generate-badge     — ISO badge PNG (public, ไม่ต้อง JWT)
 POST /billing-cron       — ต่ออายุ/downgrade อัตโนมัติ (cron secret)
 POST /promptpay-webhook  — รับ payment webhook (public)
 ```
+
+---
+
+## Marketing & Growth (หาลูกค้า)
+
+**Skills การตลาด (`.claude/skills/`)** — ใช้วางแผน/สร้างเอกสารกลยุทธ์:
+```
+marketplace-seo       — SEO ตลาด (implement ในโค้ดแล้ว — ดู docs/marketing/MARKETPLACE-SEO.md)
+market-research       — TAM/SAM/SOM + segment + คู่แข่ง + หาลูกค้าอยู่ช่องไหน
+facebook-group-plan   — กลุ่ม FB ชุมชน + lead gen
+linkedin-strategy     — personal brand ที่ปรึกษา 20 ปี → inbound B2B
+networking-strategy   — พันธมิตร/referral + seed ร้านเข้าตลาด /b
+```
+
+**เอกสารแผน (`docs/marketing/`)** — ปรับให้ CEO AI Thailand จริง (ราคา/segment/ช่องทางไทย):
+`README.md` (index + 90 วันแรก) · `MARKET-RESEARCH.md` · `MARKETPLACE-SEO.md` ·
+`FACEBOOK-GROUP-PLAN.md` · `LINKEDIN-STRATEGY.md` · `NETWORKING-STRATEGY.md`
+
+### Marketplace SEO — server-side (Cloudflare Worker)
+```
+src/server.ts intercept GET /b/<slug>, /b, /sitemap.xml → อ่าน storefronts (Supabase REST, anon key)
+→ HTMLRewriter inject title/meta/canonical/OG + JSON-LD (LocalBusiness/Breadcrumb/ItemList).
+src/lib/seoData.ts = builders (pure, escape XSS) · src/lib/seo.ts = client applySeo().
+wrangler.jsonc vars: SUPABASE_URL / SUPABASE_ANON_KEY / SITE_ORIGIN (public — commit ได้).
+Deploy: merge → Cloudflare auto-deploy (ไม่ต้อง manual/PowerShell).
+```
+**งานคนหลัง merge:** ยืนยัน `/sitemap.xml` คืนหลาย URL → ส่งเข้า **Google Search Console** →
+Rich Results Test 1 หน้าร้าน → seed liquidity (ชวนธุรกิจ 10–20 รายเปิดร้านจริง).

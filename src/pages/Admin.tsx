@@ -7,9 +7,14 @@ const ShopAppsTab = lazy(() => import('./AdminTabs/ShopAppsTab'));
 const CXPersonaTab  = lazy(() => import('./AdminTabs/CXPersonaTab'));
 const GTMTab        = lazy(() => import('./AdminTabs/GTMTab'));
 const SEOTab        = lazy(() => import('./AdminTabs/SEOTab'));
+const CaseStudyTab  = lazy(() => import('./AdminTabs/CaseStudyTab'));
 import { isSupabaseEnabled } from '../lib/supabase';
 import { adminListWorkspaces, wsLoad, wsSave, type AdminWorkspace } from '../lib/workspaces';
-import { isAdminEmail, ADMIN_EMAILS } from '../config';
+import { workspaceOps, opsTotals, opsCsv, opsTsv, fmtBaht, type OpsRow } from '../lib/adminOps';
+import { aggregateExperiments, retentionCohorts, expReportCsv, expReportTsv, type ExperimentsAggregate, type RetentionReport } from '../lib/experiments';
+import { isAdminEmail, ADMIN_EMAILS, PAYMENT } from '../config';
+import { applyRefund } from '../../supabase/functions/_shared/refund.ts';
+import type { SubState } from '../../supabase/functions/_shared/subscription.ts';
 import { PageHeader, Badge } from '../ds';
 import type { AppData, WinStory, WinCategory, FeedbackEntry, FeedbackSource, FeedbackSentiment, FeedbackTheme } from '../types';
 
@@ -124,13 +129,20 @@ interface Props {
   data: AppData;
   onUpdate: (data: AppData) => void;
 }
-type Tab = 'dashboard' | 'finance' | 'workspaces' | 'winstories' | 'feedback' | 'pricing' | 'skills' | 'auction' | 'shopapps' | 'salesforce' | 'cxpersona' | 'seo' | 'forecast' | 'proposal' | 'gtm' | 'activate';
+type Tab = 'dashboard' | 'finance' | 'workspaces' | 'winstories' | 'casestudies' | 'feedback' | 'pricing' | 'skills' | 'auction' | 'shopapps' | 'salesforce' | 'cxpersona' | 'seo' | 'forecast' | 'proposal' | 'gtm' | 'activate';
 
 export default function Admin({ currentUserEmail, data, onUpdate }: Props) {
   const admin = isAdminEmail(currentUserEmail);
   const [rows, setRows] = useState<AdminWorkspace[]>([]);
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState<Tab>('dashboard');
+
+  // สรุปผลการดำเนินงานของ User (โหลด AppData ทุก workspace แล้วรวมตัวเลข)
+  const [opsRows, setOpsRows] = useState<OpsRow[]>([]);
+  const [opsLoading, setOpsLoading] = useState(false);
+  const [opsMsg, setOpsMsg] = useState<string | null>(null);
+  const [expAgg, setExpAgg] = useState<ExperimentsAggregate | null>(null);
+  const [retention, setRetention] = useState<RetentionReport | null>(null);
 
   // Simulator state
   const [nGrowth, setNGrowth] = useState(15);
@@ -215,6 +227,38 @@ export default function Admin({ currentUserEmail, data, onUpdate }: Props) {
       setActMsg({ ok: false, text: '❌ เกิดข้อผิดพลาด: ' + (err?.message ?? String(e)) });
     }
     setActBusy(false);
+  }
+
+  // Refund (คืนเงิน) state — record-only (ยิง Xendit จริงผ่าน edge function refund-invoice หลัง KYC)
+  const [refWsId, setRefWsId] = useState('');
+  const [refRef, setRefRef] = useState('');
+  const [refAmount, setRefAmount] = useState(0);
+  const [refReason, setRefReason] = useState('');
+  const [refBusy, setRefBusy] = useState(false);
+  const [refMsg, setRefMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function handleRefund() {
+    if (!refWsId || !refRef) { setRefMsg({ ok: false, text: 'กรุณาระบุเวิร์กสเปซ + รหัส invoice' }); return; }
+    setRefBusy(true); setRefMsg(null);
+    try {
+      const state = (await wsLoad(refWsId)) ?? {};
+      const { state: next, refunded, fullyRefunded, error } = applyRefund(state as SubState, {
+        ref: refRef, amount: refAmount, reason: refReason,
+        refundId: 'rf-admin-' + Date.now().toString(36), now: new Date(),
+      });
+      if (!refunded) {
+        throw new Error(
+          error === 'invoice_not_found' ? 'ไม่พบ invoice นี้ในเวิร์กสเปซ'
+            : error === 'amount_exceeds_refundable' ? 'จำนวนเกินยอดที่คืนได้'
+              : 'จำนวนเงินไม่ถูกต้อง');
+      }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await wsSave(refWsId, next as any);
+      setRefMsg({ ok: true, text: `✅ บันทึกคืนเงิน ฿${refAmount.toLocaleString()} ${fullyRefunded ? '(เต็มจำนวน — เพิกถอนสิทธิ์แล้ว)' : '(บางส่วน)'}` });
+    } catch (e: unknown) {
+      setRefMsg({ ok: false, text: '❌ ' + ((e as { message?: string })?.message ?? String(e)) });
+    }
+    setRefBusy(false);
   }
 
   const winStories = data.winStories ?? [];
@@ -308,6 +352,56 @@ export default function Admin({ currentUserEmail, data, onUpdate }: Props) {
     setLoading(true);
     adminListWorkspaces().then(r => { setRows(r); setLoading(false); });
   }, [admin]);
+
+  // โหลด AppData ของทุก workspace → คำนวณสรุปผลการดำเนินงาน (revenue/tasks/deals/…)
+  async function loadOps() {
+    if (rows.length === 0) { setOpsMsg('ยังไม่มีเวิร์กสเปซให้สรุป'); return; }
+    setOpsLoading(true); setOpsMsg(null);
+    try {
+      const states = await Promise.all(rows.map(r => wsLoad(r.id).catch(() => null)));
+      const out: OpsRow[] = rows.map((r, i) => {
+        const d = states[i];
+        const ops = d ? workspaceOps(d) : null;
+        const base = { name: r.name, owner: r.owner_email, members: Number(r.member_count), created: thaiDate(r.created_at) };
+        return ops
+          ? { ...ops, ...base }
+          : { ...base, plan: 'free', planLabel: '—', subStatus: 'ยังไม่เริ่ม', revenue: 0, expense: 0, net: 0, margin: 0,
+              tasksDone: 0, tasksTotal: 0, dealsClosed: 0, dealsValue: 0, agents: 0, running: false, skills: 0,
+              cityTier: '-', companyLevel: '-', streak: 0 };
+      });
+      setOpsRows(out);
+      setExpAgg(aggregateExperiments(states.map(s => s?.experiments)));
+      setRetention(retentionCohorts(states.map(s => s?.experiments)));
+      setOpsMsg(`สรุปแล้ว ${out.length} เวิร์กสเปซ`);
+    } catch (e) {
+      setOpsMsg('โหลดสรุปไม่สำเร็จ: ' + (e instanceof Error ? e.message : String(e)));
+    } finally { setOpsLoading(false); }
+  }
+
+  function downloadOpsCsv() {
+    const blob = new Blob([opsCsv(opsRows)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `ceo-ai-ops-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click(); URL.revokeObjectURL(url);
+  }
+  async function copyOpsTsv() {
+    try { await navigator.clipboard.writeText(opsTsv(opsRows)); setOpsMsg('📋 คัดลอกแล้ว — วางใน Google Sheets ได้เลย (Ctrl+V)'); }
+    catch { setOpsMsg('คัดลอกไม่สำเร็จ — เบราว์เซอร์ไม่อนุญาต clipboard'); }
+  }
+  function downloadExpCsv() {
+    if (!expAgg) return;
+    const blob = new Blob([expReportCsv(expAgg)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `ceo-ai-abtest-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click(); URL.revokeObjectURL(url);
+  }
+  async function copyExpTsv() {
+    if (!expAgg) return;
+    try { await navigator.clipboard.writeText(expReportTsv(expAgg)); setOpsMsg('📋 คัดลอกผล A/B แล้ว — วางใน Google Sheets ได้เลย'); }
+    catch { setOpsMsg('คัดลอกไม่สำเร็จ — เบราว์เซอร์ไม่อนุญาต clipboard'); }
+  }
 
   if (!admin) {
     return (
@@ -422,6 +516,9 @@ export default function Admin({ currentUserEmail, data, onUpdate }: Props) {
         </button>
         <button className={`pfa-tab${tab === 'winstories' ? ' active' : ''}`} onClick={() => setTab('winstories')}>
           🏆 Win Stories
+        </button>
+        <button className={`pfa-tab${tab === 'casestudies' ? ' active' : ''}`} onClick={() => setTab('casestudies')}>
+          📚 Case Studies
         </button>
         <button className={`pfa-tab${tab === 'workspaces' ? ' active' : ''}`} onClick={() => setTab('workspaces')}>
           🏢 เวิร์กสเปซ
@@ -1810,7 +1907,7 @@ export default function Admin({ currentUserEmail, data, onUpdate }: Props) {
           : 0;
         const totalRepay   = monthlyPmt * proposalLoanTerm;
         const totalInterest = totalRepay - proposalLoanAmt;
-        const dscr         = mrr > 0 ? (mrr / monthlyPmt).toFixed(2) : '—';
+        const dscr         = (mrr > 0 && monthlyPmt > 0) ? (mrr / monthlyPmt).toFixed(2) : '—';
 
         return (
           <div className="prop-wrap">
@@ -2060,6 +2157,13 @@ export default function Admin({ currentUserEmail, data, onUpdate }: Props) {
         </Suspense>
       )}
 
+      {/* ===== CASE STUDIES IMPORT TAB ===== */}
+      {tab === 'casestudies' && (
+        <Suspense fallback={<div className="page-loading" />}>
+          <CaseStudyTab data={data} onUpdate={onUpdate} />
+        </Suspense>
+      )}
+
       {/* ===== WORKSPACES TAB ===== */}
       {tab === 'workspaces' && (
         <div>
@@ -2073,6 +2177,172 @@ export default function Admin({ currentUserEmail, data, onUpdate }: Props) {
                 ในฐานะผู้ดูแลระบบ คุณเห็นทุกเวิร์กสเปซในระบบ (ผ่าน Row Level Security ที่ให้สิทธิ์แอดมิน) —
                 ใช้ดูภาพรวมลูกค้าทั้งหมดของ CEO AI Thailand
               </div>
+
+              {/* ===== สรุปผลการดำเนินงานของ User ===== */}
+              <div className="ops-panel">
+                <div className="ops-hd">
+                  <div className="ops-title">📊 สรุปผลการดำเนินงานของ User</div>
+                  <div className="ops-actions">
+                    <button className="ops-btn" onClick={loadOps} disabled={opsLoading}>
+                      {opsLoading ? 'กำลังสรุป…' : '📊 โหลดสรุปผลการดำเนินงาน'}
+                    </button>
+                    {opsRows.length > 0 && (
+                      <>
+                        <button className="ops-btn ghost" onClick={downloadOpsCsv}>⬇️ ดาวน์โหลด CSV</button>
+                        <button className="ops-btn ghost" onClick={copyOpsTsv}>📋 คัดลอกลง Google Sheets</button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className="ops-sub">โหลดข้อมูลจริงของทุกเวิร์กสเปซ (รายได้/รายจ่าย/งาน/ดีล/เมือง) แล้ว export เป็น CSV หรือวางลง Google Sheets ได้</div>
+                {opsMsg && <div className="ops-msg">{opsMsg}</div>}
+
+                {opsRows.length > 0 && (() => {
+                  const t = opsTotals(opsRows);
+                  return (
+                    <>
+                      <div className="ops-kpis">
+                        <div className="ops-kpi"><div className="ops-kpi-n">{t.workspaces}</div><div className="ops-kpi-l">เวิร์กสเปซ</div></div>
+                        <div className="ops-kpi"><div className="ops-kpi-n">{t.activeCompanies}</div><div className="ops-kpi-l">บริษัทที่ระบบรัน</div></div>
+                        <div className="ops-kpi"><div className="ops-kpi-n">{t.paying}</div><div className="ops-kpi-l">แพ็กมีเงิน</div></div>
+                        <div className="ops-kpi"><div className="ops-kpi-n">{fmtBaht(t.revenue)}</div><div className="ops-kpi-l">รายได้รวม</div></div>
+                        <div className="ops-kpi"><div className="ops-kpi-n">{fmtBaht(t.net)}</div><div className="ops-kpi-l">กำไรสุทธิรวม</div></div>
+                        <div className="ops-kpi"><div className="ops-kpi-n">{t.dealsClosed}</div><div className="ops-kpi-l">ดีลปิด</div></div>
+                        <div className="ops-kpi"><div className="ops-kpi-n">{t.tasksDone}</div><div className="ops-kpi-l">งานเสร็จ</div></div>
+                      </div>
+                      <div className="ops-table-wrap">
+                        <table className="ops-table">
+                          <thead><tr>
+                            <th>บริษัท</th><th>เจ้าของ</th><th>แพ็ก</th><th>สถานะ</th>
+                            <th>รายได้</th><th>รายจ่าย</th><th>กำไร</th>
+                            <th>งานเสร็จ</th><th>ดีลปิด</th><th>มูลค่าดีล</th>
+                            <th>เอเจนต์</th><th>เมือง</th><th>ต่อเนื่อง</th>
+                          </tr></thead>
+                          <tbody>
+                            {opsRows.map((r, i) => (
+                              <tr key={i}>
+                                <td className="ops-name">{r.name}</td>
+                                <td className="ops-owner">{r.owner}</td>
+                                <td><span className="ops-plan">{r.planLabel}</span></td>
+                                <td>{r.subStatus}</td>
+                                <td>{fmtBaht(r.revenue)}</td>
+                                <td>{fmtBaht(r.expense)}</td>
+                                <td className={r.net >= 0 ? 'ops-pos' : 'ops-neg'}>{fmtBaht(r.net)}</td>
+                                <td>{r.tasksDone}/{r.tasksTotal}</td>
+                                <td>{r.dealsClosed}</td>
+                                <td>{fmtBaht(r.dealsValue)}</td>
+                                <td>{r.agents}{r.running ? ' 🟢' : ''}</td>
+                                <td>{r.cityTier}</td>
+                                <td>{r.streak}🔥</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  );
+                })()}
+
+                {expAgg && expAgg.optIn > 0 && (
+                  <div className="exp-agg">
+                    <div className="exp-agg-head">
+                      <div className="exp-agg-title">💓 Pulse &amp; A/B — อะไรทำให้ “อยากใช้งานต่อ”</div>
+                      <div className="exp-agg-meta">
+                        ยินยอมเข้าร่วม {expAgg.optIn}/{expAgg.total} · pulse รวม {expAgg.pulseN} ครั้ง ·
+                        ความรู้สึกเฉลี่ยทั้งระบบ <b>{expAgg.pulseN ? expAgg.pulseAvg.toFixed(2) : '—'}</b>/3
+                      </div>
+                    </div>
+                    <div className="ops-actions" style={{ marginTop: 10 }}>
+                      <button className="ops-btn ghost" onClick={downloadExpCsv}>⬇️ ดาวน์โหลดผล A/B (CSV)</button>
+                      <button className="ops-btn ghost" onClick={copyExpTsv}>📋 คัดลอกผล A/B ลง Google Sheets</button>
+                    </div>
+                    {expAgg.reports.map(rep => (
+                      <div key={rep.experiment} className="exp-report">
+                        <div className="exp-q">❓ {rep.question}</div>
+                        <div className="exp-variants">
+                          {rep.variants.map(v => {
+                            const win = rep.winner === v.variant;
+                            return (
+                              <div key={v.variant} className={`exp-variant${win ? ' exp-win' : ''}`}>
+                                <div className="exp-variant-top">
+                                  <span className="exp-variant-label">{v.variantLabel}</span>
+                                  {win && <span className="exp-win-tag">▲ ชนะ</span>}
+                                </div>
+                                <div className="exp-variant-head">{v.headline}</div>
+                                <div className="exp-metric-row">
+                                  <div className="exp-metric">
+                                    <div className="exp-metric-n">{v.activationRate}%</div>
+                                    <div className="exp-metric-l">อยากทำต่อ ({v.activated}/{v.exposed})</div>
+                                  </div>
+                                  <div className="exp-metric">
+                                    <div className="exp-metric-n">{v.pulseN ? v.pulseAvg.toFixed(2) : '—'}</div>
+                                    <div className="exp-metric-l">pulse เฉลี่ย /3 (n={v.pulseN})</div>
+                                  </div>
+                                </div>
+                                <div className="exp-bar" title={`😄 ${v.good} · 🙂 ${v.meh} · 😕 ${v.bad}`}>
+                                  {v.pulseN > 0 ? (<>
+                                    <span style={{ flex: v.good, background: 'var(--green)' }} />
+                                    <span style={{ flex: v.meh, background: 'var(--amber)' }} />
+                                    <span style={{ flex: v.bad, background: 'var(--red)' }} />
+                                  </>) : <span className="exp-bar-empty">ยังไม่มี pulse</span>}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        {!rep.winner && <div className="exp-note">ข้อมูลยังไม่พอชี้ผู้ชนะ — ต้องมีผู้เข้าร่วมมากขึ้นทั้งสองกลุ่ม</div>}
+                      </div>
+                    ))}
+                    <div className="exp-note">วัดจากผู้ที่ยินยอมเท่านั้น · ไม่ระบุตัวตน · เทียบเฉพาะ proxy ของความอยากใช้งานต่อ (activation + ความรู้สึก) แบบซื่อสัตย์</div>
+                  </div>
+                )}
+                {expAgg && expAgg.optIn === 0 && opsRows.length > 0 && (
+                  <div className="ops-msg">💓 ยังไม่มีผู้ใช้ยินยอมเข้าร่วม Pulse &amp; A/B — ผลจะแสดงเมื่อมีผู้เปิดใช้</div>
+                )}
+
+                {retention && retention.withData > 0 && (
+                  <div className="exp-agg">
+                    <div className="exp-agg-head">
+                      <div className="exp-agg-title">🔁 Retention Cohort รายสัปดาห์ — pulse สูง = กลับมาใช้ต่อจริงไหม?</div>
+                      <div className="exp-agg-meta">แบ่งกลุ่มตามความรู้สึกเฉลี่ย · มีข้อมูลพอวัด {retention.withData} คน</div>
+                    </div>
+                    <div className="ret-insight">💡 {retention.insight}</div>
+                    <div className="ops-table-wrap">
+                      <table className="ops-table ret-table">
+                        <thead><tr>
+                          <th>กลุ่ม (sentiment)</th><th>คน</th><th>pulse เฉลี่ย</th>
+                          <th>กลับใน 7 วัน</th><th>กลับใน 14 วัน</th><th>สัปดาห์ active เฉลี่ย</th>
+                          {Array.from({ length: retention.weeks }, (_, w) => <th key={w}>W{w}</th>)}
+                        </tr></thead>
+                        <tbody>
+                          {retention.cohorts.map(c => (
+                            <tr key={c.cohort}>
+                              <td className="ops-name">{c.label}</td>
+                              <td>{c.users}</td>
+                              <td>{c.users ? c.avgPulse.toFixed(2) : '—'}</td>
+                              <td className={c.users ? (c.returned7 >= 50 ? 'ops-pos' : 'ops-neg') : ''}>{c.users ? c.returned7 + '%' : '—'}</td>
+                              <td>{c.users ? c.returned14 + '%' : '—'}</td>
+                              <td>{c.users ? c.avgActiveWeeks.toFixed(1) : '—'}</td>
+                              {c.curve.map((v, w) => (
+                                <td key={w} className="ret-cell">
+                                  {v == null ? <span className="ret-na">–</span> : (
+                                    <span className="ret-chip" style={{ background: `color-mix(in srgb, var(--green) ${v}%, transparent)` }}>{v}%</span>
+                                  )}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="exp-note">
+                      W0–W{retention.weeks - 1} = % ที่ยัง active ในสัปดาห์ที่ 0..{retention.weeks - 1} นับจากวันแรกที่เข้าร่วม ·
+                      “–” = สัปดาห์ยังมาไม่ถึง (ไม่นับเป็น churn) · วัดจากผู้ยินยอมเท่านั้น ไม่ระบุตัวตน
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="team-list">
                 <div className="admin-row admin-head">
                   <div>บริษัท / เวิร์กสเปซ</div>
@@ -2195,6 +2465,48 @@ export default function Admin({ currentUserEmail, data, onUpdate }: Props) {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {isSupabaseEnabled && (
+        <div className="adm-activate">
+          <div className="adm-act-hd">💸 คืนเงิน (Refund)</div>
+          <div className="adm-act-desc">
+            บันทึกการคืนเงิน invoice ที่จ่ายแล้ว (เต็ม/บางส่วน) — คืนเต็มจำนวนจะเพิกถอนสิทธิ์แพ็กอัตโนมัติ
+            {PAYMENT.xenditLive
+              ? ' · ระบบเชื่อม Xendit แล้ว — คืนเงินจริงอัตโนมัติผ่าน edge function'
+              : ' · ระหว่างรอ Xendit KYC: คืนเงินให้ลูกค้าด้วยตนเอง (โอนกลับ) แล้วบันทึกที่นี่'}
+          </div>
+          <div className="adm-act-form">
+            <div className="adm-act-field">
+              <label className="adm-act-label">เวิร์กสเปซ (Workspace ID)</label>
+              <input className="adm-act-input" placeholder="workspace uuid" value={refWsId}
+                onChange={e => setRefWsId(e.target.value.trim())} />
+            </div>
+            <div className="adm-act-field">
+              <label className="adm-act-label">รหัส invoice (xenditId หรือ invoice id)</label>
+              <input className="adm-act-input" placeholder="เช่น xnd_inv_... หรือ inv-..." value={refRef}
+                onChange={e => setRefRef(e.target.value.trim())} />
+            </div>
+            <div className="adm-act-field">
+              <label className="adm-act-label">ยอดที่คืน (บาท)</label>
+              <input className="adm-act-input" type="number" min={0} value={refAmount}
+                onChange={e => setRefAmount(Math.max(0, Number(e.target.value)))} />
+            </div>
+            <div className="adm-act-field">
+              <label className="adm-act-label">เหตุผล (ไม่บังคับ)</label>
+              <input className="adm-act-input" placeholder="เช่น ลูกค้าขอยกเลิกภายใน 7 วัน" value={refReason}
+                onChange={e => setRefReason(e.target.value)} />
+            </div>
+
+            <button className="adm-act-submit" onClick={handleRefund} disabled={refBusy || !refWsId || !refRef || refAmount <= 0}>
+              {refBusy ? 'กำลังบันทึก…' : '💸 บันทึกการคืนเงิน'}
+            </button>
+            {refMsg && <div className={`adm-act-msg${refMsg.ok ? ' ok' : ' err'}`}>{refMsg.text}</div>}
+            <div className="adm-act-warn">
+              ⚠️ คืนเต็มจำนวน = เพิกถอนสิทธิ์แพ็ก (subscription → canceled) ทันที — ตรวจสอบก่อนยืนยัน
+            </div>
+          </div>
         </div>
       )}
     </div>
