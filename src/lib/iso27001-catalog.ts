@@ -73,7 +73,7 @@ export const ANNEX_A_CONTROLS: AnnexControl[] = [
   { id: '5.18', category: 5, title: 'Access rights', titleTh: 'สิทธิ์การเข้าถึง' },
   { id: '5.19', category: 5, title: 'Information security in supplier relationships', titleTh: 'ความมั่นคงในความสัมพันธ์กับผู้ส่งมอบ' },
   { id: '5.20', category: 5, title: 'Addressing information security within supplier agreements', titleTh: 'ความมั่นคงในสัญญาผู้ส่งมอบ' },
-  { id: '5.21', category: 5, title: 'Managing information security in the ICT supply chain', titleTh: 'ความมั่นคงในห่วงโซ่อุปทาน ICT', isNew: true },
+  { id: '5.21', category: 5, title: 'Managing information security in the ICT supply chain', titleTh: 'ความมั่นคงในห่วงโซ่อุปทาน ICT' },
   { id: '5.22', category: 5, title: 'Monitoring, review and change management of supplier services', titleTh: 'การเฝ้าติดตามและทบทวนบริการผู้ส่งมอบ' },
   { id: '5.23', category: 5, title: 'Information security for use of cloud services', titleTh: 'ความมั่นคงในการใช้บริการคลาวด์', isNew: true },
   { id: '5.24', category: 5, title: 'Information security incident management planning and preparation', titleTh: 'การวางแผนและเตรียมรับมือเหตุการณ์' },
