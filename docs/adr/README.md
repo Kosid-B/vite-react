@@ -52,5 +52,6 @@
 | [0015](0015-identity-service-key-scoped.md) | identity ของแอป OS: ทาง (ก) service key แบบจำกัดขอบ | `superseded` |
 | [0016](0016-identity-shared-auth-users.md) | identity: แมปบัญชีเดียวเข้า `auth.users` ของเรา + RLS อิงการเป็นสมาชิก | `accepted` |
 | [0017](0017-migration-names-are-timestamps.md) | ชื่อไฟล์ migration เป็น timestamp UTC ไม่ใช่เลขลำดับ | `accepted` |
+| [0018](0018-innovation-diagnoses-before-ideating.md) | ฟีเจอร์นวัตกรรม "วินิจฉัยก่อนคิด" ไม่ใช่เครื่องผลิตไอเดีย | `accepted` |
 
 กลไกบังคับรูปแบบ: `src/lib/__tests__/adr.test.ts`

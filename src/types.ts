@@ -616,6 +616,8 @@ export interface AppData {
 
   // ทะเบียนกระบวนการ + ตัววัด (ขั้นที่ 1 ของ "SaaS แทนเอกสาร ISO") — ดู lib/processRegister.ts
   processRegister?: import('./lib/processRegister').ProcessRegisterData;
+  // นวัตกรรมของธุรกิจ (กรอบ ENT501: Search → Select → Implement → Learn) — ดู lib/innovationEngine.ts
+  innovation?: import('./lib/innovationEngine').InnovationState;
   // 3 แรงขับที่ทำให้ลูกค้ายอมจ่าย (ขจัดความทุกข์/สะดวก/อารมณ์) — ดู lib/buyingTriggers.ts
   buyingTriggers?: import('./lib/buyingTriggers').BuyingTriggersState;
   // Growth unit economics (admin): LTV/CAC/COCA/ROI รายสัปดาห์ต่อช่องทาง (กรอกมือ) — ดู lib/growthEconomics.ts
@@ -638,7 +640,7 @@ export interface FinanceEntry {
   recurring?: boolean;            // รายการรายเดือนซ้ำ
 }
 
-export type PageId = 'dashboard' | 'journey' | 'funnel' | 'roi' | 'personas' | 'content' | 'actions' | 'aisearch' | 'bmc' | 'aicompany' | 'billing' | 'vrio' | 'market' | 'team' | 'admin' | 'roadmap' | 'marketing' | 'iso9001' | 'cases' | 'analytics' | 'factory' | 'sipoc' | 'storefront' | 'trade' | 'city' | 'citytrade' | 'citylevelup' | 'pulse' | 'boardroom' | 'resources' | 'privacy' | 'compliance' | 'knowledge' | 'trustcontent' | 'process';
+export type PageId = 'dashboard' | 'journey' | 'funnel' | 'roi' | 'personas' | 'content' | 'actions' | 'aisearch' | 'bmc' | 'aicompany' | 'billing' | 'vrio' | 'market' | 'team' | 'admin' | 'roadmap' | 'marketing' | 'iso9001' | 'cases' | 'analytics' | 'factory' | 'sipoc' | 'storefront' | 'trade' | 'city' | 'citytrade' | 'citylevelup' | 'pulse' | 'boardroom' | 'resources' | 'privacy' | 'compliance' | 'knowledge' | 'trustcontent' | 'process' | 'innovation';
 
 /* ===== Factory / โรงงานอัจฉริยะ ===== */
 export type MachineStatus = 'running' | 'idle' | 'maintenance' | 'breakdown';

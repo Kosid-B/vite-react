@@ -64,6 +64,7 @@ const Admin = lazy(() => import('./pages/Admin'));
 const Marketing = lazy(() => import('./pages/Marketing'));
 const ISO9001 = lazy(() => import('./pages/ISO9001'));
 const ProcessRegisterPage = lazy(() => import('./pages/ProcessRegister'));
+const InnovationPage = lazy(() => import('./pages/Innovation'));
 const CaseStudies = lazy(() => import('./pages/CaseStudies'));
 const Factory = lazy(() => import('./pages/Factory'));
 const Analytics = lazy(() => import('./pages/Analytics'));
@@ -135,6 +136,7 @@ const PAGE_FLOW: { id: PageId; label: string }[] = [
   { id: 'admin', label: 'ผู้ดูแลระบบ' },
   { id: 'iso9001', label: 'ISO 9001:2015 QMS' },
   { id: 'process', label: 'ทะเบียนกระบวนการ + ตัววัด' },
+  { id: 'innovation', label: 'นวัตกรรมของธุรกิจ' },
   { id: 'privacy', label: 'ตัวช่วย PDPA' },
   { id: 'compliance', label: 'AI ตรวจเอกสาร ISO/มอก.' },
   { id: 'knowledge', label: 'คลังความรู้ ISO/PDPA' },
@@ -861,6 +863,11 @@ export default function App() {
           canAccess(data, 'process')
             ? <ProcessRegisterPage data={data} onUpdate={updateData} onNavigate={setActivePage} />
             : <UpgradeWall page="process" data={data} onNavigate={setActivePage} />
+        )}
+        {activePage === 'innovation' && (
+          canAccess(data, 'innovation')
+            ? <InnovationPage data={data} onUpdate={updateData} onNavigate={setActivePage} />
+            : <UpgradeWall page="innovation" data={data} onNavigate={setActivePage} />
         )}
         {activePage === 'privacy' && (
           canAccess(data, 'privacy')

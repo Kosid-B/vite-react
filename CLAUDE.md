@@ -161,7 +161,7 @@ format: article|short_video|checklist|interactive · source: website|saas · mod
    14 พ.ย. 2569 และ `archived_at` ถูกเซ็ต ⇒ ครบวงจรถึงขั้นเก็บคลัง · ที่ขาดคือ **ฝั่งเราไม่เคยยิง**
 🔴 **`consent: 'analytics_opt_in'` เป็นค่าคงที่บังคับในสคีมา** ⇒ ห้ามส่งถ้าผู้ใช้ไม่ได้ยินยอมจริง
    (ค่านั้นเป็นคำประกาศแทนผู้ใช้ · ส่งทั้งที่ไม่ยินยอม = โกหก + ผิด PDPA)
-🔴 **taxonomy เขาแคบ** (3×7×4) · event เรา 179 ชื่อ ⇒ แมปได้ 10 ทาง · **ที่แมปไม่ได้ ห้ามเดาให้ลงช่อง**
+🔴 **taxonomy เขาแคบ** (3×7×4) · event เรา 181 ชื่อ ⇒ แมปได้ 10 ทาง · **ที่แมปไม่ได้ ห้ามเดาให้ลงช่อง**
 🔧 **แก้ฝั่งเขาแล้ว** (เจ้าของสั่ง 20 พ.ย. 69): ขยาย CHECK `topic` 4 → 7 + function v4 (เฉพาะ z.enum)
    เพราะเสา `start`/`side-income`/`money` ของเขาเอง **วัดไม่ได้** และ `money` ตรงกับเครื่องคำนวณเราเป๊ะ
    🟡 ยังไม่เห็นโค้ด UI ของเขา ⇒ ไม่ยืนยันได้ว่า UI แสดงค่าใหม่อย่างไร (เป็นการเพิ่มค่า ไม่ควรพัง)
@@ -264,7 +264,7 @@ format: article|short_video|checklist|interactive · source: website|saas · mod
 
 🚰 **สายท่อข้อมูลออก — รูปแบบกลาง → แปลง → ห่อ → เก็บ → ส่ง** (20 พ.ย. 2569 · ADR-0003/0004/0005/0008)
 ```
-เหตุการณ์ในแอป (analytics.track · 179 ชื่อ · ไม่นับ __tests__)
+เหตุการณ์ในแอป (analytics.track · 181 ชื่อ · ไม่นับ __tests__)
  ⓪ รูปแบบกลาง src/lib/eventFormat.ts  CEF: {schema,name,occurredAt,source,session,context,props}
       · source 'browser'|'server' (เบราว์เซอร์อ้างเรื่องเงินไม่ได้) · ตารางแปลงคำศัพท์สองฝั่งอยู่ที่นี่
       · sinksFor(name) ตอบ "event นี้ไปถึงไหน" — **คำนวณจากโค้ดจริง** ไม่ใช่รายการที่ประกาศ
@@ -362,6 +362,32 @@ CEO AI Thailand (ผลิตภัณฑ์ · Growth & Technology Engine) — 
    (เช่น "lead ≥ 50 ก่อนเพิ่มงบ" = **hypothesis** ไม่ใช่ข้อเท็จจริง · Learning Engine ต้องปรับค่านี้จาก outcome ภายหลัง)
 เคสต้นทาง: [CEOAI-MKT-CASE-001.md](docs/product/CEOAI-MKT-CASE-001.md) — dogfooding case แรก (ธุรกิจตัวอย่าง = เราเอง)
    · เทสต์ `decisionRules.test.ts` (18) อ่านเอกสารจริง บังคับว่า Observed/Hypothesis/ยังพิสูจน์ไม่ได้ ต้องแยกกันเสมอ
+
+💡 **นวัตกรรมของธุรกิจ — `src/lib/innovationEngine.ts` + skill `innovation`** (เจ้าของสั่ง 30 พ.ย. 2569 · ADR-0018)
+ฐานความรู้ = วิชา **ENT501 Creative Thinking for Innovation and Change** (W1–W8 · เจ้าของส่งเอกสาร 31 ไฟล์)
+🔴 **เป็นเครื่องวินิจฉัย ไม่ใช่เครื่องผลิตไอเดีย** — ระบบทั่วไปตอบ *"คิดไอเดียใหม่ให้ 10 ข้อ"* ·
+   CEO AI ต้องตอบ *"ตอนนี้ยังไม่ควรคิดไอเดียเพิ่ม เพราะ X"* (`refuseMoreIdeas()` คืนประโยคนั้นให้ตรง ๆ)
+   เหตุผลไม่ใช่รสนิยม: **ENT501 W1 นิยามนวัตกรรมด้วย 3 องค์ประกอบ** (ความใหม่ · ประโยชน์ในเชิงเศรษฐกิจ ·
+   การใช้ความรู้) ⇒ ของใหม่ที่ไม่มีใครได้ประโยชน์ = **ต้นทุน ไม่ใช่นวัตกรรม** ⇒ ข้อ ② เรียก
+   `answersGoldenQuestion()` ตัวเดิมซ้ำ ไม่เขียนกฎใหม่
+🔢 **ลำดับคอขวด 6 ข้อ (ห้ามข้ามขั้น · คืนข้อเดียว)**: `NO_CONFIRMED_PROBLEM` → `IDEAS_WITHOUT_SELECTION`
+   → `SELECTED_BUT_NOT_ABSORBED` → `EXECUTING_WITHOUT_CHANGE_PLAN` → `LAUNCHED_WITHOUT_ADOPTION` → `NO_LEARNING_LOOP`
+   ⚠️ **คอขวดของ SME แทบไม่เคยอยู่ขั้นแรก** — ไอเดียมีเกินพอ ที่ขาดคือเกณฑ์การเลือกและการแปลงความรู้เข้างานประจำ
+🧠 **"รู้แล้ว" ≠ "ใช้แล้ว"** (`absorptionGap()` · Cohen & Levinthal 1990 · Zahra & George 2002)
+   potential (รับ+ซึมซับ) ≠ realized (แปลง+ใช้) ⇒ ธุรกิจที่อ่านเยอะแต่ไม่เปลี่ยน **ไม่ต้องการความรู้เพิ่ม**
+🔴 **ห้ามพูดว่า "เทรนโมเดลด้วยเอกสาร ENT501 แล้ว"** — ที่ทำจริงคือฝังกฎเป็นโค้ดที่มีเทสต์ แล้วบังคับให้ agent ใช้
+   (ไม่ได้ fine-tune · ไม่ได้ยัดไฟล์เข้า prompt · ไม่มีกลไกตรวจว่าโมเดลจำได้) · เทสต์ห้ามคำว่า `fine-tune`/`เทรนโมเดล`
+🔴 **5 ไฟล์ของวิชาเป็นสแกน อ่านไม่ได้** (Ford · CEMEX · Google market innovation · ไทย W2 ×2) ⇒ ห้ามอ้างเนื้อหาในนั้น
+⚠️ **ยังไม่ได้เอาเข้าโค้ด**: W3 Dynamic Capabilities · W4 BMC · W5 Blue Ocean · W8 KM/IP · **Porter 1985**
+   — ทุกตัวซ้อนกับไฟล์ที่มีอยู่ (`competitiveStrategy`/`positioningEngine`/หน้า `bmc`) ⇒ ทำแยกรอบ ไม่สร้างแหล่งความจริงที่สาม
+⚠️ ไม่ทับ `cmoValidation` (AI ตัดสิน GO/PIVOT/KILL ไอเดียเดียว) · ไม่เพิ่มกิ่งที่ 9 ให้ `businessGenome`
+   (จะเปลี่ยนคำตอบของ `stuckBranch()` ที่ `nextBestAction` ใช้อยู่ ⇒ ต้องมี regression ก่อน)
+🔑 agent `a-cino` (ไอรดา · CINO) อยู่ในทีมเริ่มต้นจริง · `knowledgeBase` derive จากเอนจินที่เดียว ·
+   `AiAssist` หน้า `innovation` ส่ง **คอขวดที่วัดได้** เข้า prompt ⇒ AI ใช้กฎชุดเดียวกับหน้าจอ
+🔴 ข้อมูลเก็บใน `AppData.innovation` (`workspace_state`) — **ไม่แตะ schema** แม้ `schemaChangeAllowed()` เปิดแล้ว
+🏷️ ทุกเกณฑ์เป็น `policy`/`hypothesis` · **ห้ามมีตัวไหนเป็น validated** (ตั้งจากกรอบวิชาการ ไม่ใช่ผลจริงของธุรกิจผู้ใช้)
+   แผนที่ที่มาทีละข้อ: [INNOVATION-ENGINE-V1.md](docs/product/INNOVATION-ENGINE-V1.md)
+กลไก: `innovationEngine.test.ts` (56) · `innovationAgent.test.ts` (10) — ยืนยันแดงจริง 4 แบบ
 
 ⚗️ **ทุกครั้งที่เจอปัญหา — skill `dmaic`** (เจ้าของสั่ง 24 ส.ค. 2569: *"คุณหมกมุ่นแต่ปัญหา ๆ ต้องหาวิธีพัฒนาแล้วประเมินผล แล้วหาทางเลือกที่ดีที่สุดเลย · ผมอายุ 50 ปีแล้ว อย่าให้ผมเสียเวลาเยอะ"*)
 🔴 **ความผิดที่กันคือ "หยุดอยู่ที่ Analyze"** — รายงานว่าอะไรพัง ทำไมพัง มีจุดบอดอะไร แล้วส่งให้เจ้าของตัดสินใจเอง
@@ -870,6 +896,17 @@ src/lib/financialTruth.ts      — ชั้นความจริงของ
                                     **ยังไม่มีสักตัว** ⇒ แตะ schema = ด่านปล่อยของกั้น ⇒ Gate 1–2 ผ่านไม่ได้
                                     เพราะ **เรามองไม่เห็น** ไม่ใช่เพราะลูกค้าไม่ activate (`unknown` ≠ `open`)
                                  เอกสาร: [FINANCIAL-TRUTH-2026-09-06.md](docs/product/FINANCIAL-TRUTH-2026-09-06.md)
+src/lib/innovationEngine.ts    — นวัตกรรมของธุรกิจเป็นกระบวนการ (ENT501 W1–W8 · pure/tested 56 เทสต์)
+                                 Search → Select → Implement(Acquire·Execute·Launch·Sustain) → Learn · 4P × ระดับ
+                                 `innovationBottleneck()` คืนคอขวด **ข้อเดียว** + สิ่งที่ห้ามสรุป ·
+                                 `refuseMoreIdeas()` = POD (ปฏิเสธคำขอ "คิดเพิ่ม" พร้อมทางเดินต่อ)
+                                 `absorptionGap()` แยก potential/realized ⇒ "รู้แล้ว ≠ ใช้แล้ว"
+                                 🔴 ไม่มีชนิด fact/สถิติตลาด — ตัวเลขประโยชน์ไม่มีที่มา = blocker
+src/lib/innovationAgent.ts     — CINO (a-cino ไอรดา) + `innovationInstruction()` · derive จากเอนจินที่เดียว
+src/lib/evidenceGraph.ts       — `EvidenceNode`/`confidenceOf` (leaf · ไม่มี import) แกะออกจาก businessGenome
+                                 เพราะจีโนมลาก brandBrief → โค้ดเบราว์เซอร์ ⇒ ฝั่ง Worker typecheck ไม่ผ่าน
+src/pages/Innovation.tsx       — หน้า 'innovation' (free · nav ใต้ ทรัพยากร) — คอขวดอยู่บนสุด · demo 10 วินาที
+                                 · export CSV/JSON ตั้งแต่วันแรก (lock-in = ย้ายแล้วเสียดาย ไม่ใช่ย้ายไม่ได้)
 src/lib/growthPdca.ts          — วงจร PDCA ของ "การเติบโต" (คนละวงจรกับ eqms.ts ที่เป็น PDCA ของคุณภาพ/ISO)
                                  growthPdca() คืน stuckAt = เฟสแรกที่ยังไม่ผ่าน · canAct = false เมื่อ Check ยังไม่ ok
                                  shippedPieces() นับ Do จาก "คนเข้าจริงต่อแคมเปญ" ไม่ใช่จำนวนโพสต์ที่เราบอกว่าโพสต์แล้ว
@@ -1068,6 +1105,7 @@ Google Sheets ของ User (เชื่อมบัญชีเอง) = Phas
 
 ## Sidebar Pages (nav labels)
 `Dashboard`, `บริษัท AI`, `ห้องบอร์ด`, `ทรัพยากร`, `เมืองบริษัท`, `เมือง · Level Up`, `Pulse & A/B`, `การค้าระหว่างเมือง`,
+`นวัตกรรมของธุรกิจ`,
 `Marketplace`, `หน้าร้านของฉัน`, `ซื้อขาย B2B (RFQ)`,
 `ทีม / สมาชิก`, `โรงงานอัจฉริยะ`, `แพ็กเกจ & ชำระเงิน`, `SaaS Analytics`,
 `ผู้ดูแลระบบ` (admin email เท่านั้น), `ISO 9001:2015 QMS`, `ทะเบียนกระบวนการ + ตัววัด`, `AI Research`, `Case Studies`

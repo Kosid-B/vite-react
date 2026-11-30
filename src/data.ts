@@ -1,5 +1,6 @@
 import type { AppData } from './types';
 import { DATA_DRIVEN_AGENT } from './lib/dataDrivenAgent';
+import { INNOVATION_AGENT } from './lib/innovationAgent';
 
 export const DEFAULT_DATA: AppData = {
   stages: [
@@ -444,6 +445,8 @@ export const DEFAULT_DATA: AppData = {
       },
       // ผู้บริหารสายข้อมูล/มาตรฐาน (Data-Driven Agent) — ตัดสินใจด้วยข้อมูล ISO/TIS + Supabase + Lean
       DATA_DRIVEN_AGENT,
+      // ผู้บริหารนวัตกรรม (CINO) — วินิจฉัยคอขวดนวัตกรรมตามกรอบ ENT501 ก่อนเสนออะไรใหม่
+      INNOVATION_AGENT,
     ],
     tasks: [
       { id: 't1', agentId: 'a-cmo', title: 'ร่างแคมเปญเปิดตัวสินค้าใหม่บน Facebook', detail: 'กำหนดกลุ่มเป้าหมาย งบ และข้อความโฆษณา 3 เวอร์ชัน', status: 'in_progress' },

@@ -4,6 +4,7 @@ import type { AppData, PageId } from '../types';
 import { isSupabaseEnabled, supabase } from '../lib/supabase';
 import { invokeFn } from '../lib/invokeWithTimeout';
 import { streamAssist } from '../lib/streamAssist';
+import { innovationBlock, innovationBottleneck } from '../lib/innovationEngine';
 
 interface Props {
   activePage: PageId;
@@ -54,6 +55,31 @@ const PAGE_INFO: Record<PageId, { label: string; prompts: string[]; context: (d:
       if (!r) return 'ผู้ใช้กำลังจะเริ่มทะเบียนกระบวนการ ยังไม่มีข้อมูล';
       const ms = r.processes.flatMap((p) => p.metrics);
       return `มาตรฐาน ${r.standard} · ${r.processes.length} กระบวนการ · ตัววัด ${ms.length} ตัว (ระบุที่มาแล้ว ${ms.filter((m) => m.whyFrom?.trim()).length})`;
+    },
+  },
+  innovation: {
+    label: 'นวัตกรรมของธุรกิจ',
+    prompts: [
+      'คอขวดนวัตกรรมของผมอยู่ขั้นไหน',
+      'ไอเดียนี้ยังขาดองค์ประกอบข้อไหน',
+      'ความรู้ที่หามาแล้วจะแปลงเข้างานประจำได้อย่างไร',
+    ],
+    /** 🔴 บริบทนี้พา **คอขวดที่วัดได้** เข้า prompt ด้วย — ไม่ใช่แค่ชื่อหน้า
+     *  ⇒ AI ถูกห้ามเสนอไอเดียเพิ่มเมื่อคอขวดอยู่ขั้นอื่น ด้วยกฎชุดเดียวกับหน้าจอ */
+    context: (d) => {
+      const s0 = d.innovation;
+      if (!s0 || s0.ideas.length === 0) {
+        return 'ผู้ใช้ยังไม่มีไอเดียในระบบนวัตกรรม — ' + innovationBlock();
+      }
+      const v = innovationBottleneck(s0);
+      return [
+        `ไอเดีย ${s0.ideas.length} ข้อ · ปัญหาลูกค้าที่ยืนยันแล้ว ${s0.confirmedProblems} ข้อ · ` +
+          `เกณฑ์การเลือก ${s0.selectionCriteria.length} ข้อ · แผนพาคนเปลี่ยน ${s0.changePlan ? 'มี' : 'ยังไม่มี'}`,
+        v.stuckAt ? `คอขวด: ${v.stuckAt} — ${v.because}` : 'ยังไม่พบคอขวด',
+        `ห้ามสรุป: ${v.mustNotConclude}`,
+        v.moreIdeasHelps ? '' : '🔴 ห้ามเสนอไอเดียใหม่ — ให้พาไปทำสิ่งที่ควรทำต่อ',
+        innovationBlock(),
+      ].filter(Boolean).join('\n');
     },
   },
 };
