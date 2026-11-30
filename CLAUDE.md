@@ -108,7 +108,13 @@ Sidebar `button.nav-item` switches pages. Deployed on Cloudflare Workers + Supab
        ⇒ ท่อ `marketing-track` **ทำงานอยู่จริง** ไม่ใช่ท่อตาย
        🔴 **แต่มี event ชนิดเดียว** — `cta_click`/`quickcheck_submitted` ที่แมปไว้ยังเป็น 0
          (สาเหตุ = `track()` ที่ขาดไป 2 จุด · แก้แล้วใน PR #465 ขึ้น production 10:04 วันนี้
-          ⇒ **คำทำนายที่ตรวจได้**: ถ้าแก้ถูก `cta_click` ต้องเริ่มมีแถวในไม่กี่วัน · ถ้ายัง 0 แปลว่ายังมีจุดที่พลาด)
+          ⇒ **คำทำนายที่ตรวจได้ — แต่มีเงื่อนไขก่อนอ่านผล**: `cta_click` จะมีแถวได้
+            **ก็ต่อเมื่อมีคนกด CTA จริงก่อน** ⇒ อ่านคู่กับ `landing_funnel.reached_cta` เสมอ
+            · `reached_cta` ขยับ แต่ `cta_click` ยัง 0 = **ยังมีจุดที่พลาด**
+            · `reached_cta` ไม่ขยับ = **ตัดสินไม่ได้** ไม่ใช่ "แก้ไม่สำเร็จ")
+       🔢 **วัดซ้ำ 30 พ.ย. 2569 ~05:00 UTC — ยังตัดสินไม่ได้**: `landing_view` 35 → **51** (session 21 → 35) ·
+         `cta_click` ยัง **0** · **แต่ `reached_cta` = 11 เท่าเดิมทุกแถว** (ผู้เข้าชม 447 → 469 · +22 คน · กด CTA 0 คน)
+         ⇒ ไม่มีเหตุการณ์ให้ทดสอบ ⇒ **ห้ามสรุปว่าการแก้ของ PR #465 ไม่สำเร็จ** (zeroIsNotProof ข้อเดียวกับ ledger #113)
    🔴 **และมีท่อรับ event สาธารณะอยู่จริง**: edge function `marketing-track` (live 23 ส.ค. 2569 · `verify_jwt=false`
      · กั้นด้วย Origin allowlist `ceoaithailand.org`) เขียนลง production ด้วย **service_role** ผ่าน rpc `ingest_marketing_event`
      โดย **hardcode `workspace_id` ไว้ในโค้ด** · 🔴 **ไม่มีซอร์สในรีโปนี้เลย** (คู่กับ `marketing-generate`)
