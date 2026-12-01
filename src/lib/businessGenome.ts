@@ -74,37 +74,11 @@ export const GENOME_BRANCHES = [
 export type GenomeBranchKey = typeof GENOME_BRANCHES[number]['key'];
 
 /* ── Evidence Graph ────────────────────────────────────────────────────────
- * ทุกคำแนะนำของ AI ต้องมีที่มา — ไล่กลับได้ถึงต้นตอเสมอ
- *   Claim → Hypothesis → Experiment → Evidence → Outcome → Confidence
- *
- * 🔴 นี่คือสิ่งที่ทำให้ "รอบหน้า AI ไม่ได้เริ่มจากศูนย์" = Business Memory
- *    ซึ่งมีมูลค่ามากกว่าการเก็บ prompt history
+ * ย้ายไปอยู่ `evidenceGraph.ts` แล้ว (leaf · ไม่มี import) เพราะไฟล์นี้ลาก `brandBrief`
+ * ตามมาด้วย ⇒ โค้ดฝั่ง Worker import จีโนมไม่ได้ · re-export ไว้ให้ของเดิมใช้ต่อได้เหมือนเดิม
  * ──────────────────────────────────────────────────────────────────────── */
-
-export interface EvidenceNode {
-  /** ข้ออ้างที่กำลังพิสูจน์ */
-  claim: string;
-  hypothesis: string;
-  /** วิธีทดลอง เช่น "สัมภาษณ์ 20 ร้าน" */
-  method: string;
-  /** สิ่งที่สังเกตได้ เช่น "14 ร้านมีปัญหา cost variance" */
-  observed?: string;
-  /** ผลจริง เช่น "3 ร้านซื้อ" */
-  outcome?: string;
-  /** บทเรียนที่กลับเข้าจีโนม */
-  learning?: string;
-  /** จำนวนตัวอย่างที่ใช้ — ตัวคุมว่าจะสรุปได้แค่ไหน */
-  sampleSize?: number | null;
-}
-
-/** ระดับความมั่นใจที่ "อนุญาตให้พูด" จากโหนดหลักฐานหนึ่ง
- *  ⚠️ คำนวณจากสิ่งที่กรอกจริง ไม่ใช่จากความรู้สึกของคนเขียน */
-export function confidenceOf(n: EvidenceNode): 'hypothesis' | 'research' | 'observed' | 'validated' {
-  if (n.outcome && n.learning) return 'validated';
-  if (n.observed) return 'observed';
-  if (n.method && n.hypothesis) return 'research';
-  return 'hypothesis';
-}
+export { confidenceOf } from './evidenceGraph';
+export type { EvidenceNode } from './evidenceGraph';
 
 /* ── ความสมบูรณ์ของจีโนม ─────────────────────────────────────────────────
  * ใช้ตอบว่า "ธุรกิจนี้เดินมาถึงไหนแล้ว" โดยไม่ต้องถามเจ้าของซ้ำ
