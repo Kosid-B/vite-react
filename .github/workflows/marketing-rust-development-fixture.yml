@@ -1,0 +1,33 @@
+name: Marketing Rust fixture (Development only)
+on:
+  push:
+    branches:
+      - dev/marketing-rust-export-fixture
+    paths:
+      - tools/marketing-dev-export/**
+      - .github/workflows/marketing-rust-development-fixture.yml
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Rust regression and fixture smoke
+        working-directory: tools/marketing-dev-export
+        run: |
+          set -euo pipefail
+          cargo test --offline
+          cargo run --offline -- --synthetic ceo-development-fixture < fixtures/synthetic.tsv > /tmp/marketing-fixture.json
+          python3 - <<'PY'
+          import json
+          with open('/tmp/marketing-fixture.json', encoding='utf-8') as result:
+              data = json.load(result)
+          assert data['mode'] == 'synthetic-development'
+          rows = {row['marketingCode']: row for row in data['segments']}
+          assert rows['employee']['signupRate'] is None and rows['employee']['suppressed']
+          assert rows['growth']['signupRate'] == 0.03 and not rows['growth']['suppressed']
+          PY
