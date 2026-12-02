@@ -13,7 +13,7 @@ export default function PriorityActions({ data, onUpdate }: Props) {
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
   const allDone = done === total;
 
-  useEffect(() => { document.querySelectorAll<HTMLTextAreaElement>('.a-desc').forEach(autoH); });
+  useEffect(() => { document.querySelectorAll<HTMLTextAreaElement>('.a-desc').forEach(autoH); }, [data.actions]);
 
   function toggle(ai: number) {
     const actions = data.actions.map((a, i) => i === ai ? { ...a, done: !a.done } : a);

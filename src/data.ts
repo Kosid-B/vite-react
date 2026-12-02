@@ -510,4 +510,63 @@ export const DEFAULT_DATA: AppData = {
       ],
     },
   ],
+  businessModel: {
+    bmc: {
+      partners: [
+        'Digital Marketing Agency',
+        'Platform: LinkedIn, Google Ads',
+        'Accounting / Legal firm (referral)',
+        'Business association (TMA, FTI)',
+      ],
+      activities: [
+        'Strategy Consulting & Workshop',
+        'Diagnostic & Needs Assessment',
+        'Content Marketing & Thought Leadership',
+        'Case Study Production',
+      ],
+      value: [
+        'แก้ปัญหา SME ไทยเฉพาะกลุ่ม — ไม่ใช่สูตรสำเร็จ',
+        'ผลลัพธ์จับต้องได้ภายใน 90 วัน',
+        'ที่ปรึกษาที่ลงมือทำด้วย ไม่ใช่แค่แนะนำ',
+        'Business case ที่ defend กับ CFO/Board ได้',
+      ],
+      relationships: [
+        'Dedicated project lead ตลอดโปรเจกต์',
+        'Monthly insight report',
+        'QBR (Quarterly Business Review)',
+        'Referral program สำหรับ MD network',
+      ],
+      segments: [
+        'MD / เจ้าของธุรกิจ SME ทีม 20–200 คน',
+        'CFO / Finance Director',
+        'Operations Manager',
+        'ธุรกิจ B2B ที่ต้องการ growth หรือลดต้นทุน',
+      ],
+      resources: [
+        'ทีมที่ปรึกษาที่มีประสบการณ์',
+        'Framework & Methodology',
+        'Case Study Library',
+        'CRM & Project Management Tool',
+      ],
+      channels: [
+        'Google Organic (SEO Blog)',
+        'LinkedIn Content Marketing',
+        'Referral จากลูกค้าเก่า',
+        'Discovery Call → Proposal',
+      ],
+      costs: [
+        'Payroll: ทีมที่ปรึกษา',
+        'Marketing & Content Creation',
+        'Tool & Software subscriptions',
+        'Business Development',
+      ],
+      revenue: [
+        'Project Fee (Fixed): 150k–500k/โปรเจกต์',
+        'Retainer Fee: 30k–80k/เดือน',
+        'Workshop & Training: 50k–150k/ครั้ง',
+        'Upsell: phase 2, referral program',
+      ],
+    },
+    de24: Array.from({ length: 24 }, () => ({ done: false, notes: '' })),
+  },
 };

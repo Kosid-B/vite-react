@@ -49,11 +49,29 @@ export interface Action {
   tags: ActionTag[];
 }
 
+export interface BMCData {
+  partners: string[];
+  activities: string[];
+  value: string[];
+  relationships: string[];
+  segments: string[];
+  resources: string[];
+  channels: string[];
+  costs: string[];
+  revenue: string[];
+}
+
+export interface BusinessModelData {
+  bmc: BMCData;
+  de24: Array<{ done: boolean; notes: string }>;
+}
+
 export interface AppData {
   stages: Stage[];
   personas: Persona[];
   contentPlan: ContentMonth[];
   actions: Action[];
+  businessModel: BusinessModelData;
 }
 
-export type PageId = 'journey' | 'personas' | 'content' | 'actions' | 'aisearch';
+export type PageId = 'journey' | 'personas' | 'content' | 'actions' | 'aisearch' | 'bmc';

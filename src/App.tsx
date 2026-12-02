@@ -7,13 +7,25 @@ import Personas from './pages/Personas';
 import ContentPlan from './pages/ContentPlan';
 import PriorityActions from './pages/PriorityActions';
 import AIResearch from './pages/AIResearch';
+import BusinessModel from './pages/BusinessModel';
 
 const STORAGE_KEY = 'cjux2';
 
 function loadData(): AppData {
   try {
     const s = localStorage.getItem(STORAGE_KEY);
-    if (s) return JSON.parse(s) as AppData;
+    if (s) {
+      const parsed = JSON.parse(s) as AppData;
+      if (!parsed.businessModel) {
+        parsed.businessModel = DEFAULT_DATA.businessModel;
+      } else {
+        if (!parsed.businessModel.bmc) parsed.businessModel.bmc = DEFAULT_DATA.businessModel.bmc;
+        if (!parsed.businessModel.de24 || parsed.businessModel.de24.length < 24) {
+          parsed.businessModel.de24 = DEFAULT_DATA.businessModel.de24;
+        }
+      }
+      return parsed;
+    }
   } catch {}
   return JSON.parse(JSON.stringify(DEFAULT_DATA)) as AppData;
 }
@@ -34,7 +46,12 @@ export default function App() {
 
   const updateData = useCallback((next: AppData) => {
     setData(next);
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch {}
+    try {
+      const serial = JSON.stringify(next);
+      requestAnimationFrame(() => {
+        try { localStorage.setItem(STORAGE_KEY, serial); } catch {}
+      });
+    } catch {}
     showToast();
   }, [showToast]);
 
@@ -80,6 +97,9 @@ export default function App() {
             activeStage={activeStage}
             onAddToJourney={updateData}
           />
+        )}
+        {activePage === 'bmc' && (
+          <BusinessModel data={data} onUpdate={updateData} />
         )}
       </main>
 
