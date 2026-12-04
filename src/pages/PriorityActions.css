@@ -1,0 +1,14 @@
+.action-review-page .a-body { min-width: 0; }
+.action-review-page .a-item.done { opacity: 1; }
+.action-review-add { border: 1px solid var(--sand); background: var(--white); color: var(--ink); border-radius: 8px; cursor: pointer; padding: 8px 12px; min-height: 44px; margin-block: 0 12px; }
+.action-review-page .a-check { min-width: 44px; min-height: 44px; }
+.action-review-fields { border: 1px solid var(--sand); border-radius: 8px; margin: 8px 0; padding: 8px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.action-review-fields label { display: grid; gap: 4px; min-width: 0; }
+.action-review-fields input, .action-review-fields textarea, .action-review-fields select { background: var(--white); color: var(--ink); border: 1px solid var(--sand); border-radius: 6px; padding: 6px; min-width: 0; width: 100%; box-sizing: border-box; font: inherit; min-height: 44px; }
+.action-review-fields p { margin: 0; }
+.action-review-wide { grid-column: 1 / -1; }
+.action-review-overdue { color: var(--rust); font-weight: 700; }
+@media (max-width: 520px) {
+  .action-review-fields { grid-template-columns: minmax(0, 1fr); }
+  .action-review-page .a-item { gap: 8px; padding: 12px; }
+}

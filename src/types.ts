@@ -62,7 +62,19 @@ export interface ActionTag {
   className: string;
 }
 
+export type ActionReviewOutcome = 'pending' | 'improved' | 'unchanged' | 'worsened';
+
+export interface ActionReview {
+  owner?: string;
+  dueOn?: string;
+  evidence?: string;
+  closedOn?: string;
+  outcome: ActionReviewOutcome;
+  outcomeEvidence?: string;
+}
+
 export interface Action {
+  review?: ActionReview;
   done: boolean;
   title: string;
   desc: string;
