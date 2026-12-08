@@ -1433,6 +1433,15 @@ Production = Cloudflare Workers (worker ceo-ai-thailand ผูก custom domain 
   ⚠️ **ผลที่ยอมรับแล้ว: merge ทุกครั้งบน release branch = deploy production** (พฤติกรรมเดิมของ `main` ไม่ใช่ของใหม่)
   ↩️ วันที่กู้ `main` คืนได้ ให้แก้ `branches:` กลับเป็น `[main]` **ทั้งสองไฟล์** · default branch เดิม = `main`
   📌 production ล่าสุดก่อนรอบนี้ = `0ad3b095` (4 ธ.ค. 02:57 UTC · dispatch โดยเจ้าของเองบน release branch = ทางนี้ใช้ได้จริง)
+  🟢 **พิสูจน์แล้วว่า push ลง release branch ยิง deploy เองได้** — run `48068784294` · sha `522e44ae`
+     · `event=push` · success (8 ธ.ค. 13:18 UTC) ⇒ workflow ที่ `state: deleted` **ยังตอบ push event**
+     `deleted` กั้นแค่ **การมองเห็นในหน้า Actions และการสั่งเอง** ⇒ ไม่ต้องเปลี่ยน default branch
+  🔬 **วิธีพิสูจน์ว่า production เปลี่ยนจริง (ห้ามเชื่อแค่ run success · ledger #117 ⑥)**
+     ① เทียบชื่อ entry chunk ก่อน/หลัง (`/assets/index-*.js` ใน HTML)
+     ② ไล่ chunk **แบบ transitive** — หน้าแรกอ้างตรงแค่ 3 ไฟล์ แต่ของจริง **118 ไฟล์ · 3.0MB**
+        (หน้าแต่ละหน้าเป็น lazy chunk ที่ชื่ออยู่ข้างใน `index-*.js`)
+     ③ ค้นด้วย **สตริงภาษาไทยของ UI** เท่านั้น — 🔴 **ห้ามค้นชื่อ component/ฟังก์ชัน เพราะ build ย่อชื่อ**
+        ⇒ `grep OutcomeLogPanel` ได้ 0 ทั้งที่ของอยู่บนเว็บแล้ว (เจอจริง 8 ธ.ค. · เกือบสรุปผิด)
   ต้องมี GitHub secrets: CLOUDFLARE_API_TOKEN (Workers Scripts:Edit + Zone Workers Routes:Edit
     + DNS:Edit + Account Settings:Read + User Details:Read) + CLOUDFLARE_ACCOUNT_ID
   ⚠️ GOTCHA: wrangler-action ต้อง pin wranglerVersion >= 3.91.0 (อ่าน wrangler.jsonc/JSONC)
