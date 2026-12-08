@@ -8,6 +8,7 @@ import ContentPlan from './pages/ContentPlan';
 import PriorityActions from './pages/PriorityActions';
 import AIResearch from './pages/AIResearch';
 import BusinessModel from './pages/BusinessModel';
+import ConversionFunnel from './pages/ConversionFunnel';
 
 const STORAGE_KEY = 'cjux2';
 
@@ -23,6 +24,9 @@ function loadData(): AppData {
         if (!parsed.businessModel.de24 || parsed.businessModel.de24.length < 24) {
           parsed.businessModel.de24 = DEFAULT_DATA.businessModel.de24;
         }
+      }
+      if (!parsed.funnel || parsed.funnel.length === 0) {
+        parsed.funnel = DEFAULT_DATA.funnel;
       }
       return parsed;
     }
@@ -100,6 +104,9 @@ export default function App() {
         )}
         {activePage === 'bmc' && (
           <BusinessModel data={data} onUpdate={updateData} />
+        )}
+        {activePage === 'funnel' && (
+          <ConversionFunnel data={data} onUpdate={updateData} />
         )}
       </main>
 

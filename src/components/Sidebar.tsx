@@ -44,6 +44,11 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
           Business Model
           <span className="nav-dot" />
         </button>
+        <button className={`nav-item ${activePage === 'funnel' ? 'active' : ''}`} onClick={() => onNavigate('funnel')}>
+          <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8"><path d="M3 4h18M6 9h12M9 14h6M11 19h2"/></svg>
+          Conversion Funnel
+          <span className="nav-dot" />
+        </button>
       </div>
 
       <div className="nav-section" style={{ marginTop: 4 }}>

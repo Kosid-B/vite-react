@@ -569,4 +569,14 @@ export const DEFAULT_DATA: AppData = {
     },
     de24: Array.from({ length: 24 }, () => ({ done: false, notes: '' })),
   },
+  funnel: [
+    { id: 'f1', label: 'ค้นหา (Trigger)',      volume: 10000, note: '' },
+    { id: 'f2', label: 'พบเรา (Discovery)',     volume: 2000,  note: '' },
+    { id: 'f3', label: 'ประเมิน (Consideration)', volume: 400, note: '' },
+    { id: 'f4', label: 'ติดต่อ (First Contact)', volume: 60,  note: '' },
+    { id: 'f5', label: 'Discovery Call',         volume: 40,  note: '' },
+    { id: 'f6', label: 'ตัดสินใจ (Decision)',    volume: 20,  note: '' },
+    { id: 'f7', label: 'ดำเนินงาน (Delivery)',   volume: 16,  note: '' },
+    { id: 'f8', label: 'รักษา (Retention)',       volume: 13,  note: '' },
+  ],
 };

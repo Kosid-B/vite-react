@@ -977,3 +977,192 @@ input:focus, textarea:focus {
   }
   .bmc-de24-grid { grid-template-columns: 1fr; }
 }
+
+/* =====================================================
+   CONVERSION FUNNEL
+===================================================== */
+.funnel-summary {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  background: var(--white);
+  border: 1px solid var(--cream3);
+  border-radius: var(--r-lg);
+  padding: 20px 28px;
+  margin: 0 32px 28px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.funnel-sum-card {
+  flex: 1;
+  min-width: 100px;
+  text-align: center;
+}
+.funnel-sum-sep {
+  color: var(--sand);
+  font-size: 20px;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+.funnel-sum-val {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+  font-family: 'DM Serif Display', serif;
+}
+.funnel-sum-green { color: var(--green); }
+.funnel-sum-red   { color: var(--rust); }
+.funnel-sum-lbl   { font-size: 11px; color: var(--ink3); margin-top: 3px; letter-spacing: .03em; }
+
+.funnel-chart {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 32px 32px;
+  gap: 0;
+}
+.funnel-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+.funnel-bar {
+  display: flex;
+  align-items: center;
+  padding: 0 18px;
+  height: 52px;
+  border-radius: 8px;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  transition: filter .15s, transform .1s;
+  gap: 10px;
+  text-align: left;
+  color: #fff;
+  position: relative;
+}
+.funnel-bar:hover { filter: brightness(1.1); }
+.funnel-bar:active { transform: scaleY(.97); }
+.funnel-bar-open { outline: 3px solid rgba(255,255,255,.4); outline-offset: 2px; }
+.funnel-bar-label {
+  font-size: 13px;
+  font-weight: 500;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: .92;
+}
+.funnel-bar-vol {
+  font-size: 17px;
+  font-weight: 700;
+  font-family: 'DM Serif Display', serif;
+  white-space: nowrap;
+}
+.funnel-bar-chevron { flex-shrink: 0; opacity: .8; }
+
+.funnel-edit {
+  background: var(--white);
+  border: 1px solid var(--cream3);
+  border-radius: 0 0 var(--r-lg) var(--r-lg);
+  padding: 16px 20px;
+  width: 100%;
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.funnel-edit-row { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 160px; }
+.funnel-edit-lbl { font-size: 11px; font-weight: 600; color: var(--ink3); letter-spacing: .04em; text-transform: uppercase; }
+.funnel-edit-input {
+  border: 1.5px solid var(--cream3);
+  border-radius: var(--r);
+  padding: 8px 12px;
+  font-size: 14px;
+  font-family: inherit;
+  color: var(--ink);
+  background: var(--cream);
+  outline: none;
+  width: 160px;
+  transition: border-color .15s;
+}
+.funnel-edit-input:focus { border-color: var(--blue); }
+.funnel-edit-ta {
+  border: 1.5px solid var(--cream3);
+  border-radius: var(--r);
+  padding: 8px 12px;
+  font-size: 13px;
+  font-family: inherit;
+  color: var(--ink);
+  background: var(--cream);
+  outline: none;
+  resize: vertical;
+  min-height: 60px;
+  transition: border-color .15s;
+  flex: 1;
+}
+.funnel-edit-ta:focus { border-color: var(--blue); }
+
+.funnel-connector {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink4);
+  padding: 5px 0;
+  letter-spacing: .02em;
+}
+.funnel-connector-warn { color: var(--rust); }
+.funnel-drop-tag {
+  background: var(--rust-bg);
+  color: var(--rust);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 10px;
+  letter-spacing: .03em;
+}
+
+.funnel-notes {
+  margin: 0 32px 32px;
+  background: var(--white);
+  border: 1px solid var(--cream3);
+  border-radius: var(--r-lg);
+  padding: 24px 28px;
+}
+.funnel-notes .section-hd {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink2);
+  margin-bottom: 16px;
+  letter-spacing: .02em;
+}
+.funnel-notes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+.funnel-note-card {
+  background: var(--cream);
+  border-radius: var(--r);
+  padding: 14px 16px;
+  border: 1px solid var(--cream3);
+}
+.funnel-note-stage {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--blue);
+  letter-spacing: .03em;
+  margin-bottom: 6px;
+  text-transform: uppercase;
+}
+.funnel-note-text { font-size: 13px; color: var(--ink2); line-height: 1.6; }
+
+@media (max-width: 768px) {
+  .funnel-summary { margin: 0 16px 20px; padding: 16px; }
+  .funnel-chart   { padding: 0 16px 24px; }
+  .funnel-bar     { height: 48px; }
+  .funnel-bar-label { display: none; }
+  .funnel-notes   { margin: 0 16px 24px; }
+}

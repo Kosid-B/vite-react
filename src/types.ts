@@ -66,12 +66,20 @@ export interface BusinessModelData {
   de24: Array<{ done: boolean; notes: string }>;
 }
 
+export interface FunnelStage {
+  id: string;
+  label: string;
+  volume: number;
+  note: string;
+}
+
 export interface AppData {
   stages: Stage[];
   personas: Persona[];
   contentPlan: ContentMonth[];
   actions: Action[];
   businessModel: BusinessModelData;
+  funnel: FunnelStage[];
 }
 
-export type PageId = 'journey' | 'personas' | 'content' | 'actions' | 'aisearch' | 'bmc';
+export type PageId = 'journey' | 'personas' | 'content' | 'actions' | 'aisearch' | 'bmc' | 'funnel';
