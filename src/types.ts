@@ -618,6 +618,12 @@ export interface AppData {
   processRegister?: import('./lib/processRegister').ProcessRegisterData;
   // นวัตกรรมของธุรกิจ (กรอบ ENT501: Search → Select → Implement → Learn) — ดู lib/innovationEngine.ts
   innovation?: import('./lib/innovationEngine').InnovationState;
+
+  /* ผลลัพธ์จริง + บทเรียนของวงจรคุณค่า (ขา decision → outcome → learning → playbook)
+   * ⚠️ คนละชุดกับ `businessModel.outcomes` (BmcOutcome) ที่ผูกกับช่อง BMC และไม่มีค่าก่อนลงมือ
+   *    ⇒ BmcOutcome นับเป็น "ผลลัพธ์" ได้ แต่ขึ้นเป็น validated ไม่ได้ (ไม่มี baseline/nextTime)
+   * ดู lib/outcomeLog.ts + ADR-0021 */
+  outcomeLog?: import('./lib/outcomeLog').OutcomeLogState;
   // 3 แรงขับที่ทำให้ลูกค้ายอมจ่าย (ขจัดความทุกข์/สะดวก/อารมณ์) — ดู lib/buyingTriggers.ts
   buyingTriggers?: import('./lib/buyingTriggers').BuyingTriggersState;
   // Growth unit economics (admin): LTV/CAC/COCA/ROI รายสัปดาห์ต่อช่องทาง (กรอกมือ) — ดู lib/growthEconomics.ts

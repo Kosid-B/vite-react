@@ -55,5 +55,6 @@
 | [0018](0018-innovation-diagnoses-before-ideating.md) | ฟีเจอร์นวัตกรรม "วินิจฉัยก่อนคิด" ไม่ใช่เครื่องผลิตไอเดีย | `accepted` |
 | [0019](0019-adopt-two-skills-not-the-pack.md) | เติมช่องว่างด้วย skill ของเราเอง 2 ตัว แทนติดตั้งชุด Superpowers ทั้งแพ็ก | `accepted` |
 | [0020](0020-value-loop-is-runtime-not-second-chain.md) | ห่วงโซ่คุณค่า 9 ขั้นเป็น "วงจรตอนรัน" + ECO moat + ด่านวัวสีม่วง | `accepted` |
+| [0021](0021-outcome-log-is-the-only-gate.md) | ผลลัพธ์/บทเรียนผูกกับการตัดสินใจ + ประตูเดียวที่ตัดสินว่าพูดได้แค่ไหน | `accepted` |
 
 กลไกบังคับรูปแบบ: `src/lib/__tests__/adr.test.ts`
