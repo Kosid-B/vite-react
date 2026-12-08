@@ -1424,7 +1424,15 @@ Production = Cloudflare Workers (worker ceo-ai-thailand ผูก custom domain 
   กลไก: `src/lib/__tests__/workerRouting.test.ts` อ่าน wrangler.jsonc จริง + จำลอง matcher ของ Cloudflare
      บังคับว่าทุกเส้นทางของ server.ts (รวมลิงก์สั้นทุกตัวทั้งไทย/percent-encoded) ต้องถึง Worker
   ⚠️ /api/* ไม่โดนผลกระทบ (POST/fetch ไม่ใช่ navigation) — จึงหลอกให้คิดว่า Worker ทำงานปกติ
-AUTO-DEPLOY: push/merge เข้า main → .github/workflows/cloudflare-deploy.yml → wrangler deploy
+🔁 **AUTO-DEPLOY ชี้ไป `release/ceo-action-review-20261204` ไม่ใช่ `main` แล้ว** (8 ธ.ค. 2569)
+  push/merge เข้า **release/ceo-action-review-20261204** → `cloudflare-deploy.yml` → `wrangler deploy`
+  🔴 **เหตุ**: `main` ถูกทับด้วยสายโค้ดอื่น (CJ Planner · แยกทางตั้งแต่ 24 พ.ค. 69 · **เจ้าของสั่งเก็บไว้ ห้ามแตะ**)
+     ⇒ mainline จริงของผลิตภัณฑ์คือ release branch · `ci.yml` ย้ายตามด้วย (ไม่งั้น PR ไม่มี CI)
+  🔴 **เอา `main` ออกจาก trigger ของ deploy โดยเจตนา** — ถ้าคงไว้ เซสชันที่ทำงานบน `main` push ครั้งเดียว
+     จะ **deploy สายโค้ดอื่นขึ้น ceoaithailand.org** ทันที
+  ⚠️ **ผลที่ยอมรับแล้ว: merge ทุกครั้งบน release branch = deploy production** (พฤติกรรมเดิมของ `main` ไม่ใช่ของใหม่)
+  ↩️ วันที่กู้ `main` คืนได้ ให้แก้ `branches:` กลับเป็น `[main]` **ทั้งสองไฟล์** · default branch เดิม = `main`
+  📌 production ล่าสุดก่อนรอบนี้ = `0ad3b095` (4 ธ.ค. 02:57 UTC · dispatch โดยเจ้าของเองบน release branch = ทางนี้ใช้ได้จริง)
   ต้องมี GitHub secrets: CLOUDFLARE_API_TOKEN (Workers Scripts:Edit + Zone Workers Routes:Edit
     + DNS:Edit + Account Settings:Read + User Details:Read) + CLOUDFLARE_ACCOUNT_ID
   ⚠️ GOTCHA: wrangler-action ต้อง pin wranglerVersion >= 3.91.0 (อ่าน wrangler.jsonc/JSONC)
