@@ -1362,6 +1362,31 @@ const SERPER_KEY = Deno.env.get('SERPER_API_KEY') ?? '';
 │ ไม่มี .env — local mode ใช้ localStorage · Vercel PR preview build โดยไม่มี VITE_SUPABASE_*
 └──────────────────────────────────────────────────────────────────
 กติกา: ห้ามใช้ secret ข้ามกล่อง · ห้าม commit .env · anon/publishable key = public โดยดีไซน์
+
+🚧 **สิ่งที่เซสชันคลาวด์ (Claude Code on the web) ทำไม่ได้ — ตรวจแล้วทุกข้อ 8 ธ.ค. 2569**
+🔴 **ทำไมต้องมีบล็อกนี้**: วันเดียวเสียเวลาไล่ลอง 5 ทางก่อนรู้ว่าปิดตาย และ **เหตุที่ปิดต่างกันทุกข้อ**
+   ⇒ "ลองอีกทาง" ไม่ช่วยถ้าไม่รู้ว่าทางแรกปิดด้วยอะไร · และ **ห้ามเขียนว่า "ยังไม่ได้ทำ"** กับของในตารางนี้
+   ให้เขียนว่า **"ทำไม่ได้เพราะ X"** พร้อมคำสั่งที่ใช้ตรวจ (ledger #39)
+| ทำอะไร | ผลจริง (คำสั่ง → คำตอบ) | เหตุที่ปิด | ทางที่ใช้ได้จริง |
+|---|---|---|---|
+| แก้ค่าตั้งรีโป (default branch · branch protection ฯลฯ) | `gh api repos/… --method PATCH` → **403 "Repository settings writes are not permitted through this proxy."** | **proxy ปฏิเสธ ไม่ใช่สิทธิ์ token** ⇒ เปลี่ยน/เพิ่มสิทธิ์ token **ไม่ช่วย** | เจ้าของทำบน github.com เท่านั้น |
+| สั่งรัน workflow เอง | `POST …/actions/workflows/<f>/dispatches` → **403 Resource not accessible by integration** | token ไม่มี `actions: write` (เจอซ้ำทั้งทาง MCP และ `gh api`) | เจ้าของกด Actions → Run workflow |
+| deploy Cloudflare ตรง | `wrangler whoami` → **not authenticated** · `env` ไม่มีตัวแปร Cloudflare | `CLOUDFLARE_API_TOKEN` เป็น **GitHub secret** อยู่ฝั่ง Actions ไม่ได้ส่งเข้าเซสชัน | ให้ workflow deploy · หรือเจ้าของรัน `npm run ci && npx wrangler deploy` |
+| อ่าน/แก้ Vercel project ที่ connection ไม่ครอบ | `get_project` → **404** (ทั้ง `ceo-ai-marketing-os` และ `vite-react-h77d`) | สิทธิ์ของ connection เห็นแค่ 5 project | payload ของ Vercel bot บน PR (ledger #116) · หรือเจ้าของขยายสิทธิ์ connection |
+| เปิดหน้าเว็บ vercel.com | `curl https://vercel.com/docs/…` → **http=000 bytes=0** | proxy บล็อกโฮสต์ | `search_vercel_documentation` ของ Vercel MCP (ได้ทั้งคำสั่งและกติกา exit code) |
+🔴 **ของที่ปิดอยู่แต่ไม่ใช่ข้อจำกัดของเซสชัน — ปิดเหมือนกันสำหรับเจ้าของด้วย**
+   `cloudflare-deploy.yml` มี **`state: deleted`** (`gh api …/actions/workflows/cloudflare-deploy.yml`
+   → id `317060884` · run เก่า **15 ครั้ง** = เคยทำงานจริง) เพราะไฟล์ **ไม่มีบน default branch `main` ที่ถูกทับ**
+   ⇒ **ไม่โผล่ในหน้า Actions ของใครเลย** (`actions/workflows` คืนมาแค่ 3 ตัว ไม่มีมันอยู่) ⇒ กดไม่ได้ทั้งสองฝ่าย
+   ⚠️ **ห้ามแก้ด้วยการ PR เอาไฟล์ไปวางบน `main`** — ไฟล์มี `push: branches:[main]` ⇒ ทันทีที่อีกเซสชัน push
+     ลง `main` จะ **deploy สายโค้ดอื่นขึ้น production จริง** · ตัด trigger ออกก็ได้ไฟล์สองฉบับที่ไหลห่างกันเงียบ ๆ
+     (ตระกูลเดียวกับ ledger #36: ด่านที่มีสองที่ = พลาดที่เดียวก็หลุด)
+   ⇒ ทางเดียวที่ปลอดภัย: **เจ้าของเปลี่ยน default branch เป็น release branch** (ได้ปุ่มกลับมา · auto-deploy
+     ยังไม่กลับเพราะ trigger เขียนชื่อ `main` ตรง ๆ) **หรือกู้ `main` ให้เป็น mainline จริง** (คืนทั้ง CI และ auto-deploy)
+   📌 default branch เดิม ณ 8 ธ.ค. 2569 = **`main`** (จดไว้สำหรับย้อนกลับ)
+⚠️ ของที่บันทึกไว้แล้วที่อื่น ไม่ซ้ำที่นี่: **HTTP/PostgREST ไปหา `supabase.co`** (proxy บล็อก · ADR-0011) ·
+   **Google Search Console** (เข้าไม่ได้ · ต้องให้เจ้าของส่งภาพ) · **โค้ด Marketing OS บนเครื่องเจ้าของ**
+   (`D:\…` · ไม่มี repo บน GitHub)
 ```
 
 ## Dev Commands
