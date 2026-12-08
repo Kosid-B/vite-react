@@ -1372,7 +1372,7 @@ const SERPER_KEY = Deno.env.get('SERPER_API_KEY') ?? '';
 | แก้ค่าตั้งรีโป (default branch · branch protection ฯลฯ) | `gh api repos/… --method PATCH` → **403 "Repository settings writes are not permitted through this proxy."** | **proxy ปฏิเสธ ไม่ใช่สิทธิ์ token** ⇒ เปลี่ยน/เพิ่มสิทธิ์ token **ไม่ช่วย** | เจ้าของทำบน github.com เท่านั้น |
 | สั่งรัน workflow เอง | `POST …/actions/workflows/<f>/dispatches` → **403 Resource not accessible by integration** | token ไม่มี `actions: write` (เจอซ้ำทั้งทาง MCP และ `gh api`) | เจ้าของกด Actions → Run workflow |
 | deploy Cloudflare ตรง | `wrangler whoami` → **not authenticated** · `env` ไม่มีตัวแปร Cloudflare | `CLOUDFLARE_API_TOKEN` เป็น **GitHub secret** อยู่ฝั่ง Actions ไม่ได้ส่งเข้าเซสชัน | ให้ workflow deploy · หรือเจ้าของรัน `npm run ci && npx wrangler deploy` |
-| อ่าน/แก้ Vercel project ที่ connection ไม่ครอบ | `get_project` → **404** (ทั้ง `ceo-ai-marketing-os` และ `vite-react-h77d`) | สิทธิ์ของ connection เห็นแค่ 5 project | payload ของ Vercel bot บน PR (ledger #116) · หรือเจ้าของขยายสิทธิ์ connection |
+| อ่าน/แก้ Vercel project ที่ connection ไม่ครอบ | `get_project` → **404 ทั้งโดย `projectId` และโดย **ชื่อ**** (ทั้ง `ceo-ai-marketing-os` และ `vite-react-h77d`) · `env VERCEL*` = **0** · ไม่มี `vercel` CLI ใน `node_modules` | สิทธิ์ของ connection เห็นแค่ 5 project · ไม่มี token สำรองให้ CLI ใช้ (ล็อกอินต้องเปิดเบราว์เซอร์) | **commit statuses / GitHub Deployments** (ดูบล็อก Deploy Flow) · หรือเจ้าของขยายสิทธิ์ connection |
 | เปิดหน้าเว็บ vercel.com | `curl https://vercel.com/docs/…` → **http=000 bytes=0** | proxy บล็อกโฮสต์ | `search_vercel_documentation` ของ Vercel MCP (ได้ทั้งคำสั่งและกติกา exit code) |
 🔴 **ของที่ปิดอยู่แต่ไม่ใช่ข้อจำกัดของเซสชัน — ปิดเหมือนกันสำหรับเจ้าของด้วย**
    `cloudflare-deploy.yml` มี **`state: deleted`** (`gh api …/actions/workflows/cloudflare-deploy.yml`
@@ -1459,7 +1459,15 @@ Vercel: PR preview อัตโนมัติ (*.vercel.app เท่านั�
        ⇒ **Error ทุก PR โดยไม่เกี่ยวกับโค้ด**
      ⇒ เห็น Vercel บน PR ให้ดูก่อนว่าเป็น project ไหน · รายละเอียด + คำสั่งตัดลิงก์อยู่ใน Secrets Map
      🔴 **บทเรียนซ้ำรอบที่สองในวันเดียว (ledger #116)**: ตัวที่ 3 นี้ connection ก็มองไม่เห็นเหมือนตัวที่ 2
-        ⇒ **จำนวน project ที่ผูกกับรีโป อ่านจาก payload ของ Vercel bot บน PR เท่านั้น** ห้ามอ่านจาก `list_projects`
+        ⇒ **ห้ามอ่านจำนวน project ที่ผูกกับรีโปจาก `list_projects`** — มันเห็นเท่าที่สิทธิ์ connection ให้
+     🔬 🔁 **วิธีที่ถูกและถูกกว่าเดิม (แก้ 8 ธ.ค. 69 · เคยเขียนว่า "อ่านจาก payload ของ Vercel bot บน PR เท่านั้น")**
+        **ไม่ต้องเปิด PR** — Vercel ส่งสัญญาณกลับมาที่ GitHub สองทาง อ่านได้ตรง ๆ จาก commit ล่าสุดของ branch:
+        · `gh api repos/Kosid-B/vite-react/commits/<sha>/status` → status ชื่อ **`Vercel – <project>`** ต่อ project
+        · `gh api repos/Kosid-B/vite-react/deployments` → `environment` = **`Preview – <project>`** · `creator` = `vercel[bot]`
+        ค่าตั้งต้นที่วัดจริงบน `6e750cc6` (8 ธ.ค. 13:33): **3 ตัว** — `ceo-ai-marketing-os` failure ·
+        `vite-react` success · `vite-react-h77d` success
+        🔴 **ต้องเป็นคอมมิตที่ push ใหม่เท่านั้น** — ของเก่าถือผลเดิมไว้ตลอด ⇒ **"ไม่มี deployment ใหม่" ≠ "ตัดลิงก์แล้ว"**
+           ถ้าไม่มีใคร push ก็ไม่มีอะไรให้ทดสอบ (`zeroIsNotProof` ข้อเดียวกับ ledger #113)
 ```
 
 ## Email / DNS (ceoaithailand.org)
