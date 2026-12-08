@@ -1,4 +1,5 @@
 import { governingBlock } from '../lib/aiGuardrails';
+import { Icon } from '../components/Icon';
 import { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import { trackAiCall } from '../lib/usage';
 import type { AppData, Agent, ApprovalStatus, TaskStatus, SkillPlanItem, CustomSkill, RoleCompetency } from '../types';
@@ -1421,7 +1422,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
       {planMsg && <div className="ai-plan-msg">{planMsg}</div>}
 
       <div className="ai-goal-box">
-        <div className="ai-goal-lbl">🎯 เป้าหมายหลักที่บอร์ดตั้งไว้</div>
+        <div className="ai-goal-lbl"><Icon name="target" /> เป้าหมายหลักที่บอร์ดตั้งไว้</div>
         <textarea className="ai-goal-inp" rows={2} value={goalDraft}
           onBlur={e => setCompanyField('goal', e.target.value)}
           onChange={e => { setGoalDraft(e.target.value); autoH(e.target); }} ref={el => autoH(el)} spellCheck={false} />
@@ -1438,7 +1439,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
           {missionMsg && <div className="ai-mission-msg">{missionMsg}</div>}
           {c.missionApproved && c.mission && (
             <div className="ai-mission-box">
-              <div className="ai-mission-label">🧭 Mission Statement (อนุมัติโดยบอร์ด)</div>
+              <div className="ai-mission-label"><Icon name="compass" /> Mission Statement (อนุมัติโดยบอร์ด)</div>
               <div className="ai-mission-text">{c.mission}</div>
               {isSupabaseEnabled && (
                 <button className="ai-mission-re-btn" onClick={ceoProposeMission} disabled={proposingMission}>
@@ -1472,7 +1473,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
       {/* ===== ผังองค์กร ===== */}
       <section className="ai-panel" style={{ marginTop: 16 }}>
         <div className="ai-panel-hd">
-          🏢 ผังองค์กร — CEO กำหนดโครงสร้าง
+          <Icon name="building" /> ผังองค์กร — CEO กำหนดโครงสร้าง
           <button className="ai-suggest-btn" onClick={() => applyTeamTemplate(pickTeamTemplate(c.industry))}
             title="ตั้งทีม AI สำเร็จรูปที่เหมาะกับประเภทธุรกิจของคุณ — ใช้ได้ทันที ไม่ต้องต่อเน็ต (เร็วกว่าสร้างทีละคน)">
             ⚡ ใช้ทีมสำเร็จรูปตามธุรกิจ
@@ -1580,7 +1581,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
             aria-expanded={toolsShown} title={toolsShown ? 'ซ่อนเครื่องมือ' : 'ขยายเครื่องมือ'}>
             {toolsShown ? '▾' : '▸'}
           </button>
-          🧰 เครื่องมือ & ผู้รับผิดชอบ (C-level)
+          <Icon name="tools" /> เครื่องมือ & ผู้รับผิดชอบ (C-level)
           <button className="tool-collapse-lbl" onClick={() => setToolsShown(v => !v)}>
             {toolsShown ? 'ซ่อน' : 'ขยาย'}
           </button>
@@ -1639,7 +1640,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
 
       {/* ===== C-Level รายงานผลต่อ CEO (ทุกวันศุกร์) ===== */}
       <section className="ai-panel clw" style={{ marginTop: 16 }}>
-        <div className="ai-panel-hd">🗓️ C-Level รายงานผลต่อ CEO
+        <div className="ai-panel-hd"><Icon name="calendar" /> C-Level รายงานผลต่อ CEO
           <span className="clw-badge">อัตโนมัติทุกศุกร์</span>
           {isSupabaseEnabled && (
             <button className="clw-run" onClick={() => runCLevelWeekly(false)} disabled={cLevelRunning}>
@@ -1677,7 +1678,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
         {/* ===== ทีมเอเจนต์ ===== */}
         <section className="ai-panel">
           <div className="ai-panel-hd">
-            👥 ทีมเอเจนต์ AI
+            <Icon name="people" /> ทีมเอเจนต์ AI
             <button className="ai-suggest-btn" onClick={ceoProposeNames} disabled={c.agents.length === 0}
               title="CEO เสนอชื่อเรียกแต่ละตำแหน่ง — บอร์ด (คุณ) เลือกหรืออนุมัติก่อนบันทึก">
               ✦ CEO เสนอชื่อเอเจนต์
@@ -1804,7 +1805,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
                 {/* Knowledge Base แผนก */}
                 <details className="ai-kb-detail" open={kbEditId === a.id}>
                   <summary className="ai-kb-summary" onClick={() => setKbEditId(kbEditId === a.id ? null : a.id)}>
-                    📚 Knowledge Base — {a.role}
+                    <Icon name="book" /> Knowledge Base — {a.role}
                     {a.knowledgeBase && <span className="ai-kb-dot" />}
                   </summary>
                   <textarea
@@ -1826,7 +1827,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
                     disabled={runningTaskIds.size > 0}
                     title="SEO Agent รัน Revenue Model อัตโนมัติ"
                   >
-                    📊 Auto Revenue Model (SEO)
+                    <Icon name="chart" /> Auto Revenue Model (SEO)
                   </button>
                 )}
               </div>
@@ -1837,7 +1838,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
 
         {/* ===== ฟีดงานสด ===== */}
         <section className="ai-panel">
-          <div className="ai-panel-hd">📡 ฟีดงานสด · Heartbeat ทุก {fmtHeartbeat(c.heartbeatSec)}</div>
+          <div className="ai-panel-hd"><Icon name="signal" /> ฟีดงานสด · Heartbeat ทุก {fmtHeartbeat(c.heartbeatSec)}</div>
           <div className="ai-feed" ref={feedRef}>
             {!c.running && <div className="ai-feed-empty">กด “เริ่มให้ทีม AI ทำงาน” เพื่อดูทีมลงมือทำงานแบบเรียลไทม์</div>}
             {c.running && feed.length === 0 && <div className="ai-feed-empty">กำลังเริ่มต้น…</div>}
@@ -1854,7 +1855,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
 
       {/* ===== บอร์ดอนุมัติ ===== */}
       <section className="ai-panel" style={{ marginTop: 16 }}>
-        <div className="ai-panel-hd">🏛️ กล่องอนุมัติของบอร์ด (คุณ)</div>
+        <div className="ai-panel-hd"><Icon name="gavel" /> กล่องอนุมัติของบอร์ด (คุณ)</div>
         <div className="ai-approvals">
           {c.approvals.length === 0 && <div className="ai-feed-empty">ยังไม่มีเรื่องรออนุมัติ</div>}
           {c.approvals.map(ap => (
@@ -1891,7 +1892,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
         if (rev.length === 0 && !boardReportMsg) return null;
         return (
           <section className="ai-panel brd" style={{ marginTop: 16 }}>
-            <div className="ai-panel-hd">🧑‍💼 CEO รายงานบอร์ด
+            <div className="ai-panel-hd"><Icon name="people" /> CEO รายงานบอร์ด
               <span className="brd-count">{rev.length} งานรอพิจารณา</span>
             </div>
             <div className="brd-sub">
@@ -1939,7 +1940,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
 
       {/* ===== กระดานงาน ===== */}
       <section className="ai-panel" style={{ marginTop: 16 }}>
-        <div className="ai-panel-hd">🗂️ กระดานงานของทีม
+        <div className="ai-panel-hd"><Icon name="board" /> กระดานงานของทีม
           <button className="ai-mini-add" onClick={addTask}>＋ เพิ่มงาน</button>
         </div>
         <div className="ai-board">
@@ -2070,7 +2071,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
         return (
           <section className="ai-panel" style={{ marginTop: 16 }}>
             <div className="ai-panel-hd">
-              🎓 HRD Skill Plan — วางแผนพัฒนาทักษะตาม Mission
+              <Icon name="learn" /> HRD Skill Plan — วางแผนพัฒนาทักษะตาม Mission
               {hrdAgent && isSupabaseEnabled && (
                 <button className="ai-suggest-btn mandate-btn"
                   onClick={hrdDefineSkillPlan} disabled={hrdPlanningSkills}
@@ -2111,7 +2112,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
       {/* ===== HRD Competency Assessment Dashboard ===== */}
       <section className="ai-panel" style={{ marginTop: 16 }}>
         <div className="ai-panel-hd">
-          📊 Competency Assessment Dashboard — HRD ออกแบบการประเมิน
+          <Icon name="chart" /> Competency Assessment Dashboard — HRD ออกแบบการประเมิน
           {isSupabaseEnabled && (
             <button className="ai-suggest-btn"
               onClick={hrdDesignCompetencyAssessment} disabled={designingCompetency}
@@ -2199,7 +2200,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
           <section className="ai-panel skill-market" style={{ marginTop: 16 }}>
             {/* Header + XP Bar */}
             <div className="ai-panel-hd">
-              🛒 Skill Marketplace
+              <Icon name="cart" /> Skill Marketplace
               <span className="skm-hd-stats">
                 <span className="skm-bought">{purchased.length}/{allSkills.length} Skills</span>
                 <span className="skm-value">มูลค่า ฿{totalValue.toLocaleString()}</span>
