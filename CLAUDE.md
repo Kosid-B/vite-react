@@ -90,7 +90,8 @@ Sidebar `button.nav-item` switches pages. Deployed on Cloudflare Workers + Supab
 🔴 **ของเดิมก่อน 22 พ.ย.: Marketing OS รันบน Supabase ของตัวเอง** (ตรวจสดผ่าน MCP 15 พ.ย. 2569 · ledger #79)
    · **ของอีกระบบ**: `bjozpwdtqbpwcxnqguka` = **"CEOAITHAILAND Marketing"** (org เดียวกัน · ap-northeast-1 · สร้าง 19 ส.ค. 69)
      โค้ดอยู่เครื่องเจ้าของที่ `D:\CEOAITHAILAND Marketing-P1.0.2-baseline`
-     🔁 (เรื่อง Vercel: ตัวจริงชื่อ **`ceo-ai-marketing-os`** ผูกกับรีโปนี้อยู่ และ build แดงทุก PR — ledger #116 · ดูบล็อก Secrets Map)
+     🔁 (เรื่อง Vercel: ตัวจริงชื่อ **`ceo-ai-marketing-os`** ผูกกับรีโปนี้อยู่ และ build แดงทุก PR — ledger #116
+        · และยังมี project ที่สาม `vite-react-h77d` ที่ build ซ้ำ · ดูบล็อก Secrets Map + Deploy Flow)
      **ข้อมูลการตลาดจริงทั้งหมดอยู่ที่นี่** (วัดสด 19 พ.ย. 69: `marketing_brands` 1 · `audience_segments` **6** · `message_pillars` 7)
      🔀 **รหัสกลุ่มสองฝั่งใช้คนละคำ** — เขา `growth`/`employee` · เรา `owner`/`sidebiz` ⇒ ลิงก์ `?seg=growth` ของเขา
         เคยตกเป็นพาดหัว default · แก้แล้วด้วย `brandSync.UPSTREAM_SEG_ALIAS` (derive จาก `SEG_CODE_MAP` ที่เดียว)
@@ -1336,8 +1337,22 @@ const SERPER_KEY = Deno.env.get('SERPER_API_KEY') ?? '';
 │       ⇒ **แดงทุก PR ตลอดไป ไม่เกี่ยวกับโค้ดใน PR นั้น ๆ** · ห้ามไล่แก้โค้ดเพื่อให้มันเขียว
 │    🔴 **ตัดลิงก์จากเซสชันคลาวด์ไม่ได้** — Vercel MCP เรียก `get_project` ด้วย projectId ตัวนี้ได้ **404**
 │       (connection เห็นแค่ 5 project: `vite-react`·`sck-saas`·`crm-sck`·`youtube-ai-automate-v-1`·`tis-automate`)
-│       ⇒ เจ้าของทำเอง: Vercel → `ceo-ai-marketing-os` → Settings → Git → **Disconnect** (ถ้าเลิกใช้)
-│         หรือตั้ง **Ignored Build Step** ให้ข้ามเมื่อไม่มี `apps/marketing-os` (ถ้ายังจะใช้ project นี้)
+│       ⇒ **เจ้าของทำเอง · คำสั่งตรวจแล้วจากเอกสาร Vercel เอง 8 ธ.ค. 69** (`/docs/cli/git` + `/docs/cli/project`
+│         ดึงผ่าน Vercel MCP `search_vercel_documentation` — curl เข้า vercel.com ไม่ได้ `http=000`):
+│         · 🟢 **ตัดลิงก์ (แนะนำ — ลิงก์มารีโปนี้ผิดตั้งแต่ต้น ไม่ว่าจะใช้ project ต่อหรือไม่)**
+│           `vercel login` → `vercel link` (team `kosid-btcs-projects` → project `ceo-ai-marketing-os`)
+│           → **`vercel git disconnect`** (`--yes` ข้ามหน้ายืนยัน)
+│           เอกสารว่า *"disconnects a Git repository **from a Vercel Project**"* ⇒ ตัดเฉพาะลิงก์ Git ·
+│           ตัว project / env vars / domain **ยังอยู่** · 🟡 ขั้น `vercel link` เป็นความรู้ทั่วไปของ CLI
+│         · 🟢 **ถ้ายังจะใช้ project นี้** ให้ข้าม build แทนการตัดลิงก์:
+│           `vercel project update ceo-ai-marketing-os --ignore-command "test ! -d apps/marketing-os"`
+│           🔑 **exit 0 = ข้าม build · exit 1 = build ต่อ** ⇒ ไม่มีโฟลเดอร์ = ข้ามเงียบ ไม่ขึ้นแดง ·
+│           วันที่มี `apps/marketing-os` จริง = กลับมา build เองโดยไม่ต้องแก้อะไร
+│           ⚠️ **ห้ามใส่คีย์ `ignoreCommand` ลง `vercel.json` ของรีโปนี้** — ไฟล์นั้นเป็นของ project
+│             `vite-react` ที่ใช้ preview จริง ⇒ จะไปปิด build ของตัวที่ยังต้องใช้
+│         · 🟡 **เส้นทางคลิกบน Dashboard ยังไม่ได้ตรวจ** (Settings → Git → Disconnect / Delete Project) —
+│           เอกสารที่ดึงได้มีแต่ฝั่ง CLI/REST ⇒ ถ้าหน้าจอถามต่างจากนี้ **ให้เชื่อหน้าจอ**
+│         🔑 จะให้ผู้ช่วยทำเอง = ขยายสิทธิ์ Vercel connection ให้เห็น project นี้ ⇒ `update_project` ได้ทันที
 │    🔴 **บทเรียนที่กว้างกว่าเรื่อง Vercel**: เครื่องมือที่ list ของภายนอก (Vercel/GitHub/Supabase MCP)
 │       เห็นได้เท่าที่ **สิทธิ์ของ connection** อนุญาต ⇒ **"list แล้วไม่เจอ" = 🔴 ตรวจไม่ได้ ห้ามเขียนเป็น 🟢 ไม่มี**
 │       ต้องเขียนว่า *"ไม่เห็นด้วย connection นี้ ซึ่งเห็น N รายการ"* พร้อมบอกว่า N คืออะไร
@@ -1392,9 +1407,17 @@ AUTO-DEPLOY: push/merge เข้า main → .github/workflows/cloudflare-deplo
 Manual (สำรอง): npm run build → npx wrangler deploy
 Legacy: deploy.yml → GitHub Pages (ยังรันอยู่ ไม่ใช่ production host จริง)
 Vercel: PR preview อัตโนมัติ (*.vercel.app เท่านั้น — ห้ามผูก custom domain)
-  ⚠️ **รีโปนี้ผูกกับ Vercel 2 project** — `vite-react` (preview ที่ใช้จริง) + `ceo-ai-marketing-os`
-     ซึ่ง root directory ชี้ `apps/marketing-os` ที่ **ไม่มีในรีโปนี้** ⇒ **Error ทุก PR โดยไม่เกี่ยวกับโค้ด**
-     ⇒ เห็น Vercel แดงบน PR ให้ดูก่อนว่าเป็น project ไหน · รายละเอียด + วิธีตัดลิงก์อยู่ใน Secrets Map
+  ⚠️ 🔁 **รีโปนี้ผูกกับ Vercel 3 project ไม่ใช่ 2** (แก้ 8 ธ.ค. 2569 · เห็นจาก payload ของ Vercel bot บน PR #475)
+     · `vite-react` (`prj_k0Gf9lRXzAlvqjkupCVnKhY0ZwhV` · rootDirectory `null`) = **preview ที่ใช้จริง**
+     · `vite-react-h77d` (`prj_7QkhIcUaMKF419gprhfZsNCKZ5mR` · rootDirectory `null`) = 🟡 **preview ซ้ำ**
+       build รีโปเดียวกันทั้งก้อน ⇒ ทุก PR จ่ายค่า build สองรอบเพื่อผลลัพธ์เดียวกัน
+       🔴 **ยังไม่รู้ว่าสร้างไว้ทำอะไร** — `get_project` คืน **404** และไม่อยู่ใน 5 project ที่ connection เห็น
+       ⇒ **ห้ามลบจนเจ้าของยืนยัน** · ถ้าไม่ได้ใช้ ตัดด้วย `vercel git disconnect` แบบเดียวกับตัวล่าง
+     · `ceo-ai-marketing-os` root directory ชี้ `apps/marketing-os` ที่ **ไม่มีในรีโปนี้**
+       ⇒ **Error ทุก PR โดยไม่เกี่ยวกับโค้ด**
+     ⇒ เห็น Vercel บน PR ให้ดูก่อนว่าเป็น project ไหน · รายละเอียด + คำสั่งตัดลิงก์อยู่ใน Secrets Map
+     🔴 **บทเรียนซ้ำรอบที่สองในวันเดียว (ledger #116)**: ตัวที่ 3 นี้ connection ก็มองไม่เห็นเหมือนตัวที่ 2
+        ⇒ **จำนวน project ที่ผูกกับรีโป อ่านจาก payload ของ Vercel bot บน PR เท่านั้น** ห้ามอ่านจาก `list_projects`
 ```
 
 ## Email / DNS (ceoaithailand.org)
