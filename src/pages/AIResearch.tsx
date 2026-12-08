@@ -124,7 +124,12 @@ export default function AIResearch({ activeStage, onAddToJourney, data }: Props)
       setSearchLabel(searched.length ? `ค้นหา: "${t}"` : '');
     } catch (err) {
       clearInterval(ltInterval);
-      setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาด');
+      const msg = err instanceof Error ? err.message : 'เกิดข้อผิดพลาด';
+      if (msg === 'Failed to fetch' || msg.includes('NetworkError') || msg.includes('fetch')) {
+        setError('ไม่สามารถเชื่อมต่อ Anthropic API ได้\n\nฟีเจอร์นี้ต้องการ VITE_ANTHROPIC_API_KEY ที่ถูกต้องและ backend proxy\nกรุณาตั้งค่าใน .env.local แล้วรันผ่าน server ของคุณเอง');
+      } else {
+        setError(msg);
+      }
     } finally {
       setLoading(false);
     }
