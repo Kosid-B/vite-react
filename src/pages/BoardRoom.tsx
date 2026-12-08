@@ -7,6 +7,7 @@ import {
 } from '../lib/boardRoom';
 import { bigPendingRequests, approveResourceRequest, rejectResourceRequest, requestCost, RESOURCE_BOARD_XP } from '../lib/resourceBridge';
 import { RESOURCE_CATEGORIES } from '../lib/resources';
+import OutcomeLogPanel from '../components/OutcomeLogPanel';
 
 interface Props {
   data: AppData;
@@ -186,6 +187,9 @@ export default function BoardRoom({ data, onUpdate, onNavigate }: Props) {
           </div>
         </>
       )}
+
+      {/* ขา decision → outcome ของวงจรคุณค่า (ADR-0021) — อนุมัติแล้วได้ผลอะไร */}
+      <OutcomeLogPanel data={data} onUpdate={onUpdate} />
     </div>
   );
 }
