@@ -582,6 +582,10 @@ export interface AppData {
   winStories: WinStory[];
   caseStudies?: CaseStudy[]; // Case Study ที่แอดมินนำเข้าเอง (แสดงต่อท้ายชุด built-in ในหน้า Case Studies)
   marketing: MarketingStrategy;
+  /** คลังเนื้อหาพร้อมสถานะอนุมัติ */
+  contentLibrary?: import('./lib/contentLibrary').ContentItem[];
+  /** ตัวเลขช่องทางที่ผู้ใช้นำเข้าเอง */
+  channelMetrics?: import('./lib/channelMetrics').MetricRecord[];
   feedback: FeedbackAnalysis;
   gtmAuditChecks?: boolean[];
   iso9001?: ISO9001Data;
