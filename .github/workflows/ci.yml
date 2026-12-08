@@ -2,10 +2,15 @@ name: CI
 
 # ตาข่ายกัน regression: build + test ต้องผ่านก่อน merge เข้า main
 on:
+  # 🔴 ชื่อ branch ตรงนี้คือ "ชื่อ" ไม่ใช่ "default branch" — GitHub ไม่ได้แทนค่าให้
+  # 8 ธ.ค. 2569: `main` ถูกทับด้วยสายโค้ดอื่น (CJ Planner · เจ้าของสั่งเก็บไว้ ห้ามแตะ)
+  # mainline จริงของผลิตภัณฑ์นี้ = release/ceo-action-review-20261204
+  # ⇒ ชี้ trigger มาที่ branch นั้น ไม่งั้น workflow นี้ไม่ทำงานกับของจริงเลย
+  # ↩️ วันที่กู้ `main` คืนได้แล้ว ให้แก้กลับเป็น [main] ทั้งสองไฟล์ (ci.yml + cloudflare-deploy.yml)
   pull_request:
-    branches: [main]
+    branches: [release/ceo-action-review-20261204]
   push:
-    branches: [main]
+    branches: [release/ceo-action-review-20261204]
   # 🔴 ห้ามลบ — ledger #114 · 26 พ.ย. 2569
   # มีทางสั่งรันเองไว้ เพื่อไม่ต้องใช้ท่าที่ห้าม (คอมมิตว่าง / ปิด-เปิด PR ใหม่)
   # เวลาต้องตรวจ head ที่ CI ยังไม่แตะ
