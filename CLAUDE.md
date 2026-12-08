@@ -90,7 +90,7 @@ Sidebar `button.nav-item` switches pages. Deployed on Cloudflare Workers + Supab
 🔴 **ของเดิมก่อน 22 พ.ย.: Marketing OS รันบน Supabase ของตัวเอง** (ตรวจสดผ่าน MCP 15 พ.ย. 2569 · ledger #79)
    · **ของอีกระบบ**: `bjozpwdtqbpwcxnqguka` = **"CEOAITHAILAND Marketing"** (org เดียวกัน · ap-northeast-1 · สร้าง 19 ส.ค. 69)
      โค้ดอยู่เครื่องเจ้าของที่ `D:\CEOAITHAILAND Marketing-P1.0.2-baseline`
-     🔴 (เคยเขียนว่า deploy เป็น Vercel `ceo-ai-marketing` — **ตรวจ 26 พ.ย. 69 แล้วไม่มี project นั้น**)
+     🔁 (เรื่อง Vercel: ตัวจริงชื่อ **`ceo-ai-marketing-os`** ผูกกับรีโปนี้อยู่ และ build แดงทุก PR — ledger #116 · ดูบล็อก Secrets Map)
      **ข้อมูลการตลาดจริงทั้งหมดอยู่ที่นี่** (วัดสด 19 พ.ย. 69: `marketing_brands` 1 · `audience_segments` **6** · `message_pillars` 7)
      🔀 **รหัสกลุ่มสองฝั่งใช้คนละคำ** — เขา `growth`/`employee` · เรา `owner`/`sidebiz` ⇒ ลิงก์ `?seg=growth` ของเขา
         เคยตกเป็นพาดหัว default · แก้แล้วด้วย `brandSync.UPSTREAM_SEG_ALIAS` (derive จาก `SEG_CODE_MAP` ที่เดียว)
@@ -1327,10 +1327,20 @@ const SERPER_KEY = Deno.env.get('SERPER_API_KEY') ?? '';
 ├─ Marketing OS = อีกระบบ (ห้ามแตะจากรีโปนี้) ─────────────────────
 │ Supabase project  : bjozpwdtqbpwcxnqguka "CEOAITHAILAND Marketing" (org เดียวกัน · ap-northeast-1)
 │ โค้ด              : D:\CEOAITHAILAND Marketing-P1.0.2-baseline (เครื่องเจ้าของ)
-│ 🔴 **"deploy เป็น Vercel project `ceo-ai-marketing`" — ตรวจแล้วไม่ตรง (26 พ.ย. 2569)**
-│    บัญชี Vercel มี **ทีมเดียว** (`kosid-btc's projects`) และมี 5 project:
-│    `vite-react` · `sck-saas` · `crm-sck` · `youtube-ai-automate-v-1` · `tis-automate`
-│    **ไม่มี `ceo-ai-marketing`** ⇒ อาจอยู่บัญชีอื่น · ถูกลบ · หรือไม่เคยมี — **ยังไม่รู้ ห้ามอ้างต่อ**
+│ 🔁 **แก้ 8 ธ.ค. 2569 (ledger #116) — เคยเขียนที่นี่ว่า "ไม่มี project นี้" ซึ่งอ่านว่าไม่มีอยู่จริง = ผิด**
+│    ที่ตรวจ 26 พ.ย. ถูกครึ่งเดียว: **ชื่อ `ceo-ai-marketing` ไม่มีจริง** · แต่ตัวที่มีอยู่ชื่อ
+│    🟢 **`ceo-ai-marketing-os` และ "ผูกกับรีโปนี้อยู่"** — หลักฐาน = payload ของ Vercel bot บน PR #472
+│       `projectId prj_hfiFu2Ho2LQqSDlqy1oA0TaT4MWw` · `team_oryw9VGF4TLakA4qBU6pGx43`
+│       · `rootDirectory: apps/marketing-os` · ผลบน PR = **Error** (ส่วน `vite-react` = Ready ปกติ)
+│    🟢 **สาเหตุที่แดง ตรวจแล้ว: รีโปนี้ไม่มีโฟลเดอร์ `apps/` เลย** ⇒ root directory ชี้ไป path ที่ไม่มีอยู่
+│       ⇒ **แดงทุก PR ตลอดไป ไม่เกี่ยวกับโค้ดใน PR นั้น ๆ** · ห้ามไล่แก้โค้ดเพื่อให้มันเขียว
+│    🔴 **ตัดลิงก์จากเซสชันคลาวด์ไม่ได้** — Vercel MCP เรียก `get_project` ด้วย projectId ตัวนี้ได้ **404**
+│       (connection เห็นแค่ 5 project: `vite-react`·`sck-saas`·`crm-sck`·`youtube-ai-automate-v-1`·`tis-automate`)
+│       ⇒ เจ้าของทำเอง: Vercel → `ceo-ai-marketing-os` → Settings → Git → **Disconnect** (ถ้าเลิกใช้)
+│         หรือตั้ง **Ignored Build Step** ให้ข้ามเมื่อไม่มี `apps/marketing-os` (ถ้ายังจะใช้ project นี้)
+│    🔴 **บทเรียนที่กว้างกว่าเรื่อง Vercel**: เครื่องมือที่ list ของภายนอก (Vercel/GitHub/Supabase MCP)
+│       เห็นได้เท่าที่ **สิทธิ์ของ connection** อนุญาต ⇒ **"list แล้วไม่เจอ" = 🔴 ตรวจไม่ได้ ห้ามเขียนเป็น 🟢 ไม่มี**
+│       ต้องเขียนว่า *"ไม่เห็นด้วย connection นี้ ซึ่งเห็น N รายการ"* พร้อมบอกว่า N คืออะไร
 │ ⚠️ ไม่มี repo บน GitHub + โฟลเดอร์ `not_available` ⇒ เซสชันคลาวด์เข้าไม่ถึงทุกทาง
 │    ⇒ สเปกการย้าย (ข้อ ①) เขียนรอไว้แล้วที่ [OS-APP-REPOINT-CHECKLIST.md](docs/product/OS-APP-REPOINT-CHECKLIST.md)
 ├─ Dev/local ──────────────────────────────────────────────────────
@@ -1382,6 +1392,9 @@ AUTO-DEPLOY: push/merge เข้า main → .github/workflows/cloudflare-deplo
 Manual (สำรอง): npm run build → npx wrangler deploy
 Legacy: deploy.yml → GitHub Pages (ยังรันอยู่ ไม่ใช่ production host จริง)
 Vercel: PR preview อัตโนมัติ (*.vercel.app เท่านั้น — ห้ามผูก custom domain)
+  ⚠️ **รีโปนี้ผูกกับ Vercel 2 project** — `vite-react` (preview ที่ใช้จริง) + `ceo-ai-marketing-os`
+     ซึ่ง root directory ชี้ `apps/marketing-os` ที่ **ไม่มีในรีโปนี้** ⇒ **Error ทุก PR โดยไม่เกี่ยวกับโค้ด**
+     ⇒ เห็น Vercel แดงบน PR ให้ดูก่อนว่าเป็น project ไหน · รายละเอียด + วิธีตัดลิงก์อยู่ใน Secrets Map
 ```
 
 ## Email / DNS (ceoaithailand.org)
