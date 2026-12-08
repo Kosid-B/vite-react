@@ -1336,8 +1336,22 @@ const SERPER_KEY = Deno.env.get('SERPER_API_KEY') ?? '';
 │       ⇒ **แดงทุก PR ตลอดไป ไม่เกี่ยวกับโค้ดใน PR นั้น ๆ** · ห้ามไล่แก้โค้ดเพื่อให้มันเขียว
 │    🔴 **ตัดลิงก์จากเซสชันคลาวด์ไม่ได้** — Vercel MCP เรียก `get_project` ด้วย projectId ตัวนี้ได้ **404**
 │       (connection เห็นแค่ 5 project: `vite-react`·`sck-saas`·`crm-sck`·`youtube-ai-automate-v-1`·`tis-automate`)
-│       ⇒ เจ้าของทำเอง: Vercel → `ceo-ai-marketing-os` → Settings → Git → **Disconnect** (ถ้าเลิกใช้)
-│         หรือตั้ง **Ignored Build Step** ให้ข้ามเมื่อไม่มี `apps/marketing-os` (ถ้ายังจะใช้ project นี้)
+│       ⇒ **เจ้าของทำเอง · คำสั่งตรวจแล้วจากเอกสาร Vercel เอง 8 ธ.ค. 69** (`/docs/cli/git` + `/docs/cli/project`
+│         ดึงผ่าน Vercel MCP `search_vercel_documentation` — curl เข้า vercel.com ไม่ได้ `http=000`):
+│         · 🟢 **ตัดลิงก์ (แนะนำ — ลิงก์มารีโปนี้ผิดตั้งแต่ต้น ไม่ว่าจะใช้ project ต่อหรือไม่)**
+│           `vercel login` → `vercel link` (team `kosid-btcs-projects` → project `ceo-ai-marketing-os`)
+│           → **`vercel git disconnect`** (`--yes` ข้ามหน้ายืนยัน)
+│           เอกสารว่า *"disconnects a Git repository **from a Vercel Project**"* ⇒ ตัดเฉพาะลิงก์ Git ·
+│           ตัว project / env vars / domain **ยังอยู่** · 🟡 ขั้น `vercel link` เป็นความรู้ทั่วไปของ CLI
+│         · 🟢 **ถ้ายังจะใช้ project นี้** ให้ข้าม build แทนการตัดลิงก์:
+│           `vercel project update ceo-ai-marketing-os --ignore-command "test ! -d apps/marketing-os"`
+│           🔑 **exit 0 = ข้าม build · exit 1 = build ต่อ** ⇒ ไม่มีโฟลเดอร์ = ข้ามเงียบ ไม่ขึ้นแดง ·
+│           วันที่มี `apps/marketing-os` จริง = กลับมา build เองโดยไม่ต้องแก้อะไร
+│           ⚠️ **ห้ามใส่คีย์ `ignoreCommand` ลง `vercel.json` ของรีโปนี้** — ไฟล์นั้นเป็นของ project
+│             `vite-react` ที่ใช้ preview จริง ⇒ จะไปปิด build ของตัวที่ยังต้องใช้
+│         · 🟡 **เส้นทางคลิกบน Dashboard ยังไม่ได้ตรวจ** (Settings → Git → Disconnect / Delete Project) —
+│           เอกสารที่ดึงได้มีแต่ฝั่ง CLI/REST ⇒ ถ้าหน้าจอถามต่างจากนี้ **ให้เชื่อหน้าจอ**
+│         🔑 จะให้ผู้ช่วยทำเอง = ขยายสิทธิ์ Vercel connection ให้เห็น project นี้ ⇒ `update_project` ได้ทันที
 │    🔴 **บทเรียนที่กว้างกว่าเรื่อง Vercel**: เครื่องมือที่ list ของภายนอก (Vercel/GitHub/Supabase MCP)
 │       เห็นได้เท่าที่ **สิทธิ์ของ connection** อนุญาต ⇒ **"list แล้วไม่เจอ" = 🔴 ตรวจไม่ได้ ห้ามเขียนเป็น 🟢 ไม่มี**
 │       ต้องเขียนว่า *"ไม่เห็นด้วย connection นี้ ซึ่งเห็น N รายการ"* พร้อมบอกว่า N คืออะไร
