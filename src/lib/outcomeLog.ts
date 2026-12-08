@@ -219,3 +219,38 @@ export function outcomeLogSummary(s?: OutcomeLogState): OutcomeLogSummary {
     validated: rs.filter((r) => recordLevel(r).level === 'validated').length,
   };
 }
+
+/* ── ⑥ พาข้อมูลออก — lock-in ต้องเป็น "ย้ายแล้วเสียดาย" ไม่ใช่ "ย้ายไม่ได้" ──
+ * (`ECO_LOCKIN_RULE` ใน `moatLoop.ts` · มีตั้งแต่วันแรกเหมือน `processRegister`/`innovation`) */
+
+const csvCell = (v: unknown): string => {
+  const s = String(v ?? '');
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+export function outcomeCsv(s?: OutcomeLogState): string {
+  const head = [
+    'การตัดสินใจ', 'ใครตัดสิน', 'วันที่ตัดสิน', 'ข้ออ้าง', 'สมมติฐาน', 'วิธีวัด',
+    'ชนิดข้ออ้าง', 'ค่าก่อน', 'ค่าหลัง', 'ส่วนต่าง', 'ตัวอย่าง',
+    'บทเรียน', 'รอบหน้าจะทำต่างจากเดิม', 'กฎที่เปลี่ยน', 'พูดได้แค่ไหน', 'ยังขาด',
+  ];
+  const rows = listOf(s).map((r) => [
+    r.decision, r.decidedBy, r.decidedAt, r.claim, r.hypothesis, r.method,
+    r.claimKind === 'rate' ? 'อัตรา' : 'จำนวนนับ',
+    r.baseline ?? 'ไม่มี', r.after ?? 'ยังไม่วัด',
+    measuredChange(r) ?? 'เทียบไม่ได้', r.sampleSize ?? 'ไม่ทราบ',
+    r.learning?.summary ?? '', r.learning?.nextTime ?? '', r.ruleChanged?.what ?? '',
+    recordLevel(r).level,
+    outcomeIssues(r).map((i) => i.code).join(' + '),
+  ]);
+  return [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\n');
+}
+
+export function outcomeJson(s: OutcomeLogState | undefined, at: string): string {
+  return JSON.stringify({
+    exportedAt: at,
+    summary: outcomeLogSummary(s),
+    /** 🔴 ติดระดับที่ "ประตู" ตัดสินไปด้วย — ไฟล์ที่ส่งออกต้องพูดเรื่องความแน่นอนตรงกับในแอป */
+    records: listOf(s).map((r) => ({ ...r, level: recordLevel(r), issues: outcomeIssues(r) })),
+  }, null, 2);
+}

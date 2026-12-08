@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  outcomeIssues, measuredChange, sayOutcome, recordLevel,
+  outcomeIssues, measuredChange, sayOutcome, recordLevel, outcomeCsv, outcomeJson,
   addRecord, closeLearning, noteRuleChange, outcomeLogSummary,
   OUTCOME_THRESHOLD_STATUS, type OutcomeRecord, type OutcomeLogState,
 } from '../outcomeLog';
@@ -139,11 +139,15 @@ function codeOnly(src: string): string {
 }
 
 describe('🔴 ด่านกันเลี่ยงประตู — ห้ามไฟล์อื่นเรียก confidenceOf ตรง', () => {
+  /** 🔴 ต้องสแกน **ทั้ง 3 โฟลเดอร์** — ด่านรอบแรกดูแค่ `src/lib` ⇒ หน้าจอใน
+   *  `components`/`pages` เรียกตรงเพื่อเลี่ยงเพดานได้ฟรี (ช่องที่แผงใหม่เปิดขึ้นมาเอง) */
+  const DIRS = ['', '../components', '../pages'].map((x) => resolve(SRC, x));
   const CALLERS = (extra: string[] = []) => {
     const allow = new Set(['outcomeLog.ts', 'innovationEngine.ts', 'evidenceGraph.ts', 'businessGenome.ts', ...extra]);
-    return readdirSync(SRC)
-      .filter((f) => f.endsWith('.ts') && !allow.has(f))
-      .filter((f) => /\bconfidenceOf\s*\(/.test(codeOnly(readFileSync(resolve(SRC, f), 'utf8'))));
+    return DIRS.flatMap((dir) =>
+      readdirSync(dir)
+        .filter((f) => (f.endsWith('.ts') || f.endsWith('.tsx')) && !allow.has(f))
+        .filter((f) => /\bconfidenceOf\s*\(/.test(codeOnly(readFileSync(resolve(dir, f), 'utf8')))));
   };
 
   it('มีได้แค่ outcomeLog.ts (ประตู) + innovationEngine.ts (เช็กว่ายังเป็นข้ออ้างเปล่าไหม)', () => {
@@ -218,5 +222,44 @@ describe('loopStateFromApp — เอนจินต้องได้รับ�
     st.genomeBranchesComplete = MIN_GENOME_BRANCHES;
     st.diagnosisAvailable = true;
     expect(loopBreak(st).brokenAt).toBe('nextAction');
+  });
+});
+
+describe('OutcomeLogPanel — สัญญาของหน้าจอ (อ่านไฟล์จริง ไม่ใช่เชื่อว่าเขียนไว้)', () => {
+  const PANEL = readFileSync(resolve(SRC, '../components/OutcomeLogPanel.tsx'), 'utf8');
+  const BOARD = readFileSync(resolve(SRC, '../pages/BoardRoom.tsx'), 'utf8');
+
+  it('🔴 ต้องถูก render จริงในหน้าห้องบอร์ด — คอมโพเนนต์ที่ไม่มีใครเรียก = ยังไม่เสร็จ', () => {
+    expect(BOARD).toContain("import OutcomeLogPanel from '../components/OutcomeLogPanel'");
+    expect(BOARD).toMatch(/<OutcomeLogPanel\s+data=\{data\}\s+onUpdate=\{onUpdate\}/);
+  });
+
+  it('ป้ายความแน่นอนมาจาก recordLevel() เท่านั้น — ห้ามหน้าจอคำนวณชั้นเอง', () => {
+    expect(PANEL).toContain('recordLevel');
+    expect(codeOnly(PANEL)).not.toMatch(/\bconfidenceOf\s*\(/);
+    // ห้ามเขียนคำว่า validated เป็นเงื่อนไขของตัวเองในหน้าจอ
+    expect(codeOnly(PANEL)).not.toMatch(/===\s*''validated''/);
+  });
+
+  it("🔴 ค่าก่อนลงมือกรอกได้ตอนสร้างเท่านั้น — ทางวัดผลห้ามเขียน baseline", () => {
+    const measure = PANEL.slice(PANEL.indexOf('function measure'), PANEL.indexOf('function learn'));
+    expect(measure).toContain('after:');
+    expect(measure, 'ทางวัดผลเขียน baseline ได้ ⇒ เติมย้อนหลังกลายเป็น "ค่าก่อนลงมือ"').not.toContain('baseline:');
+  });
+
+  it('ปุ่มปิดบทเรียนต้องถูกปิดไว้จนกรอก "รอบหน้าจะทำต่างจากเดิม"', () => {
+    expect(PANEL).toMatch(/disabled=\{!v\.summary\.trim\(\) \|\| !v\.nextTime\.trim\(\)\}/);
+  });
+
+  it('ต้องมีทางพาข้อมูลออกตั้งแต่วันแรก (lock-in = ย้ายแล้วเสียดาย)', () => {
+    expect(PANEL).toContain('outcomeCsv');
+    expect(PANEL).toContain('outcomeJson');
+  });
+
+  it('CSV/JSON ต้องพาระดับความแน่นอนออกไปด้วย — ไฟล์ที่ส่งออกห้ามพูดมั่นใจกว่าในแอป', () => {
+    expect(outcomeCsv({ records: [FULL] })).toContain('validated');
+    const j = JSON.parse(outcomeJson({ records: [{ ...FULL, baseline: null }] }, 'now'));
+    expect(j.records[0].level.level).toBe('observed');
+    expect(j.summary.validated).toBe(0);
   });
 });
