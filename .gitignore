@@ -54,3 +54,9 @@ content-prototype-seed.json
 # Supabase CLI local state — แคชเช็คเวอร์ชัน/ลิงก์โปรเจกต์ ของเครื่องแต่ละคน
 # (สร้างเองเมื่อรัน `supabase` ครั้งแรก · ไม่ใช่ของโปรเจกต์ ห้าม commit)
 supabase/.temp/
+
+# Vercel CLI — ไฟล์ลิงก์ project/org ที่ `vercel link` สร้างในโฟลเดอร์ที่รันคำสั่ง
+# 🔴 11 ธ.ค. 2569: ไม่มีบรรทัดนี้ ⇒ เจ้าของรัน `vercel link` ในโฟลเดอร์รีโปแล้ว
+#    `.vercel/project.json` จะติดเข้า git และผูกรีโปกับ project ที่ไม่ได้ตั้งใจ
+#    (Vercel แนะนำให้ ignore เองด้วย · ไฟล์นี้ไม่ใช่ความลับ แต่เป็นสถานะของเครื่องคนรัน)
+.vercel/
