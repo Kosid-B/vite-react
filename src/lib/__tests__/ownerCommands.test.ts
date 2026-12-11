@@ -117,6 +117,58 @@ describe('คำสั่งใน CLAUDE.md ที่ให้เจ้าข�
     expect(fences % 2, `จำนวน \`\`\` เป็นเลขคี่ (${fences}) ⇒ markdown เพี้ยนและตัวแยกคำสั่งอ่านผิด`).toBe(0);
   });
 
+  /**
+   * ด่านที่สอง — **สูตรวัดของนอกรีโปที่เขียนไว้ในรีโป** (ledger #121 · 11 ธ.ค. 2569)
+   *
+   * 🔴 ledger #119 ข้อ ② เขียนสูตรไว้ว่า commit status ของ Vercel ชื่อ `Vercel – <project>`
+   *    ซึ่งจริง **เฉพาะตอนที่มี project ผูกอยู่หลายตัว** — เหลือตัวเดียว Vercel ตัดชื่อต่อท้ายออก
+   *    ⇒ status กลายเป็น `Vercel` เฉย ๆ · `environment` เป็น `Preview` เฉย ๆ
+   *    ⇒ ใครจับคู่ชื่อเต็มจะได้ **0 ทั้งที่ preview ยังทำงานปกติ** แล้วสรุปว่า "ไม่มี project ผูกแล้ว"
+   *
+   * 🔑 **ส่วนนี้ตรวจได้ ต่างจากที่ #119 ④ เขียนว่า "ไม่มีเทสต์คุมได้"** — ตัวสถานะอยู่นอกรีโปจริง
+   *    แต่ **สูตรที่บอกวิธีอ่านสถานะ เป็นเนื้อหาในรีโป** ⇒ สูตรที่ผิดเป็นข้อบกพร่องที่เทสต์เห็นได้
+   */
+  it('🔴 สูตรอ่าน Vercel status ต้องเตือนว่าชื่อต่อท้ายหายเมื่อเหลือ project เดียว', () => {
+    const lines = CLAUDE.split('\n');
+    /**
+     * 🔑 **ต้องวัดความใกล้ ไม่ใช่ว่า "มีคำนี้อยู่ที่ไหนก็ได้ในไฟล์"**
+     *    รอบแรกเขียนเป็น `toMatch` ทั้งไฟล์ ⇒ mutation ที่ลบคำเตือนออกจาก **จุดที่อยู่ติดสูตร**
+     *    ยังเขียว เพราะไปเจอคำเตือนของอีกจุด ⇒ ด่านไม่ได้ปักหมุดอะไรเลย
+     */
+    const RECIPE = /commits\/<sha>\/status/;
+    const WARN = /ตัดชื่อต่อท้ายออก|ชื่อ project ต่อท้าย(หาย|ถูกตัด)/;
+    const at = lines.map((l, i) => (RECIPE.test(l) ? i : -1)).filter((i) => i >= 0);
+    expect(at.length, 'ไม่มีสูตรอ่าน commit status ใน CLAUDE.md เลย').toBeGreaterThanOrEqual(2);
+    for (const i of at) {
+      const near = lines.slice(Math.max(0, i - 8), i + 9).join('\n');
+      expect(WARN.test(near), `สูตรที่บรรทัด ${i + 1} ไม่มีคำเตือนเรื่องชื่อต่อท้ายหายอยู่ใกล้ ๆ`).toBe(true);
+    }
+    // ห้ามบอกให้ตัดสินด้วยการจับคู่ชื่อเต็มอย่างเดียว — ต้องบอกให้ **นับ** status
+    expect(CLAUDE).toMatch(/นับจำนวน status ที่ขึ้นต้นด้วย `Vercel`/);
+  });
+
+  it('🔴 ห้ามเขียนจำนวน Vercel project โดยไม่ติดวันวัด (ตัวเลขมีวันหมดอายุ · #119)', () => {
+    const lines = CLAUDE.split('\n').filter((l) => /ผูกกับ Vercel เหลือ/.test(l));
+    expect(lines.length).toBeGreaterThanOrEqual(1);
+    for (const l of lines) {
+      // ต้องมีวันที่วัดอยู่ในบรรทัดเดียวกัน ไม่ใช่ลอยอยู่คนละที่
+      expect(l).toMatch(/วัดสด \d+ ธ\.ค\. 2569/);
+    }
+  });
+
+  it('ledger #121 มีอยู่จริง และบอกว่าส่วนไหนตรวจได้ ส่วนไหนตรวจไม่ได้', () => {
+    const row = LEDGER.split('\n').find((l) => l.startsWith('| 121 |'));
+    expect(row, 'ไม่มีแถว #121 ใน ledger').toBeTruthy();
+    // ต้องอ้างอาการจริงที่วัดได้ ไม่ใช่เล่าลอย ๆ
+    expect(row).toContain('Vercel');
+    /**
+     * ต้องยอมรับว่า **ปิดไม่ครบ** — ไม่ใช่แค่เอ่ยคำว่า "นอกรีโป" ที่ไหนก็ได้ในแถว
+     * (mutation รอบแรกลบคำยอมรับในกลไก ④ ออกแล้วยังเขียว เพราะคำนั้นโผล่ในกลไก ① ด้วย)
+     */
+    expect(row).toMatch(/ยังอ้างไม่ได้ว่าปิดครบ/);
+    expect(row).toMatch(/อยู่นอกรีโป\*\* ต้องยิง endpoint ทุกรอบ/);
+  });
+
   it('ledger #120 มีอยู่จริงและอ้างหลักฐานที่ตรวจได้', () => {
     expect(LEDGER).toMatch(/\|\s*120\s*\|/);
     expect(LEDGER).toMatch(/unknown or unexpected option: --project/);

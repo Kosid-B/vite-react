@@ -91,7 +91,8 @@ Sidebar `button.nav-item` switches pages. Deployed on Cloudflare Workers + Supab
    · **ของอีกระบบ**: `bjozpwdtqbpwcxnqguka` = **"CEOAITHAILAND Marketing"** (org เดียวกัน · ap-northeast-1 · สร้าง 19 ส.ค. 69)
      โค้ดอยู่เครื่องเจ้าของที่ `D:\CEOAITHAILAND Marketing-P1.0.2-baseline`
      🔁 (เรื่อง Vercel: `ceo-ai-marketing-os` เคยผูกกับรีโปนี้และ build แดงทุก PR — ledger #116 ·
-        🟢 **เจ้าของตัดลิงก์แล้ว 9 ธ.ค. 69** · เหลือ `vite-react-h77d` ที่ยัง build ซ้ำ · ดู Secrets Map + Deploy Flow)
+        🟢 **เจ้าของตัดลิงก์แล้ว 9 ธ.ค. 69** · และตัด `vite-react-h77d` ที่ build ซ้ำ ตามไปอีกตัว 11 ธ.ค. 69
+        ⇒ เหลือ `vite-react` ตัวเดียว · ดู Secrets Map + Deploy Flow)
      **ข้อมูลการตลาดจริงทั้งหมดอยู่ที่นี่** (วัดสด 19 พ.ย. 69: `marketing_brands` 1 · `audience_segments` **6** · `message_pillars` 7)
      🔀 **รหัสกลุ่มสองฝั่งใช้คนละคำ** — เขา `growth`/`employee` · เรา `owner`/`sidebiz` ⇒ ลิงก์ `?seg=growth` ของเขา
         เคยตกเป็นพาดหัว default · แก้แล้วด้วย `brandSync.UPSTREAM_SEG_ALIAS` (derive จาก `SEG_CODE_MAP` ที่เดียว)
@@ -1462,12 +1463,18 @@ Production = Cloudflare Workers (worker ceo-ai-thailand ผูก custom domain 
 Manual (สำรอง): npm run build → npx wrangler deploy
 Legacy: deploy.yml → GitHub Pages (ยังรันอยู่ ไม่ใช่ production host จริง)
 Vercel: PR preview อัตโนมัติ (*.vercel.app เท่านั้น — ห้ามผูก custom domain)
-  ⚠️ 🔁 **ผูกกับ Vercel เหลือ 2 project แล้ว** (วัดสด 11 ธ.ค. 2569 · เคยเขียนว่า 3 เมื่อ 8 ธ.ค. — เจ้าของตัดไปแล้ว 1 ตัว)
-     · `vite-react` (`prj_k0Gf9lRXzAlvqjkupCVnKhY0ZwhV` · rootDirectory `null`) = **preview ที่ใช้จริง**
-     · `vite-react-h77d` (`prj_7QkhIcUaMKF419gprhfZsNCKZ5mR` · rootDirectory `null`) = 🟡 **preview ซ้ำ ยังผูกอยู่**
-       build รีโปเดียวกันทั้งก้อน ⇒ ทุก PR จ่ายค่า build สองรอบเพื่อผลลัพธ์เดียวกัน
-       🔴 **ยังไม่รู้ว่าสร้างไว้ทำอะไร** — `get_project` คืน **404** และไม่อยู่ใน 5 project ที่ connection เห็น
-       ⇒ **ห้ามลบจนเจ้าของยืนยัน** · ถ้าไม่ได้ใช้ ให้ตัดลิงก์ด้วย 3 บรรทัดนี้
+  ⚠️ 🔁 **ผูกกับ Vercel เหลือ project เดียวแล้ว** (วัดสด 11 ธ.ค. 2569 ~09:05 UTC · เคยเขียนว่า 3 เมื่อ 8 ธ.ค. · 2 เมื่อเช้า 11 ธ.ค.)
+     · `vite-react` (`prj_k0Gf9lRXzAlvqjkupCVnKhY0ZwhV` · rootDirectory `null`) = **preview ที่ใช้จริง · ตัวเดียวที่เหลือ**
+     · 🟢 **`vite-react-h77d` ตัดลิงก์แล้ว — เจ้าของรันคำสั่งข้างล่างเอง 11 ธ.ค. 69**
+       พิสูจน์จาก `commits/<sha>/status` สองคอมมิตคนละฝั่งของช่วงเวลา:
+       `23fbb5cb` (08:35 UTC) = **2 status** (`Vercel – vite-react` + `Vercel – vite-react-h77d`) ·
+       `ab0d6fc9` (08:55 UTC) = **1 status** ⇒ ตัดระหว่าง **08:35:34–08:55:20 UTC**
+       🔑 **และนี่คือกับดักที่ต้องรู้ก่อนไปวัดรอบหน้า**: เมื่อเหลือ project เดียว Vercel **ตัดชื่อต่อท้ายออก**
+         ⇒ status กลายเป็น **`Vercel`** เฉย ๆ (ไม่ใช่ `Vercel – vite-react`) · `environment` เป็น **`Preview`** เฉย ๆ
+         ⇒ 🔴 **`grep 'Vercel – vite-react'` จะได้ 0 ทั้งที่ preview ยังทำงานปกติ** — ห้ามอ่าน 0 ว่า "ไม่มี project ผูกแล้ว"
+           (`zeroIsNotProof` ข้อเดียวกับ ledger #113 · ที่ถูกคือ **นับจำนวน status ที่ขึ้นต้นด้วย `Vercel`**)
+       📌 **เก็บคำสั่งไว้เพราะมันใช้ได้จริงแล้ว** — รอบหน้าถ้ามี project ซ้ำโผล่อีก ใช้ 3 บรรทัดนี้
+         (เปลี่ยน `VERCEL_PROJECT_ID` เป็นตัวที่จะตัด · ค่าด้านล่างคือของ `vite-react-h77d` ที่ตัดไปแล้ว)
          (**PowerShell** — เครื่องเจ้าของเป็น Windows · ห้ามใส่ fence ``` ซ้อนในบล็อกนี้ ตัวบล็อกนี้เป็น ``` อยู่แล้ว)
          $env:VERCEL_ORG_ID = "team_oryw9VGF4TLakA4qBU6pGx43"
          $env:VERCEL_PROJECT_ID = "prj_7QkhIcUaMKF419gprhfZsNCKZ5mR"
@@ -1483,7 +1490,7 @@ Vercel: PR preview อัตโนมัติ (*.vercel.app เท่านั�
          PowerShell จะหักคำสั่งเป็นสองท่อนและตอบ `Missing expression after unary operator '--'`
      · ~~`ceo-ai-marketing-os`~~ (`prj_hfiFu2Ho2LQqSDlqy1oA0TaT4MWw` · rootDirectory `apps/marketing-os` ที่ไม่มีในรีโป
        ⇒ เคย **Error ทุก PR โดยไม่เกี่ยวกับโค้ด**) — 🟢 **ตัดลิงก์แล้ว** · `Preview – ceo-ai-marketing-os`
-       ครั้งสุดท้าย **9 ธ.ค. 08:35:44 UTC** · commit ตั้งแต่ 11 ธ.ค. มี Vercel status แค่ 2 ตัว
+       ครั้งสุดท้าย **9 ธ.ค. 08:35:44 UTC**
      ⇒ เห็น Vercel บน PR ให้ดูก่อนว่าเป็น project ไหน · รายละเอียด + คำสั่งตัดลิงก์อยู่ใน Secrets Map
      🔴 **ตัวเลขจำนวน project ในบรรทัดนี้มีวันหมดอายุ** (ledger #119) — เจ้าของตัด/เพิ่มได้ตลอดโดยรีโปไม่รู้
         ⇒ **ก่อนอ้างจำนวนหรือสถานะ ต้องยิง `commits/<sha>/status` ของคอมมิตล่าสุดในรอบนั้น** ห้ามอ่านจากบรรทัดนี้
@@ -1493,8 +1500,10 @@ Vercel: PR preview อัตโนมัติ (*.vercel.app เท่านั�
         **ไม่ต้องเปิด PR** — Vercel ส่งสัญญาณกลับมาที่ GitHub สองทาง อ่านได้ตรง ๆ จาก commit ล่าสุดของ branch:
         · `gh api repos/Kosid-B/vite-react/commits/<sha>/status` → status ชื่อ **`Vercel – <project>`** ต่อ project
         · `gh api repos/Kosid-B/vite-react/deployments` → `environment` = **`Preview – <project>`** · `creator` = `vercel[bot]`
-        ค่าตั้งต้นที่วัดจริงบน `6e750cc6` (8 ธ.ค. 13:33): **3 ตัว** — `ceo-ai-marketing-os` failure ·
-        `vite-react` success · `vite-react-h77d` success
+        🔴 **ชื่อ project ต่อท้ายหายไปเมื่อเหลือ project เดียว** ⇒ `Vercel`/`Preview` เฉย ๆ
+           ⇒ ตัดสินด้วย **จำนวน status ที่ขึ้นต้นด้วย `Vercel`** ห้ามจับคู่ชื่อเต็ม (ดูบล็อกด้านบน)
+        ค่าที่วัดจริงสองรอบ: `6e750cc6` (8 ธ.ค. 13:33) = **3 ตัว** (`ceo-ai-marketing-os` failure ·
+        `vite-react` + `vite-react-h77d` success) → `6d17b90a` (11 ธ.ค. 09:01) = **1 ตัว** (`Vercel` success)
         🔴 **ต้องเป็นคอมมิตที่ push ใหม่เท่านั้น** — ของเก่าถือผลเดิมไว้ตลอด ⇒ **"ไม่มี deployment ใหม่" ≠ "ตัดลิงก์แล้ว"**
            ถ้าไม่มีใคร push ก็ไม่มีอะไรให้ทดสอบ (`zeroIsNotProof` ข้อเดียวกับ ledger #113)
 ```
