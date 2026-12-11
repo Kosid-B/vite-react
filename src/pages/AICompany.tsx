@@ -1,6 +1,9 @@
 import { governingBlock } from '../lib/aiGuardrails';
 import { Icon } from '../components/Icon';
 import { ClampText } from '../components/ClampText';
+import { panelClass } from '../lib/panelCollapse';
+import { CollapseToggle } from '../components/CollapseToggle';
+import { usePanelCollapse } from '../components/usePanelCollapse';
 import { FIRST_PAGE, visibleSlice, moreLabel, nextShown } from '../lib/listPaging';
 import { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import { trackAiCall } from '../lib/usage';
@@ -88,6 +91,8 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
   const [missionMsg, setMissionMsg] = useState<string | null>(null);
   const [boardReportMsg, setBoardReportMsg] = useState<string | null>(null);
   const [toolsShown, setToolsShown] = useState(true);
+  // ร้านค้าเป็นของที่เปิดดูเป็นครั้ง ไม่ใช่งานหลักของทุกรอบ ⇒ ยุบเป็นค่าเริ่มต้น + จำไว้
+  const { open: skmOpen, toggle: skmToggle } = usePanelCollapse('skillMarket');
   const [toolDelMsg, setToolDelMsg] = useState<string | null>(null);
   const [cfoShown, setCfoShown] = useState(false);
   const [csuiteMsg, setCsuiteMsg] = useState<string | null>(null);
@@ -2201,9 +2206,10 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
           // Skill ที่เสนอโดยบริษัทขึ้นก่อนเสมอ
           .sort((a, b) => Number(!!(b as SkillEntry).official) - Number(!!(a as SkillEntry).official));
         return (
-          <section className="ai-panel skill-market" style={{ marginTop: 16 }}>
+          <section className={panelClass("ai-panel skill-market", skmOpen)} style={{ marginTop: 16 }}>
             {/* Header + XP Bar */}
             <div className="ai-panel-hd">
+              <CollapseToggle open={skmOpen} onToggle={skmToggle} />
               <Icon name="cart" /> Skill Marketplace
               <span className="skm-hd-stats">
                 <span className="skm-bought">{purchased.length}/{allSkills.length} Skills</span>

@@ -2774,6 +2774,61 @@ a.bill-guide-link:hover { background: rgba(56,189,248,.12); }
   color: var(--blue-text); text-decoration: underline; }
 .clamp-more:hover { opacity: .8; }
 
+/* ยุบแผงที่ไม่ใช่งานหลักของรอบนั้น (lib/panelCollapse.ts)
+   🔴 ซ่อนด้วย CSS ไม่ใช่ถอดออกจาก React — ของที่ถอดออกจะเสีย state ภายใน
+      และรัน effect ใหม่ตอนกางกลับ ⇒ เปลี่ยนพฤติกรรมแผง ไม่ใช่แค่ลดความสูง
+   หัวแผงต้องเหลืออยู่เสมอ ไม่งั้นกางกลับไม่ได้ */
+.ai-panel.is-collapsed > *:not(.ai-panel-hd) { display: none; }
+.ai-panel.is-collapsed { padding-bottom: 10px; }
+
+/* ===== แผงวงจรคุณค่า (components/ValueLoopPanel.tsx + lib/valueLoopView.ts) =====
+   สถานะเป็นงาน "status" ไม่ใช่ categorical ⇒ ใช้โทเคนสถานะ + ไอคอนกำกับ ห้ามสื่อด้วยสีเดียว
+   ธีมสว่างใช้โทเคนคู่ `-text` ที่ประกาศแยก (ไม่ใช่พลิกสีเอง) */
+.vl-wrap { background: var(--white); border: 1px solid var(--sand); border-radius: var(--r);
+  padding: 14px; margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+.vl-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  font-size: 15px; font-weight: 800; color: var(--ink); }
+.vl-counts { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.vl-c { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 20px; background: var(--cream2); }
+.vl-c.done { color: var(--green-text); }
+.vl-c.stuck { color: var(--amber-text); }
+.vl-c.unknown { color: var(--muted); }
+
+/* แถบ 9 ขั้น — ช่องว่าง 2px ระหว่างชิ้นที่ติดกัน · ปลายนอกมน 4px */
+.vl-track { display: flex; gap: 2px; }
+.vl-seg { flex: 1; height: 22px; display: grid; place-items: center;
+  font-size: 12px; font-weight: 800; background: var(--cream2); color: var(--ink3); }
+.vl-track .vl-seg:first-child { border-radius: 4px 0 0 4px; }
+.vl-track .vl-seg:last-child { border-radius: 0 4px 4px 0; }
+.vl-seg.st-done { background: var(--green-bg); color: var(--green-text); }
+.vl-seg.st-stuck { background: var(--amber-bg); color: var(--amber-text); }
+.vl-seg.st-unknown { background: var(--cream3); color: var(--muted); }
+.vl-seg.st-pending { background: var(--cream2); color: var(--ink4); }
+
+.vl-list { list-style: none; margin: 0; padding: 0; display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 10px; }
+.vl-li { display: flex; align-items: baseline; gap: 6px; font-size: 12.5px; color: var(--ink2); }
+.vl-li-mark { font-weight: 800; }
+.vl-li.st-done .vl-li-mark { color: var(--green-text); }
+.vl-li.st-stuck .vl-li-mark { color: var(--amber-text); }
+.vl-li.st-unknown .vl-li-mark, .vl-li.st-pending .vl-li-mark { color: var(--muted); }
+.vl-li-th { font-weight: 600; color: var(--ink); }
+.vl-li-st { margin-left: auto; font-size: 12px; color: var(--ink3); }
+
+.vl-next { font-size: 13px; color: var(--ink2); background: var(--cream2);
+  border-left: 3px solid var(--amber); border-radius: var(--r); padding: 8px 10px; }
+.vl-must { font-size: 12px; color: var(--ink3); margin-top: 4px; }
+
+.vl-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.vl-tile { font-family: inherit; text-align: left; cursor: pointer; padding: 8px 10px;
+  background: var(--cream2); border: 1px solid var(--sand); border-radius: var(--r);
+  display: flex; flex-direction: column; gap: 2px; }
+.vl-tile:hover { background: var(--cream3); }
+.vl-tile-num { font-size: 20px; font-weight: 800; color: var(--ink); line-height: 1.1; }
+.vl-tile-of { font-size: 13px; font-weight: 600; color: var(--ink3); }
+.vl-tile-th { font-size: 12px; color: var(--ink3); }
+.vl-foot { font-size: 12px; color: var(--ink4); }
+
 /* ปุ่มกางรายการที่ซ่อนไว้ (lib/listPaging.ts) — เต็มความกว้าง กดง่ายบนมือถือ */
 .skm-more { display: block; width: 100%; margin-top: 10px; padding: 10px 12px;
   font-family: inherit; font-size: 13px; font-weight: 700; color: var(--ink);

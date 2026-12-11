@@ -1,3 +1,6 @@
+import { panelClass } from '../lib/panelCollapse';
+import { CollapseToggle } from './CollapseToggle';
+import { usePanelCollapse } from './usePanelCollapse';
 import type { Dispatch, SetStateAction } from 'react';
 import { Icon } from './Icon';
 import type { AppData } from '../types';
@@ -37,10 +40,11 @@ export default function CSuiteReports({
   cmoInsightRunning, runCmoInsight,
   cmoSalesRunning, buildSalesTeam, runSalesTeam,
 }: CSuiteReportsProps) {
+  const { open, toggle } = usePanelCollapse('csuite');
   const c = data.aiCompany;
   return (
-    <section className="ai-panel csuite" style={{ marginTop: 16 }}>
-      <div className="ai-panel-hd"><Icon name="gavel" /> รายงาน C-Suite ต่อ CEO</div>
+    <section className={panelClass("ai-panel csuite", open)} style={{ marginTop: 16 }}>
+      <div className="ai-panel-hd"><CollapseToggle open={open} onToggle={toggle} /><Icon name="gavel" /> รายงาน C-Suite ต่อ CEO</div>
       {csuiteMsg && <div className="cs-msg">{csuiteMsg}</div>}
       <div className="cs-grid">
         {/* CFO */}

@@ -8,6 +8,7 @@ import {
 import { bigPendingRequests, approveResourceRequest, rejectResourceRequest, requestCost, RESOURCE_BOARD_XP } from '../lib/resourceBridge';
 import { RESOURCE_CATEGORIES } from '../lib/resources';
 import OutcomeLogPanel from '../components/OutcomeLogPanel';
+import ValueLoopPanel from '../components/ValueLoopPanel';
 
 interface Props {
   data: AppData;
@@ -190,6 +191,15 @@ export default function BoardRoom({ data, onUpdate, onNavigate }: Props) {
 
       {/* ขา decision → outcome ของวงจรคุณค่า (ADR-0021) — อนุมัติแล้วได้ผลอะไร */}
       <OutcomeLogPanel data={data} onUpdate={onUpdate} />
+
+      {/* วงจรคุณค่า 9 ขั้น (moatLoop.VALUE_LOOP) + ของที่สะสมไว้
+          🔴 วางที่ห้องบอร์ด **โดยตั้งใจ** เหมือน OutcomeLogPanel — ขั้นท้ายของวงจร
+             (ตัดสินใจ → ผล → บทเรียน) เกิดขึ้นที่นี่ ⇒ เห็นวงจรตรงที่มันหมุน
+          🔴 **ห้ามย้ายไปวางข้าง `EcosystemFlow` บน Dashboard** — นั่นเป็นรางสถานะ
+             "ด่านฟีเจอร์ในแอป" ซึ่งคนละแกนกับ "ลำดับที่ข้อมูลไหล" แต่ชื่อคล้ายกันมาก
+             สองรางบนจอเดียว = ผู้ใช้แยกไม่ออก + เพิ่มตัวอักษรแทนที่จะลด
+          🔴 ไม่ส่ง `server` เข้ามา ⇒ สองขั้นแรกเป็น "ตรวจไม่ได้" ไม่ใช่ศูนย์ (fail-closed) */}
+      <ValueLoopPanel data={data} onNavigate={onNavigate} />
     </div>
   );
 }

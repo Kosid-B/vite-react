@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useEffect, useRef, useState } from 'react';
 import type { AppData, PageId, OnboardGoal } from '../types';
 import type { Workspace } from '../lib/workspaces';
@@ -191,7 +192,7 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
       {focus ? (
         <div className="nav-section nav-focus">
           <div className="focus-head">
-            <span className="focus-eyebrow">🎯 กำลังโฟกัส</span>
+            <span className="focus-eyebrow"><Icon name="target" /> กำลังโฟกัส</span>
             <span className="focus-label">{focus.label}</span>
           </div>
           <button className={`nav-item nav-focus-primary ${activePage === focus.primary.id ? 'active' : ''}${locked(focus.primary.id) ? ' nav-locked' : ''}`}
@@ -201,12 +202,12 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
               <span className="nav-tool-label">{focus.primary.label}</span>
               <span className="nav-tool-desc">{focus.primary.desc}</span>
             </span>
-            {locked(focus.primary.id) ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+            {locked(focus.primary.id) ? <span className="nav-lock"><Icon name="lock" label="หน้านี้ต้องอัปเกรดแพ็ก" /></span> : <span className="nav-dot" />}
           </button>
           {focus.related.map(r => (
             <button key={r.id} className={`nav-item ${activePage === r.id ? 'active' : ''}${locked(r.id) ? ' nav-locked' : ''}`} onClick={() => onNavigate(r.id)}>
               <span className="focus-bullet" aria-hidden="true">•</span>{r.label}
-              {locked(r.id) ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+              {locked(r.id) ? <span className="nav-lock"><Icon name="lock" label="หน้านี้ต้องอัปเกรดแพ็ก" /></span> : <span className="nav-dot" />}
             </button>
           ))}
           <div className="focus-essentials">
@@ -221,7 +222,7 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
               <span className="nav-dot" />
             </button>
           </div>
-          <button className="focus-unlock" onClick={onExitFocus}>🔓 ปลดล็อกเมนูทั้งหมด</button>
+          <button className="focus-unlock" onClick={onExitFocus}><Icon name="unlock" /> ปลดล็อกเมนูทั้งหมด</button>
         </div>
       ) : (<>
       <div className="nav-section">
@@ -284,7 +285,7 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
                       <span className="nav-tool-label">{t.label}</span>
                       <span className="nav-tool-desc">{t.desc}</span>
                     </span>
-                    {locked(t.id) ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+                    {locked(t.id) ? <span className="nav-lock"><Icon name="lock" label="หน้านี้ต้องอัปเกรดแพ็ก" /></span> : <span className="nav-dot" />}
                   </button>
                 </div>
               );
@@ -308,7 +309,7 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
                 <path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
               </svg>
               Marketplace
-              {locked('market') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+              {locked('market') ? <span className="nav-lock"><Icon name="lock" label="หน้านี้ต้องอัปเกรดแพ็ก" /></span> : <span className="nav-dot" />}
             </button>
 
             <button className={`nav-item ${activePage === 'storefront' ? 'active' : ''}`} onClick={() => onNavigate('storefront')}
@@ -327,7 +328,7 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
                 <path d="M8 7h12m0 0l-4-4m4 4l-4 4M16 17H4m0 0l4 4m-4-4l4-4" />
               </svg>
               ซื้อขาย B2B (RFQ)
-              {locked('trade') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+              {locked('trade') ? <span className="nav-lock"><Icon name="lock" label="หน้านี้ต้องอัปเกรดแพ็ก" /></span> : <span className="nav-dot" />}
             </button>
             )}
 
@@ -336,7 +337,7 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
                 <path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
               </svg>
               ทีม / สมาชิก
-              {locked('team') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+              {locked('team') ? <span className="nav-lock"><Icon name="lock" label="หน้านี้ต้องอัปเกรดแพ็ก" /></span> : <span className="nav-dot" />}
             </button>
 
             {!hideAdv('factory') && (
@@ -354,20 +355,20 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
                 <path d="M16 8v8m-4-5v5m-4-2v2m-2 4h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
               </svg>
               SaaS Analytics
-              {locked('analytics') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+              {locked('analytics') ? <span className="nav-lock"><Icon name="lock" label="หน้านี้ต้องอัปเกรดแพ็ก" /></span> : <span className="nav-dot" />}
             </button>
           </div>
         )}
 
         {/* เติบโต & มีส่วนร่วม — เกม/เมือง/ฟีดแบ็ก (ต่อจาก build → sell เป็น grow) */}
-        <div className="nav-label">🌱 เติบโต &amp; มีส่วนร่วม</div>
+        <div className="nav-label"><Icon name="sprout" /> เติบโต &amp; มีส่วนร่วม</div>
 
         <button className={`nav-item ${activePage === 'city' ? 'active' : ''}`} onClick={() => onNavigate('city')}
           title="เมืองบริษัทของคุณ — เกมส์ SIM ที่เมืองโตตามความคืบหน้าธุรกิจจริง">
           <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
             <path d="M19 21V7l-6-4v4L7 3v18M3 21h18M9 9v.01M9 12v.01M9 15v.01M15 12v.01M15 15v.01" />
           </svg>
-          🏙️ เมืองบริษัท
+          <Icon name="city" /> เมืองบริษัท
           <span className="nav-dot" />
         </button>
 
@@ -377,7 +378,7 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
           <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
             <path d="M3 12h4l2 5 4-14 2 9h6" />
           </svg>
-          💓 Pulse & A/B
+          <Icon name="pulse" /> Pulse & A/B
           <span className="nav-dot" />
         </button>
         )}
@@ -388,7 +389,7 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
           <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
             <path d="M7 8h10M7 8l3-3M7 8l3 3m7 5H7m10 0l-3 3m3-3l-3-3" />
           </svg>
-          🤝 การค้าระหว่างเมือง
+          <Icon name="handshake" /> การค้าระหว่างเมือง
           <span className="nav-dot" />
         </button>
         )}
@@ -408,7 +409,7 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
               <path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
             </svg>
             ผู้ดูแลระบบ
-            {locked('admin') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+            {locked('admin') ? <span className="nav-lock"><Icon name="lock" label="หน้านี้ต้องอัปเกรดแพ็ก" /></span> : <span className="nav-dot" />}
           </button>
         )}
       </div>
@@ -421,14 +422,14 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
             <path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
           </svg>
           ISO 9001:2015 QMS
-          {locked('iso9001') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+          {locked('iso9001') ? <span className="nav-lock"><Icon name="lock" label="หน้านี้ต้องอัปเกรดแพ็ก" /></span> : <span className="nav-dot" />}
         </button>
         <button className={`nav-item ${activePage === 'process' ? 'active' : ''}${locked('process') ? ' nav-locked' : ''}`} onClick={() => onNavigate('process')}>
           <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
             <path d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" />
           </svg>
           ทะเบียนกระบวนการ + ตัววัด
-          {locked('process') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+          {locked('process') ? <span className="nav-lock"><Icon name="lock" label="หน้านี้ต้องอัปเกรดแพ็ก" /></span> : <span className="nav-dot" />}
         </button>
       </div>
       )}
@@ -440,21 +441,21 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
             <path d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
           </svg>
           ตัวช่วย PDPA
-          {locked('privacy') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+          {locked('privacy') ? <span className="nav-lock"><Icon name="lock" label="หน้านี้ต้องอัปเกรดแพ็ก" /></span> : <span className="nav-dot" />}
         </button>
         <button className={`nav-item ${activePage === 'compliance' ? 'active' : ''}${locked('compliance') ? ' nav-locked' : ''}`} onClick={() => onNavigate('compliance')}>
           <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
             <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
           AI ตรวจเอกสาร ISO/มอก.
-          {locked('compliance') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+          {locked('compliance') ? <span className="nav-lock"><Icon name="lock" label="หน้านี้ต้องอัปเกรดแพ็ก" /></span> : <span className="nav-dot" />}
         </button>
         <button className={`nav-item ${activePage === 'knowledge' ? 'active' : ''}${locked('knowledge') ? ' nav-locked' : ''}`} onClick={() => onNavigate('knowledge')}>
           <svg className="nav-ico" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
             <path d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.247m0-13C13.168 5.477 14.754 5 16.5 5c1.746 0 3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.247" />
           </svg>
           คลังความรู้ ISO/PDPA
-          {locked('knowledge') ? <span className="nav-lock">🔒</span> : <span className="nav-dot" />}
+          {locked('knowledge') ? <span className="nav-lock"><Icon name="lock" label="หน้านี้ต้องอัปเกรดแพ็ก" /></span> : <span className="nav-dot" />}
         </button>
       </div>
 
@@ -469,7 +470,7 @@ export default function Sidebar({ activePage, onNavigate, doneCount, totalAction
             <path d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
           </svg>
           AI Research
-          {locked('aisearch') && <span className="nav-lock">🔒</span>}
+          {locked('aisearch') && <span className="nav-lock"><Icon name="lock" label="หน้านี้ต้องอัปเกรดแพ็ก" /></span>}
         </button>
 
         <button
