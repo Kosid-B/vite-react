@@ -1,13 +1,18 @@
 import type { SkillRec } from '../lib/skillAdvisor';
+import { panelClass } from '../lib/panelCollapse';
+import { CollapseToggle } from './CollapseToggle';
+import { usePanelCollapse } from './usePanelCollapse';
 import type { SkillEntry } from '../data/skillCatalog';
 
 /* ===== CEO เลือก Skill พัฒนาธุรกิจให้ User เอง (agentic) ===== */
 
 export default function SkillAdvisor({ recs, onPick }: { recs: SkillRec[]; onPick: (skill: SkillEntry) => void }) {
+  const { open, toggle } = usePanelCollapse('skillAdvisor');
   if (!recs.length) return null;
   return (
-    <section className="ai-panel sadv">
-      <div className="sadv-hd">
+    <section className={panelClass("ai-panel sadv", open)}>
+      <div className="sadv-hd panel-head">
+        <CollapseToggle open={open} onToggle={toggle} />
         🧠 CEO เลือก Skill พัฒนาธุรกิจให้คุณ
         <span className="sadv-sub">วิเคราะห์ธุรกิจของคุณอัตโนมัติจากกลยุทธ์ + ข้อมูลจริง แล้วเลือก Skill ที่ควรพัฒนาก่อน</span>
       </div>

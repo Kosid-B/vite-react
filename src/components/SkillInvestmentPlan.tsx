@@ -84,7 +84,7 @@ export default function SkillInvestmentPlan({ data, onUpdate }: { data: AppData;
 
   return (
     <section className={panelClass("ai-panel sip", open)} style={{ marginTop: 16 }}>
-      <div className="ai-panel-hd"><CollapseToggle open={open} onToggle={toggle} /><Icon name="learn" /> HRD เสนอทักษะตามช่วงการเติบโต + ราคา ({AIFLOW_TOTAL} ทักษะในคลัง)</div>
+      <div className="ai-panel-hd panel-head"><CollapseToggle open={open} onToggle={toggle} /><Icon name="learn" /> HRD เสนอทักษะตามช่วงการเติบโต + ราคา ({AIFLOW_TOTAL} ทักษะในคลัง)</div>
       <div className="sip-cur">ช่วงปัจจุบัน: <b>{stage.badge} {stage.label}</b> — {stage.focus}</div>
 
       <div className="sip-tabs">

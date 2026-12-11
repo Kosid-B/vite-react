@@ -29,6 +29,7 @@ const WIRED: ReadonlyArray<readonly [string, PanelId, string]> = [
   ['src/components/SkillInvestmentPlan.tsx', 'hrdSkills', 'ai-panel sip'],
   ['src/components/PersonalBrand.tsx', 'personalBrand', 'ai-panel pbrand'],
   ['src/pages/AICompany.tsx', 'skillMarket', 'ai-panel skill-market'],
+  ['src/components/SkillAdvisor.tsx', 'skillAdvisor', 'ai-panel sadv'],
 ];
 
 beforeEach(() => { try { localStorage.clear(); } catch { /* ok */ } });
@@ -80,10 +81,29 @@ describe('สถานะยุบ/กาง', () => {
 describe('🔴 CSS — หัวแผงต้องเหลืออยู่ ไม่งั้นกางกลับไม่ได้', () => {
   const rule = CSS.match(/\.ai-panel\.is-collapsed\s*>\s*\*:not\(([^)]*)\)\s*\{[^}]*\}/);
 
-  it('ยุบลูกทุกตัว **ยกเว้นหัวแผง**', () => {
+  it('ยุบลูกทุกตัว ยกเว้นสิ่งที่ติดป้าย `.panel-head`', () => {
     expect(rule, 'ไม่พบกฎยุบแผง').not.toBeNull();
-    expect(rule![1]).toContain('.ai-panel-hd');
+    expect(rule![1].trim()).toBe('.panel-head');
     expect(rule![0]).toMatch(/display:\s*none/);
+  });
+
+  /**
+   * 🔴 ข้อยกเว้นต้องเป็น **ป้ายตัวเดียว** ไม่ใช่รายชื่อคลาสหัวแผงแต่ละแบบ
+   *    รีโปมีหัวแผง 2 ธรรมเนียมที่สไตล์ต่างกันมาก (`.ai-panel-hd` 14px/600 กับ
+   *    `.sadv-hd` 16px/800) ⇒ ไล่เพิ่มชื่อในกฎ = เน่าทุกครั้งที่มีหัวแบบใหม่
+   *    และพังแบบเงียบที่สุด: ยุบแล้ว **กางกลับไม่ได้ตลอดกาล**
+   */
+  it('ป้ายไม่มีสไตล์ของตัวเอง — เป็นป้ายล้วน ไม่ใช่คลาสที่เปลี่ยนหน้าตา', () => {
+    const decl = CSS.match(/(?:^|\})\s*\.panel-head\s*\{([^}]*)\}/);
+    expect(decl, '`.panel-head` ต้องไม่มีกฎสไตล์ของตัวเอง').toBeNull();
+  });
+
+  it('🔴 ทุกแผงที่ยุบได้ ติดป้าย `.panel-head` ที่หัวแผงครบ', () => {
+    for (const [path] of WIRED) {
+      const src = read(path);
+      expect(src, `${path} หัวแผงต้องมี panel-head ไม่งั้นยุบแล้วกางกลับไม่ได้`)
+        .toMatch(/className=(?:"[^"]*\bpanel-head\b|\{`[^`]*\bpanel-head\b)/);
+    }
   });
 });
 
@@ -131,6 +151,11 @@ describe('ตัวเลขที่วัดได้ต้องอยู่�
   it('หัวไฟล์บันทึกค่าตั้งต้นที่วัดจริงไว้', () => {
     expect(LIB).toMatch(/20,850px = 31\.4 จอ/);
     expect(LIB).toMatch(/18 อัน รวม 18,469px/);
+  });
+
+  it('ทุก id ที่ลงทะเบียนมีไฟล์ต่อสายจริง — ไม่มี id ตาย', () => {
+    const wiredIds = WIRED.map(([, id]) => id).sort();
+    expect(Object.keys(COLLAPSIBLE_PANELS).sort()).toEqual(wiredIds);
   });
 
   it('ค่าเริ่มต้นเลือกจากหน้าที่ของแผง และบันทึกเหตุผลไว้', () => {

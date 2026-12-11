@@ -28,6 +28,64 @@ const deployYml = readFileSync(resolve(root, '.github/workflows/cloudflare-deplo
 /** 🔴 เพิ่ม 20 พ.ย. 2569 — workflow ที่ deploy Edge Function ขึ้น production เช่นกัน (ledger #87)
  *  ของที่ขึ้น production ทุกเส้นทางต้องผ่านด่านเดียวกัน ไม่ใช่เฉพาะเส้นที่เราจำได้ */
 const fnDeployYml = readFileSync(resolve(root, '.github/workflows/supabase-functions-deploy.yml'), 'utf8');
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * ด่าน MAINLINE — ชื่อ branch ถูกเขียนไว้ใน workflow หลายไฟล์ ⇒ ไหลห่างกันได้เงียบ ๆ
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 🔴 เกิดจริง 11 ธ.ค. 2569: ย้าย `ci.yml` + `cloudflare-deploy.yml` ไป release branch
+ *    เมื่อ 8 ธ.ค. แต่ **ลืมอีก 3 ไฟล์** ⇒ ผลที่วัดได้:
+ *      · `supabase-functions-deploy.yml` ไม่ยิงเลยตั้งแต่ 26 พ.ย. ⇒ แก้ edge function
+ *        บน release branch แล้ว **ไม่ขึ้น production อย่างเงียบ ๆ**
+ *      · `deploy.yml` (GitHub Pages) ยิงจริง **3 ครั้งเมื่อ 8 ธ.ค. จาก `main`**
+ *        ⇒ publish ผลิตภัณฑ์อื่นทุกครั้งที่สายนั้น push
+ *    ⇒ ราก: **ชื่อ branch เป็นสตริงซ้ำใน 5 ไฟล์ ไม่มีใครเทียบให้** (ตระกูลเดียวกับ ledger #36)
+ * ⚠️ ด่านนี้คุมได้แค่ไฟล์ในรีโป — default branch และค่าตั้งใน GitHub อยู่นอกรีโป
+ *    (เซสชันคลาวด์แก้ไม่ได้ · PATCH repo settings = 403 ผ่าน proxy)
+ */
+const MAINLINE = 'release/ceo-action-review-20261204';
+
+/** workflow ที่ "ปล่อยของ" หรือ "เป็นด่าน" ⇒ ต้องชี้ mainline เท่านั้น */
+const MAINLINE_WORKFLOWS = [
+  'ci.yml',
+  'cloudflare-deploy.yml',
+  'supabase-functions-deploy.yml',
+] as const;
+
+/** ตัดคอมเมนต์ของ YAML ออก — เอกสารพูดถึง `main` ได้ แต่ trigger ห้าม */
+const yamlCode = (s: string) => s.replace(/(^|\s)#[^\n]*/g, '$1');
+
+const readWf = (f: string) => readFileSync(resolve(root, '.github/workflows', f), 'utf8');
+
+describe('MAINLINE — ทุก workflow ต้องชี้ branch เดียวกัน', () => {
+  it('workflow ที่ปล่อยของ/เป็นด่าน ชี้ mainline จริง', () => {
+    for (const f of MAINLINE_WORKFLOWS) {
+      const code = yamlCode(readWf(f));
+      expect(code, `${f} ต้องมี ${MAINLINE} ใน trigger`).toContain(MAINLINE);
+    }
+  });
+
+  it('🔴 ห้าม workflow ไหน "ปล่อยของ" จาก `main` — branch นั้นถือผลิตภัณฑ์อื่น', () => {
+    const deployers = ['cloudflare-deploy.yml', 'supabase-functions-deploy.yml', 'deploy.yml'] as const;
+    for (const f of deployers) {
+      const code = yamlCode(readWf(f));
+      const push = code.match(/push:\s*\n(?:\s+\w[^\n]*\n)*/)?.[0] ?? '';
+      expect(push, `${f} ห้าม deploy จาก main`).not.toMatch(/branches:.*\bmain\b/);
+    }
+  });
+
+  it('ด่านความปลอดภัยสแกนทั้ง mainline และ main (สแกนไม่ได้ปล่อยของ ⇒ สแกนมากกว่าดีกว่า)', () => {
+    const code = yamlCode(readWf('security-scan.yml'));
+    expect(code).toMatch(new RegExp(`branches:\\s*\\[main,\\s*${MAINLINE.replace(/\//g, '\\/')}\\]`));
+    expect(code).toMatch(/pull_request:/);
+  });
+
+  it('GitHub Pages (legacy) ต้องไม่ auto-deploy — สั่งเองเท่านั้น', () => {
+    const code = yamlCode(readWf('deploy.yml'));
+    expect(code).not.toMatch(/push:/);
+    expect(code).toMatch(/workflow_dispatch:/);
+  });
+});
+
 /** ทุกเส้นทางที่ "ขึ้น production จริง" — เพิ่มเส้นใหม่ต้องมาต่อที่นี่ */
 const PROD_DEPLOYS: ReadonlyArray<readonly [string, string]> = [
   ['cloudflare-deploy.yml', deployYml],

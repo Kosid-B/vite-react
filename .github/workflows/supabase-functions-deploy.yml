@@ -23,8 +23,16 @@
 name: Deploy Supabase Edge Functions
 
 on:
+  # 🔴 8 ธ.ค. 2569 `main` ถูกทับด้วยสายโค้ดอื่น (CJ Planner · เจ้าของสั่งเก็บไว้)
+  #    mainline จริงของผลิตภัณฑ์ = release/ceo-action-review-20261204
+  # 🔴 **แทน ไม่ใช่เพิ่ม** — ถ้าคง `main` ไว้ การ push สายนั้นจะ deploy
+  #    `supabase/functions` ของผลิตภัณฑ์อื่นขึ้น Supabase production ของเรา
+  #    (อันตรายแบบเดียวกับที่ทำให้ถอด main ออกจาก cloudflare-deploy.yml)
+  # ⚠️ ผลที่ยอมรับแล้ว: 11 ธ.ค. 2569 ตรวจพบว่า workflow นี้ไม่ยิงเลยตั้งแต่ 26 พ.ย.
+  #    ⇒ แก้ edge function บน release branch แล้ว **ไม่ขึ้น production อย่างเงียบ ๆ**
+  # ↩️ กู้ `main` คืนได้แล้วให้แก้กลับเป็น [main] พร้อมไฟล์อื่นในด่าน MAINLINE
   push:
-    branches: [main]
+    branches: [release/ceo-action-review-20261204]
     paths:
       - 'supabase/functions/**'
       - 'supabase/config.toml'
