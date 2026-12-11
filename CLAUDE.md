@@ -433,6 +433,17 @@ CEO AI Thailand (ผลิตภัณฑ์ · Growth & Technology Engine) — 
 🚦 **ด่านเดียวก่อน commit ทุกครั้ง = `npm run ci`** (= `lint && build && test:run` — ขั้นเดียวกับที่ CI รันจริง)
    ห้ามพูดว่า "เทสต์ผ่าน" ถ้ารันแค่ `vitest`/`typecheck` — **`lint` คือขั้นที่ถูกลืมจนแดงติดกัน 54 รอบ 3 วัน** (ledger #36)
    และห้ามพูดว่า "เสร็จ" ถ้ายังไม่ได้เปิดดูผล CI รอบล่าสุดด้วยตาตัวเอง — เจ้าของไม่ควรต้องถ่ายภาพหน้าจอมาบอกเรา
+🔴 **`neutral` ≠ `success` — ด่านที่ "ไม่ได้ตรวจ" หน้าตาเหมือนด่านที่ "ตรวจแล้วผ่าน"** (9 ธ.ค. 2569 · ledger #118)
+   นับเป็นผ่านได้แค่ **`success`** · `neutral`/`skipped`/`cancelled` = **ยังไม่มีใครตรวจ** ห้ามอ่านว่าผ่าน
+   เกิดจริงบน PR #480: `GitGuardian Security Checks` = **`neutral`** · เหตุผลอยู่ใน `output.summary`:
+   *"Pull request too large to scan… to preserve the GitHub API rate limit budget shared with the rest of your organization"*
+   ⇒ **ด่านที่เคยจับ JWT ของผมได้ (ledger #96) ไม่ได้ทำงาน และไม่ได้แดงให้เห็น**
+   🔑 อ่านผลด่านด้วยคำสั่งนี้ ห้ามนับจาก "ไม่มีสีแดงบนหน้า PR":
+   `gh api repos/Kosid-B/vite-react/commits/<sha>/check-runs --jq '.check_runs[]|{name,conclusion,title:.output.title}'`
+   ⚠️ **ห้ามแก้ด้วยการยอมรับ `neutral` เป็นผ่าน** — ที่ถูกคือ **บอกชัดว่าตัวไหนไม่ได้ตรวจ แล้วให้เจ้าของตัดสิน**
+      (รอบที่เกิด: gitleaks ยัง `success` ⇒ ความคุ้มกันเรื่อง secret ไม่เป็นศูนย์ แต่ **ไม่ครบตามที่ตั้งไว้**)
+   🔴 สาเหตุที่ GitGuardian บอกว่า diff ใหญ่ **ตรวจจากเซสชันไม่ได้** — เป็นได้ทั้งขนาด diff เทียบ default branch
+      ที่ถูกทับ หรือโควตา API ขององค์กร ⇒ เขียนว่า **ตรวจไม่ได้** ห้ามเดาเหตุ
    กลไก: `ciGate.test.ts` อ่าน **`ci.yml` และ `cloudflare-deploy.yml` ตัวจริง** ⇒ ขั้นใหม่ที่ไม่อยู่ใน `npm run ci` = แดงทันที
 🔒 **`cloudflare-deploy.yml` มีขั้น `lint` แล้ว (22 ส.ค. 2569 · ห้ามลบ)** — เดิมรันแค่ `build` ⇒ ของที่ lint ไม่ผ่านขึ้น production ได้
    นั่นคือเหตุผลที่ CI แดง 54 รอบโดย**ไม่มีอาการอะไรให้สังเกต** (deploy ยังเขียวตลอด = CI ที่แดงไม่ได้กั้นอะไรเลย)
