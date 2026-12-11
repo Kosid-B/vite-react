@@ -1,8 +1,15 @@
 name: Deploy to GitHub Pages
 
 on:
-  push:
-    branches: [main]
+  # 🔴 ถอด `push` ออก 11 ธ.ค. 2569 — GitHub Pages เป็น **legacy** (production = Cloudflare Workers)
+  #    แต่มันยัง auto-deploy จาก `main` ซึ่งถูกทับด้วยผลิตภัณฑ์อื่น และ **ยิงจริง 3 ครั้ง
+  #    เมื่อ 8 ธ.ค. 2569** ⇒ ทุกครั้งที่สายนั้น push คือการ publish ของผิดตัว + เผา CI ฟรี
+  #    🔴 **ตรวจไม่ได้ว่า Pages เสิร์ฟอะไรอยู่** — `gh api …/pages` และ `kosid-b.github.io`
+  #       ถูก proxy ปฏิเสธทั้งคู่จากเซสชันคลาวด์ ⇒ ไม่ยืนยันได้ว่าใครเห็นหน้านั้น
+  #    🟢 ที่ยืนยันได้: `ceoaithailand.org` เสิร์ฟ bundle ของสาย release (ไล่ chunk แล้ว)
+  #       ⇒ การถอด trigger นี้ **ไม่กระทบโดเมนจริง**
+  #    ผลที่ยอมรับแล้ว: Pages จะค้างอยู่ที่ build ของ 8 ธ.ค. จนมีคนสั่งรันเอง (ไม่ได้ถูกลบ)
+  # ↩️ อยากให้ Pages เป็นสำเนาของผลิตภัณฑ์จริง ให้ใส่ push: branches: [<mainline>] กลับเข้ามา
   workflow_dispatch:
 
 permissions:

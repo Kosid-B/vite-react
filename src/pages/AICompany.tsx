@@ -2208,7 +2208,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
         return (
           <section className={panelClass("ai-panel skill-market", skmOpen)} style={{ marginTop: 16 }}>
             {/* Header + XP Bar */}
-            <div className="ai-panel-hd">
+            <div className="ai-panel-hd panel-head">
               <CollapseToggle open={skmOpen} onToggle={skmToggle} />
               <Icon name="cart" /> Skill Marketplace
               <span className="skm-hd-stats">

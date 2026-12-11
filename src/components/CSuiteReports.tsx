@@ -44,7 +44,7 @@ export default function CSuiteReports({
   const c = data.aiCompany;
   return (
     <section className={panelClass("ai-panel csuite", open)} style={{ marginTop: 16 }}>
-      <div className="ai-panel-hd"><CollapseToggle open={open} onToggle={toggle} /><Icon name="gavel" /> รายงาน C-Suite ต่อ CEO</div>
+      <div className="ai-panel-hd panel-head"><CollapseToggle open={open} onToggle={toggle} /><Icon name="gavel" /> รายงาน C-Suite ต่อ CEO</div>
       {csuiteMsg && <div className="cs-msg">{csuiteMsg}</div>}
       <div className="cs-grid">
         {/* CFO */}

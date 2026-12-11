@@ -23,6 +23,7 @@ export const COLLAPSIBLE_PANELS = {
   hrdSkills: false,
   personalBrand: false,
   skillMarket: false,
+  skillAdvisor: false,
 } as const;
 
 export type PanelId = keyof typeof COLLAPSIBLE_PANELS;
