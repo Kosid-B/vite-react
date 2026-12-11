@@ -90,8 +90,8 @@ Sidebar `button.nav-item` switches pages. Deployed on Cloudflare Workers + Supab
 🔴 **ของเดิมก่อน 22 พ.ย.: Marketing OS รันบน Supabase ของตัวเอง** (ตรวจสดผ่าน MCP 15 พ.ย. 2569 · ledger #79)
    · **ของอีกระบบ**: `bjozpwdtqbpwcxnqguka` = **"CEOAITHAILAND Marketing"** (org เดียวกัน · ap-northeast-1 · สร้าง 19 ส.ค. 69)
      โค้ดอยู่เครื่องเจ้าของที่ `D:\CEOAITHAILAND Marketing-P1.0.2-baseline`
-     🔁 (เรื่อง Vercel: ตัวจริงชื่อ **`ceo-ai-marketing-os`** ผูกกับรีโปนี้อยู่ และ build แดงทุก PR — ledger #116
-        · และยังมี project ที่สาม `vite-react-h77d` ที่ build ซ้ำ · ดูบล็อก Secrets Map + Deploy Flow)
+     🔁 (เรื่อง Vercel: `ceo-ai-marketing-os` เคยผูกกับรีโปนี้และ build แดงทุก PR — ledger #116 ·
+        🟢 **เจ้าของตัดลิงก์แล้ว 9 ธ.ค. 69** · เหลือ `vite-react-h77d` ที่ยัง build ซ้ำ · ดู Secrets Map + Deploy Flow)
      **ข้อมูลการตลาดจริงทั้งหมดอยู่ที่นี่** (วัดสด 19 พ.ย. 69: `marketing_brands` 1 · `audience_segments` **6** · `message_pillars` 7)
      🔀 **รหัสกลุ่มสองฝั่งใช้คนละคำ** — เขา `growth`/`employee` · เรา `owner`/`sidebiz` ⇒ ลิงก์ `?seg=growth` ของเขา
         เคยตกเป็นพาดหัว default · แก้แล้วด้วย `brandSync.UPSTREAM_SEG_ALIAS` (derive จาก `SEG_CODE_MAP` ที่เดียว)
@@ -1460,15 +1460,18 @@ Production = Cloudflare Workers (worker ceo-ai-thailand ผูก custom domain 
 Manual (สำรอง): npm run build → npx wrangler deploy
 Legacy: deploy.yml → GitHub Pages (ยังรันอยู่ ไม่ใช่ production host จริง)
 Vercel: PR preview อัตโนมัติ (*.vercel.app เท่านั้น — ห้ามผูก custom domain)
-  ⚠️ 🔁 **รีโปนี้ผูกกับ Vercel 3 project ไม่ใช่ 2** (แก้ 8 ธ.ค. 2569 · เห็นจาก payload ของ Vercel bot บน PR #475)
+  ⚠️ 🔁 **ผูกกับ Vercel เหลือ 2 project แล้ว** (วัดสด 11 ธ.ค. 2569 · เคยเขียนว่า 3 เมื่อ 8 ธ.ค. — เจ้าของตัดไปแล้ว 1 ตัว)
      · `vite-react` (`prj_k0Gf9lRXzAlvqjkupCVnKhY0ZwhV` · rootDirectory `null`) = **preview ที่ใช้จริง**
-     · `vite-react-h77d` (`prj_7QkhIcUaMKF419gprhfZsNCKZ5mR` · rootDirectory `null`) = 🟡 **preview ซ้ำ**
+     · `vite-react-h77d` (`prj_7QkhIcUaMKF419gprhfZsNCKZ5mR` · rootDirectory `null`) = 🟡 **preview ซ้ำ ยังผูกอยู่**
        build รีโปเดียวกันทั้งก้อน ⇒ ทุก PR จ่ายค่า build สองรอบเพื่อผลลัพธ์เดียวกัน
        🔴 **ยังไม่รู้ว่าสร้างไว้ทำอะไร** — `get_project` คืน **404** และไม่อยู่ใน 5 project ที่ connection เห็น
-       ⇒ **ห้ามลบจนเจ้าของยืนยัน** · ถ้าไม่ได้ใช้ ตัดด้วย `vercel git disconnect` แบบเดียวกับตัวล่าง
-     · `ceo-ai-marketing-os` root directory ชี้ `apps/marketing-os` ที่ **ไม่มีในรีโปนี้**
-       ⇒ **Error ทุก PR โดยไม่เกี่ยวกับโค้ด**
+       ⇒ **ห้ามลบจนเจ้าของยืนยัน** · ถ้าไม่ได้ใช้: `npx vercel git disconnect --project prj_7Qkh… --scope kosid-btcs-projects --yes`
+     · ~~`ceo-ai-marketing-os`~~ (`prj_hfiFu2Ho2LQqSDlqy1oA0TaT4MWw` · rootDirectory `apps/marketing-os` ที่ไม่มีในรีโป
+       ⇒ เคย **Error ทุก PR โดยไม่เกี่ยวกับโค้ด**) — 🟢 **ตัดลิงก์แล้ว** · `Preview – ceo-ai-marketing-os`
+       ครั้งสุดท้าย **9 ธ.ค. 08:35:44 UTC** · commit ตั้งแต่ 11 ธ.ค. มี Vercel status แค่ 2 ตัว
      ⇒ เห็น Vercel บน PR ให้ดูก่อนว่าเป็น project ไหน · รายละเอียด + คำสั่งตัดลิงก์อยู่ใน Secrets Map
+     🔴 **ตัวเลขจำนวน project ในบรรทัดนี้มีวันหมดอายุ** (ledger #119) — เจ้าของตัด/เพิ่มได้ตลอดโดยรีโปไม่รู้
+        ⇒ **ก่อนอ้างจำนวนหรือสถานะ ต้องยิง `commits/<sha>/status` ของคอมมิตล่าสุดในรอบนั้น** ห้ามอ่านจากบรรทัดนี้
      🔴 **บทเรียนซ้ำรอบที่สองในวันเดียว (ledger #116)**: ตัวที่ 3 นี้ connection ก็มองไม่เห็นเหมือนตัวที่ 2
         ⇒ **ห้ามอ่านจำนวน project ที่ผูกกับรีโปจาก `list_projects`** — มันเห็นเท่าที่สิทธิ์ connection ให้
      🔬 🔁 **วิธีที่ถูกและถูกกว่าเดิม (แก้ 8 ธ.ค. 69 · เคยเขียนว่า "อ่านจาก payload ของ Vercel bot บน PR เท่านั้น")**
