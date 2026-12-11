@@ -2763,6 +2763,22 @@ a.bill-guide-link:hover { background: rgba(56,189,248,.12); }
 .skm-card-name { font-size: 14px; font-weight: 700; color: var(--ink); line-height: 1.3; }
 .skm-card-cat { font-size: 12px; font-weight: 600; }
 .skm-card-desc { font-size: 12.5px; color: var(--ink2); line-height: 1.5; flex: 1; }
+
+/* ข้อความที่ย่อไว้ใต้การแตะ (components/ClampText.tsx + lib/clampText.ts)
+   --clamp-lines ต้องตรงกับ CLAMP_LINES ใน lib/clampText.ts (เทสต์บังคับ) */
+.clamp-text { --clamp-lines: 2; display: -webkit-box; -webkit-line-clamp: var(--clamp-lines);
+  -webkit-box-orient: vertical; overflow: hidden; }
+.clamp-text.is-open { -webkit-line-clamp: unset; overflow: visible; }
+.clamp-more { align-self: flex-start; font-family: inherit; font-size: 12px; font-weight: 600;
+  padding: 0; margin: -2px 0 0; background: none; border: none; cursor: pointer;
+  color: var(--blue-text); text-decoration: underline; }
+.clamp-more:hover { opacity: .8; }
+
+/* ปุ่มกางรายการที่ซ่อนไว้ (lib/listPaging.ts) — เต็มความกว้าง กดง่ายบนมือถือ */
+.skm-more { display: block; width: 100%; margin-top: 10px; padding: 10px 12px;
+  font-family: inherit; font-size: 13px; font-weight: 700; color: var(--ink);
+  background: var(--cream2); border: 1px dashed var(--sand); border-radius: var(--r); cursor: pointer; }
+.skm-more:hover { background: var(--white); border-style: solid; }
 .skm-card-tags { display: flex; flex-wrap: wrap; gap: 3px; }
 .skm-tag { font-size: 12.5px; padding: 1px 6px; background: var(--cream2); border-radius: 20px; color: var(--ink3); }
 

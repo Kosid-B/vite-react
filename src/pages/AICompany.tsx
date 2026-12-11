@@ -1,5 +1,7 @@
 import { governingBlock } from '../lib/aiGuardrails';
 import { Icon } from '../components/Icon';
+import { ClampText } from '../components/ClampText';
+import { FIRST_PAGE, visibleSlice, moreLabel, nextShown } from '../lib/listPaging';
 import { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import { trackAiCall } from '../lib/usage';
 import type { AppData, Agent, ApprovalStatus, TaskStatus, SkillPlanItem, CustomSkill, RoleCompetency } from '../types';
@@ -78,6 +80,8 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
   const [runningAgentId, setRunningAgentId] = useState<string | null>(null);
   const [mktCategory, setMktCategory] = useState<SkillCategory | 'all'>('all');
   const [mktTier, setMktTier] = useState<0 | 1 | 2 | 3>(0);
+  // จำนวนการ์ด Skill ที่กางอยู่ — เปลี่ยนตัวกรองแล้วต้องกลับไปตั้งต้น (ไม่งั้นกรองแล้วยังยาวเท่าเดิม)
+  const [mktShown, setMktShown] = useState<number>(FIRST_PAGE);
   const [buyConfirm, setBuyConfirm] = useState<SkillEntry | null>(null);
   const [mktMsg, setMktMsg] = useState<string | null>(null);
   const [proposingMission, setProposingMission] = useState(false);
@@ -2232,7 +2236,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
                   <button key={cat}
                     className={`skm-cat-pill${mktCategory === cat ? ' active' : ''}`}
                     style={{ '--cat-color': meta.color } as React.CSSProperties}
-                    onClick={() => setMktCategory(mktCategory === cat ? 'all' : cat)}>
+                    onClick={() => { setMktCategory(mktCategory === cat ? 'all' : cat); setMktShown(FIRST_PAGE); }}>
                     <span>{meta.icon} {meta.label}</span>
                     <span className="skm-cat-pill-pct">{done}/{total}</span>
                     <div className="skm-cat-pill-bar">
@@ -2250,7 +2254,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
                 <button key={t}
                   className={`skm-tier-btn${mktTier === t ? ' active' : ''}`}
                   style={mktTier === t && t !== 0 ? { background: TIER_META[t as 1|2|3]?.color, color: '#fff', borderColor: 'transparent' } : {}}
-                  onClick={() => setMktTier(t)}>
+                  onClick={() => { setMktTier(t); setMktShown(FIRST_PAGE); }}>
                   {t === 0 ? 'ทั้งหมด' : `${TIER_META[t as 1|2|3].label} ฿${t === 1 ? '1,000' : t === 2 ? '1,500' : '2,000'}`}
                 </button>
               ))}
@@ -2333,7 +2337,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
                           {cs.status === 'pending_hrd' ? '⏳ รอ HRD' : cs.status === 'active' ? '✓ Active' : '✕ ปฏิเสธ'}
                         </span>
                       </div>
-                      <div className="skm-custom-card-desc">{cs.desc}</div>
+                      <ClampText text={cs.desc} className="skm-custom-card-desc" />
                       <div className="skm-custom-card-meta">
                         <span>Tier {cs.tier} · ฿{cs.price.toLocaleString()}</span>
                         <span>เพิ่มเมื่อ {cs.addedAt}</span>
@@ -2358,7 +2362,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
 
             {/* Skill Grid */}
             <div className="skm-grid">
-              {filtered.map(sk => {
+              {visibleSlice(filtered, mktShown).map(sk => {
                 const owned = effOwned.includes(sk.id);
                 const bundled = isBundledByScale(data, sk.id);
                 const isConfirm = buyConfirm?.id === sk.id;
@@ -2381,7 +2385,7 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
                     </div>
                     <div className="skm-card-name">{sk.name}</div>
                     <div className="skm-card-cat" style={{ color: readableOn(catMeta.color) }}>{catMeta.icon} {catMeta.label}</div>
-                    <div className="skm-card-desc">{sk.desc}</div>
+                    <ClampText text={sk.desc} className="skm-card-desc" />
                     <div className="skm-card-tags">
                       {sk.tags.slice(0, 3).map(t => <span key={t} className="skm-tag">{t}</span>)}
                     </div>
@@ -2424,6 +2428,16 @@ export default function AICompany({ data, onUpdate, wsId }: Props) {
                 );
               })}
             </div>
+            {(() => {
+              const label = moreLabel(filtered.length, mktShown);
+              if (!label) return null;
+              return (
+                <button type="button" className="skm-more"
+                  onClick={() => setMktShown(nextShown(filtered.length, mktShown))}>
+                  {label}
+                </button>
+              );
+            })()}
           </section>
         );
       })()}
