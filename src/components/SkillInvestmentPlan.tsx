@@ -1,3 +1,6 @@
+import { panelClass } from '../lib/panelCollapse';
+import { CollapseToggle } from './CollapseToggle';
+import { usePanelCollapse } from './usePanelCollapse';
 import { useState } from 'react';
 import { Icon } from './Icon';
 import type { AppData } from '../types';
@@ -27,6 +30,7 @@ function proposalText(d: AppData): string {
 }
 
 export default function SkillInvestmentPlan({ data, onUpdate }: { data: AppData; onUpdate: (d: AppData) => void }) {
+  const { open, toggle } = usePanelCollapse('hrdSkills');
   const [tab, setTab] = useState<'stage' | 'price' | 'compete' | 'training' | 'onboard'>('stage');
   const [msg, setMsg] = useState<string | null>(null);
   const stage = currentStage(data);
@@ -79,8 +83,8 @@ export default function SkillInvestmentPlan({ data, onUpdate }: { data: AppData;
   }
 
   return (
-    <section className="ai-panel sip" style={{ marginTop: 16 }}>
-      <div className="ai-panel-hd"><Icon name="learn" /> HRD เสนอทักษะตามช่วงการเติบโต + ราคา ({AIFLOW_TOTAL} ทักษะในคลัง)</div>
+    <section className={panelClass("ai-panel sip", open)} style={{ marginTop: 16 }}>
+      <div className="ai-panel-hd"><CollapseToggle open={open} onToggle={toggle} /><Icon name="learn" /> HRD เสนอทักษะตามช่วงการเติบโต + ราคา ({AIFLOW_TOTAL} ทักษะในคลัง)</div>
       <div className="sip-cur">ช่วงปัจจุบัน: <b>{stage.badge} {stage.label}</b> — {stage.focus}</div>
 
       <div className="sip-tabs">

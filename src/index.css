@@ -2774,6 +2774,13 @@ a.bill-guide-link:hover { background: rgba(56,189,248,.12); }
   color: var(--blue-text); text-decoration: underline; }
 .clamp-more:hover { opacity: .8; }
 
+/* ยุบแผงที่ไม่ใช่งานหลักของรอบนั้น (lib/panelCollapse.ts)
+   🔴 ซ่อนด้วย CSS ไม่ใช่ถอดออกจาก React — ของที่ถอดออกจะเสีย state ภายใน
+      และรัน effect ใหม่ตอนกางกลับ ⇒ เปลี่ยนพฤติกรรมแผง ไม่ใช่แค่ลดความสูง
+   หัวแผงต้องเหลืออยู่เสมอ ไม่งั้นกางกลับไม่ได้ */
+.ai-panel.is-collapsed > *:not(.ai-panel-hd) { display: none; }
+.ai-panel.is-collapsed { padding-bottom: 10px; }
+
 /* ===== แผงวงจรคุณค่า (components/ValueLoopPanel.tsx + lib/valueLoopView.ts) =====
    สถานะเป็นงาน "status" ไม่ใช่ categorical ⇒ ใช้โทเคนสถานะ + ไอคอนกำกับ ห้ามสื่อด้วยสีเดียว
    ธีมสว่างใช้โทเคนคู่ `-text` ที่ประกาศแยก (ไม่ใช่พลิกสีเอง) */

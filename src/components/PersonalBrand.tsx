@@ -1,3 +1,6 @@
+import { panelClass } from '../lib/panelCollapse';
+import { CollapseToggle } from './CollapseToggle';
+import { usePanelCollapse } from './usePanelCollapse';
 import { useState } from 'react';
 import { Icon } from './Icon';
 import type { AppData } from '../types';
@@ -12,6 +15,7 @@ export default function PersonalBrand({ data, onUpdate, onRefine, refining, supa
   refining?: boolean;
   supabaseEnabled?: boolean;
 }) {
+  const { open, toggle } = usePanelCollapse('personalBrand');
   const [msg, setMsg] = useState<string | null>(null);
   const b = brandKit(data);
 
@@ -31,8 +35,8 @@ export default function PersonalBrand({ data, onUpdate, onRefine, refining, supa
   }
 
   return (
-    <section className="ai-panel pbrand" style={{ marginTop: 16 }}>
-      <div className="ai-panel-hd"><Icon name="palette" /> Personal Brand — แบรนด์ประจำตัวของบริษัท (CMO)</div>
+    <section className={panelClass("ai-panel pbrand", open)} style={{ marginTop: 16 }}>
+      <div className="ai-panel-hd"><CollapseToggle open={open} onToggle={toggle} /><Icon name="palette" /> Personal Brand — แบรนด์ประจำตัวของบริษัท (CMO)</div>
       <div className="pb-pos">{b.positioning}</div>
       <div className="pb-arch">{b.archetype.name} · {b.archetype.vibe}</div>
 
