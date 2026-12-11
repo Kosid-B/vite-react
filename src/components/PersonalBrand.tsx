@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Icon } from './Icon';
 import type { AppData } from '../types';
 import { brandKit, brandKitText } from '../lib/personalBrand';
 
@@ -31,7 +32,7 @@ export default function PersonalBrand({ data, onUpdate, onRefine, refining, supa
 
   return (
     <section className="ai-panel pbrand" style={{ marginTop: 16 }}>
-      <div className="ai-panel-hd">🎨 Personal Brand — แบรนด์ประจำตัวของบริษัท (CMO)</div>
+      <div className="ai-panel-hd"><Icon name="palette" /> Personal Brand — แบรนด์ประจำตัวของบริษัท (CMO)</div>
       <div className="pb-pos">{b.positioning}</div>
       <div className="pb-arch">{b.archetype.name} · {b.archetype.vibe}</div>
 

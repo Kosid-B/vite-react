@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Icon } from './Icon';
 import type { AppData } from '../types';
 import { VERDICT_META, type Verdict } from '../lib/marketValidation';
 
@@ -16,10 +17,10 @@ export default function MarketValidation({ data, onRun, running, supabaseEnabled
 
   return (
     <section className="ai-panel mval" style={{ marginTop: 16 }}>
-      <div className="ai-panel-hd">🧪 Market Validation (CMO) — พิสูจน์ไอเดียก่อนลงทุนสร้าง</div>
+      <div className="ai-panel-hd"><Icon name="flask" /> Market Validation (CMO) — พิสูจน์ไอเดียก่อนลงทุนสร้าง</div>
       <div className="mval-sub">
         ก่อนทุ่มสร้าง — ให้ CMO วิเคราะห์ JTBD · VRIO · TAM/SAM/SOM · Willingness-to-Pay · MVP
-        แล้วสรุป <b>GO / PIVOT / KILL</b> (เสริมกับแผง 🧪 พิสูจน์ไอเดียบนหน้าร้านที่วัด demand จริง)
+        แล้วสรุป <b>GO / PIVOT / KILL</b> (เสริมกับแผง <Icon name="flask" /> พิสูจน์ไอเดียบนหน้าร้านที่วัด demand จริง)
       </div>
 
       <textarea

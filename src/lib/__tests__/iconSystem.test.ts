@@ -19,6 +19,15 @@ const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
 
 const ICON_SRC = read('src/components/Icon.tsx');
 const AICOMPANY = read('src/pages/AICompany.tsx');
+/** หน้าจอที่ย้ายมาใช้ Icon แล้ว — เพิ่มไฟล์ที่นี่เมื่อย้ายเสร็จ */
+const MIGRATED: ReadonlyArray<readonly [string, string]> = [
+  ['src/pages/AICompany.tsx', AICOMPANY],
+  ['src/components/MarketValidation.tsx', read('src/components/MarketValidation.tsx')],
+  ['src/components/Integrations.tsx', read('src/components/Integrations.tsx')],
+  ['src/components/PersonalBrand.tsx', read('src/components/PersonalBrand.tsx')],
+  ['src/components/SkillInvestmentPlan.tsx', read('src/components/SkillInvestmentPlan.tsx')],
+  ['src/components/CSuiteReports.tsx', read('src/components/CSuiteReports.tsx')],
+];
 
 /** ตัดคอมเมนต์ออก — เอกสารพูดถึง emoji/สีได้ แต่โค้ดห้ามใช้ */
 function codeOnly(src: string): string {
@@ -85,27 +94,33 @@ describe('ระบบไอคอน — Icon.tsx', () => {
 
   it('ทุกไอคอนที่ประกาศ มีหน้าจอเรียกใช้จริง — ห้ามมีไอคอนตาย', () => {
     const names = iconNamesFromUnion(ICON_SRC);
-    const callers = [AICOMPANY].join('\n');
+    const callers = MIGRATED.map(([, src]) => src).join('\n');
     const unused = names.filter((n) => !callers.includes(`name="${n}"`));
     expect(unused, `ไอคอนที่ประกาศแล้วไม่มีใครเรียก: ${unused.join(', ')}`).toEqual([]);
   });
 });
 
-describe('ระบบไอคอน — หน้า AICompany', () => {
-  it('หัวข้อแผงทุกอันไม่มี emoji เหลืออยู่', () => {
-    // ทุกบรรทัดที่เป็นหัวข้อแผง/ป้ายหัวเรื่อง
-    const headingLines = AICOMPANY.split('\n').filter((l) =>
-      /className="(ai-panel-hd|ai-goal-lbl|ai-mission-label)"/.test(l),
-    );
-    expect(headingLines.length).toBeGreaterThanOrEqual(6);
-    const dirty = headingLines.filter((l) => EMOJI.test(l));
-    expect(dirty, `หัวข้อแผงยังมี emoji:\n${dirty.join('\n')}`).toEqual([]);
+describe('ระบบไอคอน — หน้าจอที่ย้ายแล้ว', () => {
+  it('หัวข้อแผง/ป้ายกลุ่มทุกอันไม่มี emoji เหลืออยู่', () => {
+    const dirty: string[] = [];
+    let seen = 0;
+    for (const [file, src] of MIGRATED) {
+      const headings = src
+        .split('\n')
+        .filter((l) => /className="(ai-panel-hd|ai-goal-lbl|ai-mission-label|intg-group)"?/.test(l));
+      seen += headings.length;
+      for (const l of headings) if (EMOJI.test(l)) dirty.push(`${file}: ${l.trim()}`);
+    }
+    expect(seen).toBeGreaterThanOrEqual(11);
+    expect(dirty, `หัวข้อยังมี emoji:\n${dirty.join('\n')}`).toEqual([]);
   });
 
-  it('เรียก Icon จากไฟล์เดียว ไม่ประกาศ svg เองซ้ำ', () => {
-    expect(AICOMPANY).toContain("from '../components/Icon'");
-    const inlineSvg = codeOnly(AICOMPANY).match(/<svg/g) ?? [];
-    expect(inlineSvg, 'หน้านี้ต้องวาดไอคอนผ่าน <Icon> ไม่ใช่ <svg> ตรง ๆ').toEqual([]);
+  it('ทุกไฟล์ที่ย้ายแล้ว เรียก Icon และไม่ประกาศ svg เองซ้ำ', () => {
+    for (const [file, src] of MIGRATED) {
+      expect(src, `${file} ต้อง import Icon`).toMatch(/from '\.{1,2}\/(components\/)?Icon'/);
+      const inlineSvg = codeOnly(src).match(/<svg/g) ?? [];
+      expect(inlineSvg, `${file} ต้องวาดไอคอนผ่าน <Icon> ไม่ใช่ <svg> ตรง ๆ`).toEqual([]);
+    }
   });
 
   /**
