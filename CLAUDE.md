@@ -1353,6 +1353,8 @@ const SERPER_KEY = Deno.env.get('SERPER_API_KEY') ?? '';
 │         · 🟢 **ตัดลิงก์ (แนะนำ — ลิงก์มารีโปนี้ผิดตั้งแต่ต้น ไม่ว่าจะใช้ project ต่อหรือไม่)**
 │           `vercel login` → `vercel link` (team `kosid-btcs-projects` → project `ceo-ai-marketing-os`)
 │           → **`vercel git disconnect`** (`--yes` ข้ามหน้ายืนยัน)
+│           🔴 **ไม่มี `--project` บน `git disconnect`** (CLI 54.20.0 ปฏิเสธจริง · ledger #120)
+│             ⇒ เลือก project ด้วย `VERCEL_ORG_ID` + `VERCEL_PROJECT_ID` แทน
 │           เอกสารว่า *"disconnects a Git repository **from a Vercel Project**"* ⇒ ตัดเฉพาะลิงก์ Git ·
 │           ตัว project / env vars / domain **ยังอยู่** · 🟡 ขั้น `vercel link` เป็นความรู้ทั่วไปของ CLI
 │         · 🟢 **ถ้ายังจะใช้ project นี้** ให้ข้าม build แทนการตัดลิงก์:
@@ -1465,7 +1467,20 @@ Vercel: PR preview อัตโนมัติ (*.vercel.app เท่านั�
      · `vite-react-h77d` (`prj_7QkhIcUaMKF419gprhfZsNCKZ5mR` · rootDirectory `null`) = 🟡 **preview ซ้ำ ยังผูกอยู่**
        build รีโปเดียวกันทั้งก้อน ⇒ ทุก PR จ่ายค่า build สองรอบเพื่อผลลัพธ์เดียวกัน
        🔴 **ยังไม่รู้ว่าสร้างไว้ทำอะไร** — `get_project` คืน **404** และไม่อยู่ใน 5 project ที่ connection เห็น
-       ⇒ **ห้ามลบจนเจ้าของยืนยัน** · ถ้าไม่ได้ใช้: `npx vercel git disconnect --project prj_7Qkh… --scope kosid-btcs-projects --yes`
+       ⇒ **ห้ามลบจนเจ้าของยืนยัน** · ถ้าไม่ได้ใช้ ให้ตัดลิงก์ด้วย 3 บรรทัดนี้
+         (**PowerShell** — เครื่องเจ้าของเป็น Windows · ห้ามใส่ fence ``` ซ้อนในบล็อกนี้ ตัวบล็อกนี้เป็น ``` อยู่แล้ว)
+         $env:VERCEL_ORG_ID = "team_oryw9VGF4TLakA4qBU6pGx43"
+         $env:VERCEL_PROJECT_ID = "prj_7QkhIcUaMKF419gprhfZsNCKZ5mR"
+         npx vercel git disconnect
+       🔴 **`vercel git disconnect` ไม่มี option `--project`** — CLI 54.20.0 ตอบ
+         `Error: unknown or unexpected option: --project` (เจ้าของรันจริง 11 ธ.ค. 69 · ledger #120)
+         ⚠️ เอกสาร `/docs/cli/global-options` เขียนว่า `--project` เป็น **global option** ⇒ **เชื่อ CLI ไม่ใช่เอกสาร**
+         ⇒ เลือก project ด้วย **ตัวแปรสภาพแวดล้อม** ซึ่งเป็นลำดับความสำคัญที่เอกสารเดียวกันระบุ:
+           `--project` → **env vars** → `.vercel/project.json` · ทางนี้ไม่สร้างไฟล์ในโฟลเดอร์ที่รัน
+       🔴 **ห้ามใส่ `--yes`** จนกว่า CLI จะพิมพ์ชื่อ project ออกมาให้อ่านก่อน —
+         ถ้า env ไม่ติด `--yes` จะไปตัด `vite-react` ที่เป็น preview ตัวที่ยังต้องใช้
+       🔴 **ห้ามใช้ `\` ขึ้นบรรทัดใหม่ในคำสั่งที่ส่งให้เจ้าของ** — นั่นเป็นของ bash ·
+         PowerShell จะหักคำสั่งเป็นสองท่อนและตอบ `Missing expression after unary operator '--'`
      · ~~`ceo-ai-marketing-os`~~ (`prj_hfiFu2Ho2LQqSDlqy1oA0TaT4MWw` · rootDirectory `apps/marketing-os` ที่ไม่มีในรีโป
        ⇒ เคย **Error ทุก PR โดยไม่เกี่ยวกับโค้ด**) — 🟢 **ตัดลิงก์แล้ว** · `Preview – ceo-ai-marketing-os`
        ครั้งสุดท้าย **9 ธ.ค. 08:35:44 UTC** · commit ตั้งแต่ 11 ธ.ค. มี Vercel status แค่ 2 ตัว
