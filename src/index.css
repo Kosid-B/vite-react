@@ -3036,9 +3036,26 @@ a.bill-guide-link:hover { background: rgba(56,189,248,.12); }
 .sb-trial { background: rgba(14,165,233,.12); color: #38bdf8; border-color: rgba(14,165,233,.4); }
 
 /* ===== Pricing/Finance Analysis (Admin) ===== */
+/* 🔴 แถบแท็บหน้าผู้ดูแลระบบ — บั๊กที่วัดได้จริง 11 ธ.ค. 2569 (Chromium)
+   แถบมี 23 ปุ่ม กว้าง **2,165px** อยู่ในกล่อง **358px** (มือถือ 390) / 1,010px (เดสก์ท็อป 1320)
+   แต่ `overflow-x: visible` + `nowrap` และ **ไม่มีบรรพบุรุษไหนเลื่อนแนวนอนได้**
+   (`ancestorScroller: null`) และหน้าก็ไม่เลื่อนแนวนอน (`docScrollsX: false`)
+   ⇒ **แท็บ 18 จาก 23 กดไม่ถึงเลยบนมือถือ · 11 จาก 23 บนเดสก์ท็อป**
+     ตัวแรกที่หลุด: มือถือ `Case Studies` · เดสก์ท็อป `ประมูล Skill`
+   ⇒ ไม่ใช่เรื่องความสวย — เป็นหน้าที่เปิดไม่ได้
+   แก้ด้วย `overflow-x: auto` (ไม่ใช่ `wrap`) เพราะ wrap จะสูงขึ้น ~6 แถว ≈ 780px
+   = กินจอแรกทั้งจอบนมือถือ (GOTCHA #4: ขอบจอแรกเป็นทรัพยากรที่แพงที่สุด)
+   + `white-space: nowrap` ที่ปุ่ม ⇒ แถบเตี้ยลงจาก 130px เพราะข้อความไม่ตกบรรทัดในปุ่ม */
 .pfa-tabs {
   display: flex; gap: 4px; margin: 0 0 20px;
   border-bottom: 2px solid var(--ink4); padding-bottom: 0;
+  overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: thin;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+  /* เงาขวาบอกว่า "ยังมีต่อ" — ไม่งั้นผู้ใช้ไม่รู้ว่าเลื่อนได้ (affordance) */
+  background:
+    linear-gradient(to left, var(--cream2), transparent) right / 18px 100% no-repeat;
 }
 .pfa-tab {
   background: none; border: none; padding: 10px 18px;
@@ -3046,6 +3063,7 @@ a.bill-guide-link:hover { background: rgba(56,189,248,.12); }
   cursor: pointer; border-radius: 8px 8px 0 0;
   border: 1.5px solid transparent; border-bottom: none;
   margin-bottom: -2px;
+  white-space: nowrap; scroll-snap-align: start; flex: 0 0 auto;
 }
 .pfa-tab:hover { color: var(--ink1); background: var(--cream2); }
 .pfa-tab.active {
