@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react';
+import { Icon } from './Icon';
 import type { AppData } from '../types';
 import { cfoKpis, cfoReportText } from '../lib/cfoReport';
 import { clvSummary } from '../lib/clv';
@@ -39,7 +40,7 @@ export default function CSuiteReports({
   const c = data.aiCompany;
   return (
     <section className="ai-panel csuite" style={{ marginTop: 16 }}>
-      <div className="ai-panel-hd">🏛️ รายงาน C-Suite ต่อ CEO</div>
+      <div className="ai-panel-hd"><Icon name="gavel" /> รายงาน C-Suite ต่อ CEO</div>
       {csuiteMsg && <div className="cs-msg">{csuiteMsg}</div>}
       <div className="cs-grid">
         {/* CFO */}

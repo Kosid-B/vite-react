@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Icon } from './Icon';
 import type { AppData } from '../types';
 import {
   currentStage, STAGE_PLANS, SKILL_PACKS, COMPETITORS, OUR_EDGE, PROMOTIONS,
@@ -79,7 +80,7 @@ export default function SkillInvestmentPlan({ data, onUpdate }: { data: AppData;
 
   return (
     <section className="ai-panel sip" style={{ marginTop: 16 }}>
-      <div className="ai-panel-hd">🎓 HRD เสนอทักษะตามช่วงการเติบโต + ราคา ({AIFLOW_TOTAL} ทักษะในคลัง)</div>
+      <div className="ai-panel-hd"><Icon name="learn" /> HRD เสนอทักษะตามช่วงการเติบโต + ราคา ({AIFLOW_TOTAL} ทักษะในคลัง)</div>
       <div className="sip-cur">ช่วงปัจจุบัน: <b>{stage.badge} {stage.label}</b> — {stage.focus}</div>
 
       <div className="sip-tabs">

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Icon } from './Icon';
 import {
   SYSTEM_INTEGRATIONS, USER_INTEGRATIONS,
   getIntegrationStatus, saveIntegration, disconnectIntegration, type IntegrationProvider,
@@ -57,10 +58,10 @@ export default function Integrations({ wsId, data }: { wsId: string | null; data
 
   return (
     <section className="ai-panel intg" style={{ marginTop: 16 }}>
-      <div className="ai-panel-hd">🔌 การเชื่อมต่อเครื่องมือ</div>
+      <div className="ai-panel-hd"><Icon name="plug" /> การเชื่อมต่อเครื่องมือ</div>
 
       {/* ระบบดูแลให้ */}
-      <div className="intg-group">⚙️ ระบบดูแลให้ · พร้อมใช้ทันที <span>(ไม่ต้องตั้งค่าอะไร)</span></div>
+      <div className="intg-group"><Icon name="gear" /> ระบบดูแลให้ · พร้อมใช้ทันที <span>(ไม่ต้องตั้งค่าอะไร)</span></div>
       <div className="intg-list">
         {SYSTEM_INTEGRATIONS.map(it => (
           <div key={it.id} className="intg-row system">
@@ -75,7 +76,7 @@ export default function Integrations({ wsId, data }: { wsId: string | null; data
       </div>
 
       {/* เชื่อมบัญชีของคุณ */}
-      <div className="intg-group" style={{ marginTop: 14 }}>🔗 เชื่อมบัญชีของคุณ <span>(ไม่บังคับ — บัญชี/ข้อมูลเป็นของคุณ)</span></div>
+      <div className="intg-group" style={{ marginTop: 14 }}><Icon name="link" /> เชื่อมบัญชีของคุณ <span>(ไม่บังคับ — บัญชี/ข้อมูลเป็นของคุณ)</span></div>
       <div className="intg-list">
         {USER_INTEGRATIONS.map(it => {
           const on = status[it.id];
@@ -101,15 +102,15 @@ export default function Integrations({ wsId, data }: { wsId: string | null; data
 
               {on && !soon && isSheets && (
                 <div className="intg-note ok">
-                  ✅ เชื่อม Google Sheets แล้ว
+                  <Icon name="checkCircle" /> เชื่อม Google Sheets แล้ว
                   {data && (
-                    <button className="intg-sync" onClick={syncOps} disabled={busy}>📊 ส่งสรุปผลงานลงชีต</button>
+                    <button className="intg-sync" onClick={syncOps} disabled={busy}><Icon name="chart" /> ส่งสรุปผลงานลงชีต</button>
                   )}
                   {syncMsg && <div className="intg-msg">{syncMsg}</div>}
                 </div>
               )}
               {on && !soon && !isSheets && (
-                <div className="intg-note ok">✅ เชื่อมบัญชีแล้ว — ระบบตอบ/ส่งอัตโนมัติกำลังเปิดใช้เร็วๆ นี้</div>
+                <div className="intg-note ok"><Icon name="checkCircle" /> เชื่อมบัญชีแล้ว — ระบบตอบ/ส่งอัตโนมัติกำลังเปิดใช้เร็วๆ นี้</div>
               )}
 
               {open === it.id && !on && !isSheets && (
@@ -121,7 +122,7 @@ export default function Integrations({ wsId, data }: { wsId: string | null; data
                         onChange={e => setForm(v => ({ ...v, [f.key]: e.target.value }))} spellCheck={false} />
                     </label>
                   ))}
-                  <div className="intg-help">🔒 เก็บแยกปลอดภัยเฉพาะบริษัทคุณ (ไม่อยู่ในข้อมูลที่ซิงก์ · เข้าถึงได้เฉพาะสมาชิกบริษัทคุณ) · {it.help}</div>
+                  <div className="intg-help"><Icon name="lock" /> เก็บแยกปลอดภัยเฉพาะบริษัทคุณ (ไม่อยู่ในข้อมูลที่ซิงก์ · เข้าถึงได้เฉพาะสมาชิกบริษัทคุณ) · {it.help}</div>
                   {msg && <div className="intg-msg">{msg}</div>}
                   <button className="intg-save" onClick={() => connect(it.id)} disabled={busy}>{busy ? 'กำลังเชื่อม…' : 'บันทึกการเชื่อมต่อ'}</button>
                 </div>
