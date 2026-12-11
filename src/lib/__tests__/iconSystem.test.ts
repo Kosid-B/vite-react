@@ -5,8 +5,10 @@ import { join } from 'node:path';
 /**
  * ด่านของ "ระบบไอคอน" — ขั้น ① ของงาน UX (8 ธ.ค. 2569)
  *
- * 🔴 ปัญหาที่วัดได้ก่อนเริ่ม: ทั้งรีโปมี emoji 1,848 จุด แต่มี <svg> แค่ 44
- *    ⇒ "ไอคอน" ของเราคือ emoji ซึ่งคุมรูป/สี/ขนาดไม่ได้ และ screen reader อ่านออกเสียง
+ * 🔁 **ตัวเลขแก้แล้ว 11 ธ.ค. 2569** — เดิมเขียน "emoji 1,848 จุด · <svg> แค่ 44" ซึ่งผิด
+ *    (นับบรรทัดไม่ใช่จำนวนครั้ง · และ Sidebar ใช้ inline <svg> มาก่อนแล้ว 34 จาก 53)
+ * 🟢 นับใหม่: emoji ทุกที่ **3,978** · เฉพาะที่เรนเดอร์ออกจอ (JSX text) **929** · <svg> **53**
+ *    ⇒ "ไอคอน" ในหน้าเนื้อหาคือ emoji ซึ่งคุมรูป/สี/ขนาดไม่ได้ และ screen reader อ่านออกเสียง
  *
  * ด่านนี้เฝ้า 3 อย่างที่พังเงียบได้:
  *   ① `Icon.tsx` แอบเขียนสีตายตัว ⇒ ชนธีม (GOTCHA #4b: เข้มบนเข้ม contrast 1.00)
@@ -28,6 +30,14 @@ const MIGRATED: ReadonlyArray<readonly [string, string]> = [
   ['src/components/SkillInvestmentPlan.tsx', read('src/components/SkillInvestmentPlan.tsx')],
   ['src/components/CSuiteReports.tsx', read('src/components/CSuiteReports.tsx')],
 ];
+
+/**
+ * ไฟล์ที่ย้ายแล้วแต่ **มี inline <svg> อยู่ก่อน** ⇒ เข้ากฎ "ห้ามมี <svg> เอง" ไม่ได้
+ * 🔴 ไม่ลดเกณฑ์ของ MIGRATED — แยกรายการ เพราะเงื่อนไขของมันคนละชุดจริง
+ *    `Sidebar.tsx` มี inline <svg> 34 ตัวมาตั้งแต่ก่อนระบบไอคอน (ไอคอนเมนูเดิม)
+ *    ที่ต้องเฝ้าในไฟล์นี้คือ **ป้ายเมนูและไอคอนล็อกต้องไม่เป็น emoji**
+ */
+const SIDEBAR = read('src/components/Sidebar.tsx');
 
 /** ตัดคอมเมนต์ออก — เอกสารพูดถึง emoji/สีได้ แต่โค้ดห้ามใช้ */
 function codeOnly(src: string): string {
@@ -94,7 +104,7 @@ describe('ระบบไอคอน — Icon.tsx', () => {
 
   it('ทุกไอคอนที่ประกาศ มีหน้าจอเรียกใช้จริง — ห้ามมีไอคอนตาย', () => {
     const names = iconNamesFromUnion(ICON_SRC);
-    const callers = MIGRATED.map(([, src]) => src).join('\n');
+    const callers = [...MIGRATED.map(([, src]) => src), SIDEBAR].join('\n');
     const unused = names.filter((n) => !callers.includes(`name="${n}"`));
     expect(unused, `ไอคอนที่ประกาศแล้วไม่มีใครเรียก: ${unused.join(', ')}`).toEqual([]);
   });
@@ -139,5 +149,43 @@ describe('ระบบไอคอน — หน้าจอที่ย้า�
     //    เป็น emoji ด้วย — ซึ่งไม่ใช่: ลูกศรข้อความแสดงผลเหมือนกันทุกเครื่อง ไม่ต้องแทนด้วยไอคอน
     //    ⇒ ด่านนี้จึงไม่นับช่วง U+2190–U+21FF (บทเรียนเดียวกับ ledger #43: เลขนี้วัดของจริง หรือวัดบั๊กของเครื่องมือวัด)
     expect(count).toBe(38);
+  });
+});
+
+/**
+ * เมนูข้าง — อยู่ **ทุกจอของผู้ใช้ทุกคน** ⇒ ความไม่สม่ำเสมอที่นี่เห็นบ่อยที่สุดในแอป
+ * วัดก่อนขั้น ④ (11 ธ.ค. 2569): 14 เมนูไม่มี emoji แต่ 3 เมนูยังมี (🏙️ 💓 🤝)
+ *   และ `🔒` ถูกเขียนซ้ำ **14 จุด** ในคลาส `.nav-lock`
+ */
+describe('ระบบไอคอน — เมนูข้าง (Sidebar)', () => {
+  it('ป้ายเมนูทุกอันไม่มี emoji เหลืออยู่', () => {
+    // 🔴 ต้องกรองบรรทัดจากซอร์ส **ก่อน** ตัด string literal — ชื่อคลาสอยู่ใน
+    //    `className="nav-item"` ซึ่งเป็น string literal เอง ⇒ ตัดก่อนแล้วจะกรองไม่เจออะไรเลย
+    //    (เจอจริงรอบนี้: ด่านผ่านเพราะไม่มีบรรทัดให้ตรวจ — ตระกูลเดียวกับ ledger #43)
+    const lines = codeOnly(SIDEBAR)
+      .split('\n')
+      .filter((l) => /nav-label|nav-item|focus-eyebrow|focus-unlock/.test(l));
+    expect(lines.length, 'กรองบรรทัดเมนูไม่เจอ = ด่านไม่ได้ตรวจอะไร').toBeGreaterThanOrEqual(10);
+    // 🔴 `✦` (U+2726) เป็น **สัญลักษณ์ตัวพิมพ์ ไม่ใช่ emoji** — แสดงผลเหมือนกันทุกเครื่อง
+    //    ไม่มีสีของตัวเอง และ screen reader ไม่อ่านชื่อมัน ⇒ ไม่ต้องแทนด้วยไอคอน
+    //    (เหตุผลเดียวกับลูกศร `→` ที่บันทึกไว้ในด่าน AICompany ด้านบน)
+    //    ⚠️ ยกเว้นเฉพาะด่านนี้ ไม่แก้ `EMOJI` ส่วนกลาง เพราะมันล็อกเลข 38 ของ AICompany อยู่
+    const TYPOGRAPHIC = /[\u2726\u2727]/g;
+    const dirty = lines
+      .map((l) => ({ raw: l, bare: stripStringLiterals(l).replace(TYPOGRAPHIC, '') }))
+      .filter((x) => EMOJI.test(x.bare))
+      .map((x) => x.raw.trim());
+    expect(dirty, `ป้ายเมนูยังมี emoji:\n${dirty.join('\n')}`).toEqual([]);
+  });
+
+  it('ไอคอนล็อกใช้ <Icon> ทุกจุด ไม่ใช่ emoji — และมีคำอ่าน เพราะมันอยู่เดี่ยว ๆ', () => {
+    const code = codeOnly(SIDEBAR);
+    expect(code).not.toMatch(/nav-lock">🔒/);
+    const locks = code.match(/className="nav-lock"><Icon name="lock" label="[^"]+"/g) ?? [];
+    expect(locks.length, 'ทุก .nav-lock ต้องเป็น <Icon name="lock"> ที่มี label').toBeGreaterThanOrEqual(14);
+  });
+
+  it('เรียก Icon จากแหล่งเดียวกับที่เหลือ', () => {
+    expect(SIDEBAR).toMatch(/from '\.\/Icon'/);
   });
 });
