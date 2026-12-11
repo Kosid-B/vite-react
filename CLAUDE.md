@@ -433,6 +433,17 @@ CEO AI Thailand (ผลิตภัณฑ์ · Growth & Technology Engine) — 
 🚦 **ด่านเดียวก่อน commit ทุกครั้ง = `npm run ci`** (= `lint && build && test:run` — ขั้นเดียวกับที่ CI รันจริง)
    ห้ามพูดว่า "เทสต์ผ่าน" ถ้ารันแค่ `vitest`/`typecheck` — **`lint` คือขั้นที่ถูกลืมจนแดงติดกัน 54 รอบ 3 วัน** (ledger #36)
    และห้ามพูดว่า "เสร็จ" ถ้ายังไม่ได้เปิดดูผล CI รอบล่าสุดด้วยตาตัวเอง — เจ้าของไม่ควรต้องถ่ายภาพหน้าจอมาบอกเรา
+🔴 **`neutral` ≠ `success` — ด่านที่ "ไม่ได้ตรวจ" หน้าตาเหมือนด่านที่ "ตรวจแล้วผ่าน"** (9 ธ.ค. 2569 · ledger #118)
+   นับเป็นผ่านได้แค่ **`success`** · `neutral`/`skipped`/`cancelled` = **ยังไม่มีใครตรวจ** ห้ามอ่านว่าผ่าน
+   เกิดจริงบน PR #480: `GitGuardian Security Checks` = **`neutral`** · เหตุผลอยู่ใน `output.summary`:
+   *"Pull request too large to scan… to preserve the GitHub API rate limit budget shared with the rest of your organization"*
+   ⇒ **ด่านที่เคยจับ JWT ของผมได้ (ledger #96) ไม่ได้ทำงาน และไม่ได้แดงให้เห็น**
+   🔑 อ่านผลด่านด้วยคำสั่งนี้ ห้ามนับจาก "ไม่มีสีแดงบนหน้า PR":
+   `gh api repos/Kosid-B/vite-react/commits/<sha>/check-runs --jq '.check_runs[]|{name,conclusion,title:.output.title}'`
+   ⚠️ **ห้ามแก้ด้วยการยอมรับ `neutral` เป็นผ่าน** — ที่ถูกคือ **บอกชัดว่าตัวไหนไม่ได้ตรวจ แล้วให้เจ้าของตัดสิน**
+      (รอบที่เกิด: gitleaks ยัง `success` ⇒ ความคุ้มกันเรื่อง secret ไม่เป็นศูนย์ แต่ **ไม่ครบตามที่ตั้งไว้**)
+   🔴 สาเหตุที่ GitGuardian บอกว่า diff ใหญ่ **ตรวจจากเซสชันไม่ได้** — เป็นได้ทั้งขนาด diff เทียบ default branch
+      ที่ถูกทับ หรือโควตา API ขององค์กร ⇒ เขียนว่า **ตรวจไม่ได้** ห้ามเดาเหตุ
    กลไก: `ciGate.test.ts` อ่าน **`ci.yml` และ `cloudflare-deploy.yml` ตัวจริง** ⇒ ขั้นใหม่ที่ไม่อยู่ใน `npm run ci` = แดงทันที
 🔒 **`cloudflare-deploy.yml` มีขั้น `lint` แล้ว (22 ส.ค. 2569 · ห้ามลบ)** — เดิมรันแค่ `build` ⇒ ของที่ lint ไม่ผ่านขึ้น production ได้
    นั่นคือเหตุผลที่ CI แดง 54 รอบโดย**ไม่มีอาการอะไรให้สังเกต** (deploy ยังเขียวตลอด = CI ที่แดงไม่ได้กั้นอะไรเลย)
@@ -1372,7 +1383,7 @@ const SERPER_KEY = Deno.env.get('SERPER_API_KEY') ?? '';
 | แก้ค่าตั้งรีโป (default branch · branch protection ฯลฯ) | `gh api repos/… --method PATCH` → **403 "Repository settings writes are not permitted through this proxy."** | **proxy ปฏิเสธ ไม่ใช่สิทธิ์ token** ⇒ เปลี่ยน/เพิ่มสิทธิ์ token **ไม่ช่วย** | เจ้าของทำบน github.com เท่านั้น |
 | สั่งรัน workflow เอง | `POST …/actions/workflows/<f>/dispatches` → **403 Resource not accessible by integration** | token ไม่มี `actions: write` (เจอซ้ำทั้งทาง MCP และ `gh api`) | เจ้าของกด Actions → Run workflow |
 | deploy Cloudflare ตรง | `wrangler whoami` → **not authenticated** · `env` ไม่มีตัวแปร Cloudflare | `CLOUDFLARE_API_TOKEN` เป็น **GitHub secret** อยู่ฝั่ง Actions ไม่ได้ส่งเข้าเซสชัน | ให้ workflow deploy · หรือเจ้าของรัน `npm run ci && npx wrangler deploy` |
-| อ่าน/แก้ Vercel project ที่ connection ไม่ครอบ | `get_project` → **404** (ทั้ง `ceo-ai-marketing-os` และ `vite-react-h77d`) | สิทธิ์ของ connection เห็นแค่ 5 project | payload ของ Vercel bot บน PR (ledger #116) · หรือเจ้าของขยายสิทธิ์ connection |
+| อ่าน/แก้ Vercel project ที่ connection ไม่ครอบ | `get_project` → **404 ทั้งโดย `projectId` และโดย **ชื่อ**** (ทั้ง `ceo-ai-marketing-os` และ `vite-react-h77d`) · `env VERCEL*` = **0** · ไม่มี `vercel` CLI ใน `node_modules` | สิทธิ์ของ connection เห็นแค่ 5 project · ไม่มี token สำรองให้ CLI ใช้ (ล็อกอินต้องเปิดเบราว์เซอร์) | **commit statuses / GitHub Deployments** (ดูบล็อก Deploy Flow) · หรือเจ้าของขยายสิทธิ์ connection |
 | เปิดหน้าเว็บ vercel.com | `curl https://vercel.com/docs/…` → **http=000 bytes=0** | proxy บล็อกโฮสต์ | `search_vercel_documentation` ของ Vercel MCP (ได้ทั้งคำสั่งและกติกา exit code) |
 🔴 **ของที่ปิดอยู่แต่ไม่ใช่ข้อจำกัดของเซสชัน — ปิดเหมือนกันสำหรับเจ้าของด้วย**
    `cloudflare-deploy.yml` มี **`state: deleted`** (`gh api …/actions/workflows/cloudflare-deploy.yml`
@@ -1459,7 +1470,15 @@ Vercel: PR preview อัตโนมัติ (*.vercel.app เท่านั�
        ⇒ **Error ทุก PR โดยไม่เกี่ยวกับโค้ด**
      ⇒ เห็น Vercel บน PR ให้ดูก่อนว่าเป็น project ไหน · รายละเอียด + คำสั่งตัดลิงก์อยู่ใน Secrets Map
      🔴 **บทเรียนซ้ำรอบที่สองในวันเดียว (ledger #116)**: ตัวที่ 3 นี้ connection ก็มองไม่เห็นเหมือนตัวที่ 2
-        ⇒ **จำนวน project ที่ผูกกับรีโป อ่านจาก payload ของ Vercel bot บน PR เท่านั้น** ห้ามอ่านจาก `list_projects`
+        ⇒ **ห้ามอ่านจำนวน project ที่ผูกกับรีโปจาก `list_projects`** — มันเห็นเท่าที่สิทธิ์ connection ให้
+     🔬 🔁 **วิธีที่ถูกและถูกกว่าเดิม (แก้ 8 ธ.ค. 69 · เคยเขียนว่า "อ่านจาก payload ของ Vercel bot บน PR เท่านั้น")**
+        **ไม่ต้องเปิด PR** — Vercel ส่งสัญญาณกลับมาที่ GitHub สองทาง อ่านได้ตรง ๆ จาก commit ล่าสุดของ branch:
+        · `gh api repos/Kosid-B/vite-react/commits/<sha>/status` → status ชื่อ **`Vercel – <project>`** ต่อ project
+        · `gh api repos/Kosid-B/vite-react/deployments` → `environment` = **`Preview – <project>`** · `creator` = `vercel[bot]`
+        ค่าตั้งต้นที่วัดจริงบน `6e750cc6` (8 ธ.ค. 13:33): **3 ตัว** — `ceo-ai-marketing-os` failure ·
+        `vite-react` success · `vite-react-h77d` success
+        🔴 **ต้องเป็นคอมมิตที่ push ใหม่เท่านั้น** — ของเก่าถือผลเดิมไว้ตลอด ⇒ **"ไม่มี deployment ใหม่" ≠ "ตัดลิงก์แล้ว"**
+           ถ้าไม่มีใคร push ก็ไม่มีอะไรให้ทดสอบ (`zeroIsNotProof` ข้อเดียวกับ ledger #113)
 ```
 
 ## Email / DNS (ceoaithailand.org)
