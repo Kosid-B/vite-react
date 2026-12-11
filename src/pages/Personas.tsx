@@ -1,4 +1,5 @@
 import type { AppData, Persona } from '../types';
+import LawsHint from '../components/LawsHint';
 
 interface Props {
   data: AppData;
@@ -12,6 +13,10 @@ const P_SECTIONS: { key: keyof Pick<Persona, 'goal' | 'fear' | 'search' | 'actio
   { key: 'action', hd: 'พฤติกรรมในกระบวนการ', color: '#1c1814' },
 ];
 
+const LAWS = [
+  { name: 'Serial Position', desc: 'ต้น-ท้ายของลิสต์จำได้ดีที่สุด → quote อยู่บนสุด' },
+  { name: "Miller's Law", desc: 'แต่ละ section ≤ 4 รายการ ไม่ล้น working memory' },
+];
 export default function Personas({ data, onUpdate }: Props) {
   function saveField(pi: number, field: keyof Persona, value: string) {
     const personas = data.personas.map((p, i) => i === pi ? { ...p, [field]: value } : p);
@@ -43,8 +48,7 @@ export default function Personas({ data, onUpdate }: Props) {
         <div className="page-title">Personas</div>
         <div className="page-meta">
           <span className="meta-chip">3 Stakeholders</span>
-          <span className="law-badge" data-tip={"Serial Position Effect: quote อยู่ด้านบน\nสุดของ card เพราะจำได้ดีที่สุด"}>Serial Position</span>
-          <span className="law-badge" data-tip={"Miller's Law: แต่ละ section ≤ 4 items\nไม่ล้น working memory ของผู้อ่าน"}>Miller's Law</span>
+          <LawsHint laws={LAWS} />
         </div>
       </div>
       <div className="persona-grid">

@@ -164,45 +164,49 @@ body {
 .btn-export:hover { background: #ad3e22; }
 .btn-export:active { transform: scale(.98); }
 
-/* UX LAW BADGE */
-.law-badge {
+/* LAWS OF UX HINT (collapsed) */
+.laws-hint { position: relative; display: inline-flex; }
+.laws-hint-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: .04em;
-  padding: 2px 7px;
-  border-radius: 10px;
-  background: var(--cream2);
+  gap: 3px;
+  padding: 2px 7px 2px 5px;
+  border-radius: 12px;
+  background: var(--white);
+  border: 1px solid var(--sand);
   color: var(--ink3);
-  border: 1px solid var(--cream3);
-  cursor: default;
-  position: relative;
-  user-select: none;
+  cursor: pointer;
+  line-height: 1;
+  transition: background .15s, color .15s, border-color .15s;
 }
-.law-badge::after {
-  content: attr(data-tip);
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
+.laws-hint-btn:hover, .laws-hint-btn.active {
   background: var(--ink);
+  border-color: var(--ink);
   color: #fff;
-  font-size: 11px;
-  font-weight: 400;
-  padding: 6px 10px;
-  border-radius: 6px;
-  white-space: pre-wrap;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity .2s;
-  z-index: 200;
-  max-width: 240px;
-  text-align: left;
-  line-height: 1.5;
 }
-.law-badge:hover::after { opacity: 1; }
+.laws-hint-count { font-size: 10.5px; font-weight: 600; letter-spacing: .02em; }
+.laws-hint-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 300;
+  width: 290px;
+  background: var(--white);
+  border: 1px solid var(--sand);
+  border-radius: var(--r-lg);
+  box-shadow: 0 8px 24px rgba(28,24,20,.14);
+  padding: 12px 14px;
+  text-align: left;
+}
+.laws-hint-pop-hd {
+  font-size: 10px; font-weight: 600; letter-spacing: .07em;
+  text-transform: uppercase; color: var(--ink3);
+  margin-bottom: 8px;
+}
+.laws-hint-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.laws-hint-list li { display: flex; flex-direction: column; gap: 1px; }
+.laws-hint-list b { font-size: 11.5px; font-weight: 600; color: var(--ink); }
+.laws-hint-list span { font-size: 11px; color: var(--ink3); line-height: 1.45; }
 
 /* MAIN */
 .main {
@@ -659,52 +663,6 @@ body {
 }
 .celebration-sub { font-size: 13px; color: var(--ink3); }
 
-/* LAWS LEGEND */
-.laws-legend {
-  background: var(--white);
-  border: 1px solid var(--sand);
-  border-radius: var(--r-lg);
-  padding: 16px 20px;
-  margin-bottom: 24px;
-  box-shadow: var(--shadow-sm);
-}
-.laws-legend-title {
-  font-size: 11px; font-weight: 600; letter-spacing: .07em;
-  text-transform: uppercase; color: var(--ink3);
-  margin-bottom: 12px;
-  display: flex; align-items: center; gap: 8px;
-}
-.laws-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.law-pill {
-  display: flex; flex-direction: column; gap: 2px;
-  padding: 8px 10px;
-  background: var(--cream);
-  border-radius: var(--r);
-  border: 1px solid var(--cream3);
-  cursor: default; position: relative;
-}
-.law-pill-name { font-size: 11px; font-weight: 600; color: var(--ink); }
-.law-pill-desc { font-size: 10.5px; color: var(--ink3); line-height: 1.4; }
-.law-pill::after {
-  content: attr(data-example);
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 0;
-  background: var(--ink);
-  color: #fff;
-  font-size: 11px;
-  padding: 7px 10px;
-  border-radius: 6px;
-  white-space: pre-wrap;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity .2s;
-  z-index: 300;
-  max-width: 220px;
-  line-height: 1.5;
-}
-.law-pill:hover::after { opacity: 1; }
-
 /* FOCUS */
 input:focus, textarea:focus {
   outline: 2px solid rgba(196,75,43,.3);
@@ -959,7 +917,7 @@ input:focus, textarea:focus {
 
 /* PRINT */
 @media print {
-  .sidebar, .add-row, .ji-del, .p-item-del, .cp-item-del, .toast, .laws-legend { display: none !important; }
+  .sidebar, .add-row, .ji-del, .p-item-del, .cp-item-del, .toast, .laws-hint { display: none !important; }
   .main { margin-left: 0; padding: 20px; }
   .persona-grid { grid-template-columns: 1fr 1fr; }
   .cp-grid { grid-template-columns: 1fr 1fr; }

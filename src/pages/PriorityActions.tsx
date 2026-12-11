@@ -1,12 +1,19 @@
 import { useEffect } from 'react';
 import type { AppData } from '../types';
 import { autoH } from '../utils';
+import LawsHint from '../components/LawsHint';
 
 interface Props {
   data: AppData;
   onUpdate: (data: AppData) => void;
 }
 
+const LAWS = [
+  { name: 'Zeigarnik Effect', desc: 'งานที่ยังไม่เสร็จดึงความสนใจมากกว่า' },
+  { name: 'Goal-Gradient', desc: 'Progress bar ทำให้อยากทำให้จบ' },
+  { name: 'Peak-End Rule', desc: 'ทำครบแล้วมี celebration moment ที่น่าจดจำ' },
+  { name: "Fitts's Law", desc: 'Checkbox 32px คลิกง่าย ไม่พลาด' },
+];
 export default function PriorityActions({ data, onUpdate }: Props) {
   const done = data.actions.filter(a => a.done).length;
   const total = data.actions.length;
@@ -30,10 +37,7 @@ export default function PriorityActions({ data, onUpdate }: Props) {
         <div className="page-title">Priority Actions</div>
         <div className="page-meta">
           <span className="meta-chip">เรียงจาก Impact สูงสุด</span>
-          <span className="law-badge" data-tip={"Zeigarnik Effect: งานที่ยังไม่เสร็จ\nดึงความสนใจมากกว่างานที่เสร็จแล้ว"}>Zeigarnik Effect</span>
-          <span className="law-badge" data-tip={"Goal-Gradient Effect: Progress bar\nทำให้อยากทำให้เสร็จเร็วขึ้น"}>Goal-Gradient</span>
-          <span className="law-badge" data-tip={"Peak-End Rule: เมื่อทำครบ 6 ข้อ\nจะมี celebration moment ที่น่าจดจำ"}>Peak-End Rule</span>
-          <span className="law-badge" data-tip={"Fitts's Law: checkbox 32px\nคลิกได้ง่าย ไม่พลาด"}>Fitts's Law</span>
+          <LawsHint laws={LAWS} />
         </div>
       </div>
       <div className="progress-header">
