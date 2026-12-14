@@ -754,6 +754,11 @@ GA4                 : G-CHJ99RY1Q1 (ใส่ใน index.html แล้ว)
 - **Local mode** (ไม่มี `.env`): ข้อมูลเก็บใน `localStorage`, ไม่ต้อง login, plan = Scale (full access)
 - **Production mode** (มี `VITE_SUPABASE_URL`): ต้อง login, sync ขึ้น Supabase, plan บังคับใช้
 - **ห้ามสร้าง `.env` ใน repo** — ตั้งผ่าน GitHub Secrets เท่านั้น
+- 🔴 **ของที่นอนในโฟลเดอร์เจ้าของ ห้ามขึ้นรีโป public** (`.gitignore` · ลงจริง 14 ธ.ค. 69 · ค้างบน branch มาตั้งแต่ 20 พ.ย.)
+  กัน: `QR*.png` (**QR รับเงินผูกบัญชี K BIZ จริง** ⇒ ขึ้น public = สวมรอยได้) · `backup-*.json` · `*batchinput.jsonl` · `*.mp4`/`*.mov` · `image-*.png` · `/reference/` `/การตลาด/` `/งานแก้ไข/` `/แผนการตลาด*.docx`
+  ⚠️ **กันแค่ "เผลอ commit" ไม่ได้ย้ายไฟล์ออกจากเครื่อง** — และทำให้มันหายจาก `git status` ด้วย ⇒ ตรวจของจริงด้วย `Get-ChildItem -Force`
+  🔴 **ตัดสินว่า "ถูกกันไหม" ด้วย exit code ของ `git check-ignore -q` เท่านั้น** — `-v` พิมพ์กฎที่แมตช์ **รวมกฎยกเว้น (`!…`)** ⇒ "มี output" ≠ "ถูกกัน" (ledger #122)
+  กลไก: `gitignoreContract.test.ts` (24) — เรียก `git` ตัวจริง · 13 ชื่อไฟล์ต้องถูกกัน · 7 ของจริงต้องไม่ถูกกัน · **ไฟล์ที่ track ทั้งรีโปต้องไม่เข้าข่าย ignore** · ยืนยันแดงจริง 5 แบบ
 
 ## ⚠️ Lessons Learned — Layout/UX gotchas (กันพลาดซ้ำ)
 ```
