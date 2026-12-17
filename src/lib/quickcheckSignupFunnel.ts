@@ -20,6 +20,8 @@ export function trackQuickcheckStep(step: Step) {
     const key = `ceo_ai_quickcheck_funnel_${step}`;
     if (sessionStorage.getItem(key)) return;
     sessionStorage.setItem(key, '1');
+    // quickcheck_funnel_landing_view, quickcheck_funnel_calculated,
+    // quickcheck_funnel_signup_form_open, quickcheck_funnel_signup_success
     track(`quickcheck_funnel_${step}`);
   } catch { /* Measurement must not block signup. */ }
 }
