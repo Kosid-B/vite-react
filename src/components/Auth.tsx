@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { BRAND, COMPANY, AUTH } from '../config';
 import { track } from '../lib/analytics';
+import { completeQuickcheckSignup, rememberQuickcheckSignup, trackQuickcheckStep } from '../lib/quickcheckSignupFunnel';
 import LegalLinks from './LegalLinks';
 import { pickNudgeVariant, buildNudge } from '../lib/authNudge';
 import AuthNudge from './AuthNudge';
@@ -35,8 +36,8 @@ function toE164Thai(raw: string): string | null {
   return null;
 }
 
-export default function Auth({ onBack }: { onBack?: () => void } = {}) {
-  const [mode, setMode] = useState<Mode>('signin');
+export default function Auth({ onBack, quickcheckSignup = false }: { onBack?: () => void; quickcheckSignup?: boolean } = {}) {
+  const [mode, setMode] = useState<Mode>(quickcheckSignup ? 'signup' : 'signin');
   const [method, setMethod] = useState<Method>('email');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -52,6 +53,12 @@ export default function Auth({ onBack }: { onBack?: () => void } = {}) {
   const variant = useMemo(() => pickNudgeVariant(Math.floor(Date.now() / 86400000)), []);
   const nudge = useMemo(() => buildNudge(variant), [variant]);
   useEffect(() => { track('nudge_shown', { variant }); }, [variant]);
+
+  useEffect(() => {
+    if (quickcheckSignup && mode === 'signup' && method === 'email' && !pendingConfirm) {
+      trackQuickcheckStep('signup_form_open');
+    }
+  }, [quickcheckSignup, mode, method, pendingConfirm]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -74,6 +81,10 @@ export default function Auth({ onBack }: { onBack?: () => void } = {}) {
             return;
           }
           throw error;
+        }
+        if (quickcheckSignup && data.user && (data.session || data.user.identities?.length)) {
+          rememberQuickcheckSignup(data.user.id);
+          if (data.session) completeQuickcheckSignup(data.session.user);
         }
         if (data.session) {
           // Confirm email ปิด → ล็อกอินทันที (App จับ session เอง) ไม่ต้องรออีเมล
@@ -225,7 +236,7 @@ export default function Auth({ onBack }: { onBack?: () => void } = {}) {
                 (จุดร่วงที่สองจากผลวัดจริง: กดปุ่มแล้วไม่สมัคร) */}
             {mode === 'signup' && (
               <div className="auth-expect">
-                กรอกแค่ <b>อีเมล + รหัสผ่าน</b> 2 ช่องเท่านั้น · ใช้งานได้ทันที ไม่ต้องรออนุมัติ<br />
+                กรอก <b>อีเมลและรหัสผ่าน</b> · หากได้รับอีเมลยืนยัน ให้กดลิงก์เพื่อเริ่มใช้งาน<br />
                 ไม่ต้องใช้บัตรเครดิต · ฟรี 15 วัน · ยกเลิกเมื่อไหร่ก็ได้
               </div>
             )}

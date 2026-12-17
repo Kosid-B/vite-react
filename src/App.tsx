@@ -42,6 +42,7 @@ import { isLineCallback, handleLineCallback } from './lib/lineLogin';
 import { isAdminEmail, INTEGRATIONS, THEME } from './config';
 import { readPendingHandoff, applyPendingHandoff } from './lib/handoffClient';
 import { readQuickDraft, draftToFinance, clearQuickDraft } from './lib/productQuickCheck';
+import { completeQuickcheckSignup } from './lib/quickcheckSignupFunnel';
 import LegalLinks from './components/LegalLinks';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -286,7 +287,9 @@ export default function App() {
   });
   // เข้ามาจาก marketing landing (`/?enter=auth|guest`) — init สถานะจาก query ตั้งแต่แรก (กันกระพริบ LandingPage)
   const entryParam = (() => { try { return new URLSearchParams(window.location.search).get('enter'); } catch { return null; } })();
-  const [showAuth, setShowAuth] = useState(entryParam === 'auth');
+  const [quickcheckSignup, setQuickcheckSignup] = useState(() =>
+    entryParam === 'signup' && new URLSearchParams(window.location.search).get('from') === 'quickcheck');
+  const [showAuth, setShowAuth] = useState(entryParam === 'auth' || entryParam === 'signup');
   /* 🔴 บั๊กจริง (พบ 19 ส.ค. 2569): `?enter=auth` ถูกอ่านอยู่ "ข้างใน" เงื่อนไข `!session`
    *    ⇒ ถ้าเบราว์เซอร์ยังมี session ค้างอยู่ ลิงก์สมัครสมาชิกจะ **เงียบสนิท** แล้วเด้งเข้า Dashboard
    *    ของบัญชีเดิม โดยไม่บอกสักคำว่าตอนนี้กำลังล็อกอินเป็นใคร
@@ -296,7 +299,7 @@ export default function App() {
   /* ⚠️ ต้องจำค่าไว้ตอน mount — `entryParam` อ่าน window.location.search สด ๆ ทุกครั้งที่ render
    *    และมี useEffect ล้าง query ทิ้งทันทีหลัง mount (ให้ URL สะอาด)
    *    ถ้าอ่านสดจะกลายเป็น null ในการ render ถัดไป → แถบเตือนหายไปเองก่อนผู้ใช้ทันอ่าน */
-  const [cameForAuth] = useState(entryParam === 'auth');
+  const [cameForAuth] = useState(entryParam === 'auth' || entryParam === 'signup');
   const [seenLanding, setSeenLanding] = useState(() => !!localStorage.getItem('ceo_ai_seen'));
   // Guest mode (ลองก่อนสมัคร) — เข้าแอปด้วย localStorage โดยไม่ต้อง login (ลด friction #1)
   const [guestMode, setGuestMode] = useState(() => localStorage.getItem('ceo_ai_guest') === '1' || entryParam === 'guest');
@@ -304,7 +307,14 @@ export default function App() {
   // เข้ามาแบบ guest จาก landing → persist + ล้าง query ให้ URL สะอาด · วัด funnel: visitor → เริ่ม guest
   useEffect(() => {
     if (entryParam === 'guest') { try { localStorage.setItem('ceo_ai_guest', '1'); } catch { /* noop */ } track('guest_start', { via: 'link' }); }
-    if (entryParam) { try { window.history.replaceState({}, '', window.location.pathname); } catch { /* noop */ } }
+    if (entryParam) {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('enter');
+        if (entryParam === 'signup') url.searchParams.delete('from');
+        window.history.replaceState({}, '', url);
+      } catch { /* noop */ }
+    }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // ออกจากโหมดทดลอง → ล้าง flag แล้วกลับไปหน้า Landing (กันคนติดอยู่ในโหมด guest ถาวร)
   const exitGuest = () => { try { localStorage.removeItem('ceo_ai_guest'); } catch { /* noop */ } track('guest_exit', {}); setShowAuth(false); setGuestMode(false); };
@@ -316,6 +326,10 @@ export default function App() {
   // ===== Supabase session + workspaces =====
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(!isSupabaseEnabled);
+  useEffect(() => {
+    if (session?.user) completeQuickcheckSignup(session.user);
+  }, [session?.user]);
+
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [activeWs, setActiveWs] = useState<string | null>(null);
 
@@ -688,9 +702,16 @@ export default function App() {
   // โหมด Supabase (production): ยังไม่ล็อกอิน → หน้า Landing สาธารณะเป็น "ด่านแรก" เสมอ
   // ไม่บังคับ login ทันที — กดปุ่ม "เริ่ม/เข้าระบบ" ค่อยไปหน้า Auth (login เป็นด่านที่สอง)
   if (isSupabaseEnabled && !session) {
-    if (showAuth) return <Auth onBack={() => setShowAuth(false)} />;
+    if (showAuth) return <Auth quickcheckSignup={quickcheckSignup} onBack={() => {
+      setQuickcheckSignup(false);
+      setShowAuth(false);
+    }} />;
     // ยังไม่กด "ลองก่อน" → หน้า Landing (มีปุ่มสมัคร + ปุ่มลองใช้เลยไม่ต้องสมัคร)
-    if (!guestMode) return <LandingPage onGetStarted={() => setShowAuth(true)} onTryGuest={startGuest} />;
+    if (!guestMode) return <LandingPage
+      onGetStarted={() => setShowAuth(true)}
+      onQuickcheckSignup={() => { setQuickcheckSignup(true); setShowAuth(true); }}
+      onTryGuest={startGuest}
+    />;
     // guest → ตกลงไปเรนเดอร์แอปด้านล่าง (ทดลองใช้ด้วย localStorage) พร้อมแบนเนอร์ชวนสมัคร
   }
 

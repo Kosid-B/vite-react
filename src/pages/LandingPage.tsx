@@ -42,6 +42,7 @@ import { readTheme, setTheme, nextTheme, themeIcon, themeLabel, type ThemeId } f
 
 interface Props {
   onGetStarted: () => void;
+  onQuickcheckSignup?: () => void;
   /** ลองใช้แอปทันทีโดยไม่ต้องสมัคร (guest mode) — ลด friction #1 */
   onTryGuest?: () => void;
   /** โหมดพรีวิว: สมาชิกที่ล็อกอินแล้วเปิดดูหน้าแนะนำ (เพื่อแชร์/แนะนำต่อ) → มีปุ่มกลับเข้าแอป */
@@ -199,7 +200,7 @@ const plans = [
   },
 ];
 
-export default function LandingPage({ onGetStarted, onTryGuest, onExitPreview }: Props) {
+export default function LandingPage({ onGetStarted, onQuickcheckSignup, onTryGuest, onExitPreview }: Props) {
   const [ctaHover, setCtaHover] = useState(false);
   // A/B holdout: กลุ่ม 'show' เห็น 2 ส่วนใหม่ (ลอง AI จริง + จัดการความกลัว AI) · 'control' ไม่เห็น → วัดผล conversion
   const abShowNew = useMemo(() => {
@@ -498,7 +499,7 @@ export default function LandingPage({ onGetStarted, onTryGuest, onExitPreview }:
           แต่ข้อมูลจริงของเราเอง: ผู้เข้าชม 72 คน **เลื่อนเกินครึ่งหน้าแค่ 2 คน (2.8%)**
           ⇒ เครื่องมือที่เป็นคุณค่าชิ้นแรกของเว็บ ถูก 97% ของคนที่มาไม่เคยเห็น
           ยืนยันด้วยการเดินระบบจริงบน iPhone 390px (ต้องเลื่อนผ่าน hero เต็มจอ + positioning ก่อน) */}
-      <div data-sec="quickcheck"><ProductQuickCheck onGetStarted={onGetStarted} /></div>
+      <div data-sec="quickcheck"><ProductQuickCheck onGetStarted={onQuickcheckSignup ?? onGetStarted} /></div>
 
       {/* 🔴 ย้ายลงมาจาก hero (20 ส.ค. 2569 — เจ้าของเลือกทางเลือก A)
           เดิม hero มี CTA ซ้อนกัน 3 ชั้น รวม 318px ⇒ ดันเครื่องคำนวณจมใต้ขอบจอ
