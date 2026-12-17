@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { LegalSection } from './pages/LegalPage';
 import { captureRefFromUrl } from './lib/referralClient';
 
@@ -40,11 +40,14 @@ function isLoggedOutHome(): boolean {
   } catch { return false; }
 }
 
-function pick() {
+function pick(quickcheckSignup: boolean, openQuickcheckSignup: (url: string) => void) {
   const p = window.location.pathname;
 
   // หน้าแรก `/` สำหรับผู้ยังไม่ล็อกอิน → marketing landing เบา (ตัด supabase ~44KB + index.css ~67KB)
-  if ((p === '/' || p === '') && isLoggedOutHome()) return <MarketingLanding />;
+  if ((p === '/' || p === '') && quickcheckSignup) return <App quickcheckEntry />;
+  if ((p === '/' || p === '') && isLoggedOutHome()) {
+    return <MarketingLanding openQuickcheckSignup={openQuickcheckSignup} />;
+  }
 
   // Marketplace สาธารณะ /b และ /b/<slug>
   if (p === '/b' || p === '/b/' || p.startsWith('/b/')) {
@@ -70,13 +73,30 @@ function pick() {
 }
 
 export default function Root() {
+  const [quickcheckSignup, setQuickcheckSignup] = useState(() =>
+    window.history.state?.quickcheckSignup === true);
+
+  useEffect(() => {
+    function onPopState() {
+      setQuickcheckSignup(window.history.state?.quickcheckSignup === true);
+    }
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  function openQuickcheckSignup(url: string) {
+    // Keep the current document alive so Google Analytics can flush its queued events.
+    window.history.pushState({ quickcheckSignup: true }, '', url);
+    setQuickcheckSignup(true);
+  }
+
   return (
     <Suspense fallback={
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#020617', color: '#64748b', fontFamily: 'Kanit, system-ui, sans-serif' }}>
         กำลังโหลด…
       </div>
     }>
-      {pick()}
+      {pick(quickcheckSignup, openQuickcheckSignup)}
     </Suspense>
   );
 }
