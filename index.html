@@ -15,7 +15,7 @@
 
     <!-- Primary Meta -->
     <title>CEO AI Thailand — AI Business Operating System สำหรับ SME ไทย</title>
-    <meta name="description" content="CEO AI Thailand ช่วย SME ไทยวางกลยุทธ์ธุรกิจ การตลาด คอนเทนต์ การวัดผล MIT 24 Steps และ Next Best Action ด้วย AI ในระบบเดียว — เริ่มฟรี พัฒนาโดยทีมที่ปรึกษา B.TC" />
+    <meta name="description" content="CEO AI Thailand ช่วยผู้เริ่มธุรกิจและ SME ไทยคำนวณต้นทุน กำไร และจุดคุ้มทุนฟรี ไม่ต้องสมัคร พร้อมวางแผนธุรกิจและการตลาดด้วย AI — พัฒนาโดย B.TC" />
     <meta name="keywords" content="CEO AI Thailand, AI สำหรับธุรกิจ, แผนธุรกิจ AI, ISO 9001 AI, บริษัท AI, SME ไทย, AI อัตโนมัติ" />
     <meta name="author" content="B. Training Consultant (Management Engineering and Agriculture) Co., Ltd." />
     <meta name="robots" content="index, follow" />
@@ -25,7 +25,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://ceoaithailand.org" />
     <meta property="og:title" content="CEO AI Thailand — AI Business Operating System สำหรับ SME ไทย" />
-    <meta property="og:description" content="CEO AI Thailand ช่วย SME ไทยวางกลยุทธ์ธุรกิจ การตลาด คอนเทนต์ การวัดผล MIT 24 Steps และ Next Best Action ด้วย AI ในระบบเดียว — เริ่มฟรี พัฒนาโดยทีมที่ปรึกษา B.TC" />
+    <meta property="og:description" content="CEO AI Thailand ช่วยผู้เริ่มธุรกิจและ SME ไทยคำนวณต้นทุน กำไร และจุดคุ้มทุนฟรี ไม่ต้องสมัคร พร้อมวางแผนธุรกิจและการตลาดด้วย AI — พัฒนาโดย B.TC" />
     <meta property="og:image" content="https://ceoaithailand.org/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -37,7 +37,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="https://ceoaithailand.org" />
     <meta name="twitter:title" content="CEO AI Thailand — AI Business Operating System สำหรับ SME ไทย" />
-    <meta name="twitter:description" content="CEO AI Thailand ช่วย SME ไทยวางกลยุทธ์ธุรกิจ การตลาด คอนเทนต์ การวัดผล MIT 24 Steps และ Next Best Action ด้วย AI ในระบบเดียว — เริ่มฟรี พัฒนาโดยทีมที่ปรึกษา B.TC" />
+    <meta name="twitter:description" content="CEO AI Thailand ช่วยผู้เริ่มธุรกิจและ SME ไทยคำนวณต้นทุน กำไร และจุดคุ้มทุนฟรี ไม่ต้องสมัคร พร้อมวางแผนธุรกิจและการตลาดด้วย AI — พัฒนาโดย B.TC" />
     <meta name="twitter:image" content="https://ceoaithailand.org/og-image.png" />
 
     <!-- Structured Data (Organization) -->
@@ -118,7 +118,11 @@
 
     <!-- Consent gate: ปิด Analytics จนกว่าผู้ใช้จะ "ยอมรับทั้งหมด" (PDPA/คุกกี้) -->
     <script>
-      try { if (localStorage.getItem('ceo_ai_cookie_consent') !== 'all') { window['ga-disable-G-CHJ99RY1Q1'] = true; } } catch (e) {}
+      window['ga-disable-G-CHJ99RY1Q1'] = true;
+      try {
+        var productionHost = location.hostname === 'ceoaithailand.org' || location.hostname === 'www.ceoaithailand.org';
+        window['ga-disable-G-CHJ99RY1Q1'] = !productionHost || localStorage.getItem('ceo_ai_cookie_consent') !== 'all';
+      } catch (e) {}
     </script>
     <!-- Google Analytics 4 — เลื่อนโหลด gtag/js (~80KB) ออกจากเส้นทางสำคัญ (requestIdleCallback)
          คำสั่ง gtag() บัฟเฟอร์ใน dataLayer ก่อน แล้วประมวลผลเมื่อ lib โหลดเสร็จ = ไม่เสียการวัดผล -->
@@ -133,7 +137,7 @@
         linker: { domains: ['b-tctraining.com', 'ceoaithailand.org'] }
       });
       (function(){
-        function loadGa(){ var s=document.createElement('script'); s.async=1; s.src='https://www.googletagmanager.com/gtag/js?id=G-CHJ99RY1Q1'; document.head.appendChild(s); }
+        function loadGa(){ if (!productionHost || window['ga-disable-G-CHJ99RY1Q1']) return; var s=document.createElement('script'); s.async=1; s.src='https://www.googletagmanager.com/gtag/js?id=G-CHJ99RY1Q1'; document.head.appendChild(s); }
         if ('requestIdleCallback' in window) requestIdleCallback(loadGa, { timeout: 4000 });
         else setTimeout(loadGa, 3000);
       })();
