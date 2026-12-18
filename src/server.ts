@@ -3,7 +3,7 @@
 import {
   storefrontSeo, directorySeo, directoryItemList, sitemapXml, jsonLdScript, llmsTxt, escapeHtml,
   homeSeo, aboutPageHtml, faqPageHtml, mit24PageHtml, skillsPageHtml, trustPageHtml, sellPageHtml, securityPageHtml, aggregateFromRatings,
-  blogIndexHtml, blogPostHtml, clientPageSeo,
+  blogIndexHtml, blogPostHtml, clientPageSeo, canonicalPublicRedirect,
   type SeoData, type SeoStorefront, type ReviewAggregate,
 } from './lib/seoData';
 
@@ -159,6 +159,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
   {
     const url = new URL(request.url);
     const origin = env.SITE_ORIGIN || url.origin;
+    const canonical = canonicalPublicRedirect(url, request.method);
+    if (canonical) return Response.redirect(canonical, 301);
 
     // Route /api/guest-ask → guest ลอง AI จริงก่อนสมัคร (DO เดียวร่วมกัน 'guest-pool' + cap ต่อ IP/วัน)
     // แก้ pain "คิดว่าต้องสมัครถึงใช้ AI ได้" — ให้เห็นค่าจริงก่อน แล้วค่อยชวนสมัคร
