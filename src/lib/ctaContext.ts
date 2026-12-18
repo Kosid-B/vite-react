@@ -65,6 +65,7 @@ export function ctaHref(origin: string, opts: { seg: HeroSeg; from: string; path
  * หลัก: **คำที่เขียนบนปุ่มต้องตรงกับสิ่งที่เจอหลังกด** — ไม่มีข้อยกเว้น
  */
 export const BLOG_TOOL_CTA: Record<string, string> = {
+  'start-business-2570-side-income': '/calc',
   'pricing-no-loss': '/calc',
   'ai-era-hardware-cost': '/calc',
   'palm-price-what-you-control': '/calc',
