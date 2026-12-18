@@ -27,7 +27,8 @@ Deno.serve(async (req) => {
     event = await config.stripe.webhooks.constructEventAsync(await req.text(), req.headers.get("stripe-signature") ?? "",
       config.signingSecret, undefined, cryptoProvider);
   } catch { return new Response("bad_signature", { status: 401 }); }
-  if (event.livemode !== config.livemode || (event.account && event.account !== config.account))
+  if (event.api_version !== "2025-01-27.acacia" || event.livemode !== config.livemode ||
+    (event.account && event.account !== config.account))
     return new Response("wrong_account_or_mode", { status: 400 });
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   try {
@@ -52,10 +53,14 @@ Deno.serve(async (req) => {
       if (!intent) return new Response("ignored", { status: 200 });
       if (intent.account_id !== config.account || intent.livemode !== config.livemode || sub.status !== "canceled" ||
         intent.subscription_id !== sub.id || intent.customer_id !== objectId(sub.customer)) throw new Error("subscription_mapping_mismatch");
-      const { error } = await admin.rpc("ceo_stripe_cancel_subscription", {
+      const { data: cancellation, error } = await admin.rpc("ceo_stripe_cancel_subscription", {
         p_intent: intent.id, p_subscription: sub.id, p_customer: objectId(sub.customer),
       });
       if (error) throw error;
+      if (cancellation === "canceled" && config.livemode) {
+        const { data: plan } = await admin.from("workspace_plan").select("plan").eq("workspace_id", intent.workspace_id).maybeSingle();
+        if (plan?.plan === "free") await notifyOwner(admin, intent, "แพ็ก CEO AI Thailand ถูกยกเลิกแล้ว", "แพ็กของคุณถูกยกเลิกและกลับสู่ Free แล้ว");
+      }
       return new Response("canceled", { status: 200 });
     }
 
@@ -98,7 +103,12 @@ Deno.serve(async (req) => {
     });
     if (error) throw error;
     if (data === "applied" && config.livemode) {
-      await recordPurchase(intent, invoice.id, invoice.amount_paid / 100);
+      await Promise.allSettled([
+        recordPurchase(intent, invoice.id, invoice.amount_paid / 100),
+        notifyOwner(admin, intent, "ยืนยันการชำระเงิน CEO AI Thailand",
+          "ชำระเงินสำเร็จ " + (invoice.amount_paid / 100).toLocaleString("th-TH") + " บาท แพ็ก " + intent.plan + " (" + intent.cycle + ") เปิดใช้งานแล้ว"),
+        sendMail("support@b-tctraining.com", "[CEO AI] Stripe invoice paid", "Invoice " + invoice.id + " paid: " + (invoice.amount_paid / 100) + " THB"),
+      ]);
     }
     return new Response(data === "duplicate" ? "duplicate" : "applied", { status: 200 });
   } catch {
@@ -123,4 +133,25 @@ async function recordPurchase(intent: Intent, invoiceId: string, value: number) 
       } }] }),
     });
   } catch { /* Entitlement is committed before optional analytics. */ }
+}
+
+async function notifyOwner(admin: Admin, intent: Intent, subject: string, body: string) {
+  try {
+    const { data: workspace } = await admin.from("workspaces").select("owner_id").eq("id", intent.workspace_id).maybeSingle();
+    if (workspace?.owner_id !== intent.owner_id) return;
+    const { data } = await admin.auth.admin.getUserById(intent.owner_id);
+    if (data?.user?.email) await sendMail(data.user.email, subject, body);
+  } catch { /* The invoice is already persisted; email failure cannot reverse fulfillment. */ }
+}
+
+async function sendMail(to: string, subject: string, body: string) {
+  const key = Deno.env.get("RESEND_API_KEY");
+  if (!key) return;
+  try {
+    await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: "CEO AI Thailand <noreply@ceoaithailand.org>", to: [to], subject, text: body }),
+    });
+  } catch { /* Transactional notifications are best effort. */ }
 }
