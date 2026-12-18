@@ -1,7 +1,7 @@
 // verify_jwt = true; authenticated workspace owner, server-owned catalog and purchase intent.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { assertAccount, assertPrice, configuration, isCycle, isPlan, netAmount, objectId, PROJECT, totalAmount, uuid, type Intent } from "../_shared/ceoStripe.ts";
+import { assertAccount, assertPrice, configuration, isCycle, isPlan, objectId, PROJECT, totalAmount, uuid, type Intent } from "../_shared/ceoStripe.ts";
 
 const origin = "https://ceoaithailand.org";
 const cors = {
@@ -72,8 +72,8 @@ Deno.serve(async (req) => {
       }
     }
     if (session.livemode !== config.livemode || session.metadata?.intent_id !== intent.id ||
-      session.mode !== "subscription" || session.currency !== "thb" || session.amount_subtotal !== netAmount(plan, cycle) ||
-      session.amount_total !== totalAmount(plan, cycle) || session.status !== "open" || !session.url ||
+      session.mode !== "subscription" || session.currency !== "thb" || session.amount_subtotal !== totalAmount(plan, cycle) ||
+      session.amount_total !== totalAmount(plan, cycle) || session.total_details?.amount_tax !== Math.round(totalAmount(plan, cycle) * 7 / 107) || session.status !== "open" || !session.url ||
       !session.url.startsWith("https://checkout.stripe.com/") || objectId(session.subscription)) {
       return json({ error: "checkout_not_available" }, 409);
     }
