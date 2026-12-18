@@ -41,8 +41,8 @@ export const SEARCH_CATEGORY = 'AI Business Operating System สำหรับ 
 export const HOME_TITLE_ENTITY = `${BRAND_NAME} — ${SEARCH_CATEGORY}`;
 
 export const HOME_DESC_ENTITY =
-  `${BRAND_NAME} ช่วย SME ไทยวางกลยุทธ์ธุรกิจ การตลาด คอนเทนต์ การวัดผล ` +
-  'MIT 24 Steps และ Next Best Action ด้วย AI ในระบบเดียว — เริ่มฟรี พัฒนาโดยทีมที่ปรึกษา B.TC';
+  `${BRAND_NAME} ช่วยผู้เริ่มธุรกิจและ SME ไทยคำนวณต้นทุน กำไร และจุดคุ้มทุนฟรี ไม่ต้องสมัคร ` +
+  'พร้อมวางแผนธุรกิจและการตลาดด้วย AI — พัฒนาโดย B.TC';
 
 /** โปรไฟล์ที่ต้องประกาศว่าเป็น entity เดียวกัน (`sameAs`)
  *  🔴 ใส่ได้เฉพาะ URL ที่ **มีอยู่จริง** — เดา URL แล้วใส่ = บอก Google ผิดเรื่อง entity

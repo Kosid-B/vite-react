@@ -1027,6 +1027,7 @@ export default function LandingPage({ onGetStarted, onQuickcheckSignup, onTryGue
         <a href="/mit24" style={{ color: C.cyan4, textDecoration: 'none' }}>MIT 24 Steps คืออะไร</a> ·{' '}
         <a href="/trust" style={{ color: C.cyan4, textDecoration: 'none' }}>T.R.U.S.T. Framework</a> ·{' '}
         <a href="/faq" style={{ color: C.cyan4, textDecoration: 'none' }}>คำถามที่พบบ่อย</a> ·{' '}
+        <a href="/calc" style={{ color: C.cyan4, textDecoration: 'none' }}>คำนวณกำไรสินค้าฟรี</a> ·{' '}
         <a href="/blog" style={{ color: C.cyan4, textDecoration: 'none' }}>บทความ SME</a> ·{' '}
         <a href="/b" style={{ color: C.cyan4, textDecoration: 'none' }}>สารบัญธุรกิจ</a> ·{' '}
         <AiTransparency linkStyle={{ color: C.cyan4, textDecoration: 'none' }} />

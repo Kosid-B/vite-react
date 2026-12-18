@@ -22,7 +22,8 @@ import {
   type ProductInput, type Insight, type SkillBiz,
 } from './quickCalcCore';
 import { priceLadder } from './pricingAnalysis';
-import { utmForwardScript } from './utmForward';
+import { appendUtm, cleanUtmValue, FORWARD_KEYS, pickUtm, utmForwardScript } from './utmForward';
+import { staticAnalyticsMarkup } from './staticAnalytics';
 
 /** หัวข้อที่ปรากฏจริงบนหน้า /calc — คำสัญญาในคลิป/คอมเมนต์ต้องชี้มาที่หัวข้อในลิสต์นี้ได้
  *  (บทบาทเดียวกับ h2 ของบทความ ใน content-link-contract ข้อ B4)
@@ -133,7 +134,7 @@ export function calcPageHtml(origin: string, search: string): string {
    *   ของเดิม 'คิดให้ดูเลย — ขายราคานี้ กำไรหรือขาดทุน' มีคำว่าต้นทุน/กำไรอยู่ก็จริง
    *   แต่ถูกดันไปท้ายประโยค · ทั้ง Google และคนสแกนผลค้นหาให้น้ำหนักคำต้น ๆ มากกว่า
    *   ⇒ ไม่มีใครพิมพ์ค้นว่า "คิดให้ดูเลย" แต่มีคนพิมพ์ "คำนวณต้นทุน" · "กำไรต่อชิ้น" · "จุดคุ้มทุน" ทุกวัน */
-  const title = 'คำนวณต้นทุนและกำไรต่อชิ้น — ขายราคานี้ กำไรหรือขาดทุน (ฟรี)';
+  const title = 'คำนวณกำไรสินค้าและต้นทุนต่อชิ้น ฟรี | CEO AI Thailand';
   const desc = 'ใส่ราคาขายกับต้นทุน แล้วเห็นกำไรต่อชิ้น จุดคุ้มทุน และกำไรทั้งเดือนทันที ไม่ต้องสมัคร ไม่เก็บข้อมูล';
 
   let result = '';
@@ -195,10 +196,18 @@ ${ladder}
   const val = (n: number) => (n > 0 ? String(n) : '');
   const ex = exampleFor(search);
 
+  const attribution = pickUtm(search);
+  const from = cleanUtmValue(new URLSearchParams(search).get('from'));
+  const hiddenFields = FORWARD_KEYS.flatMap(key => attribution[key]
+    ? [`<input type="hidden" name="${key}" value="${esc(attribution[key]!)}">`] : []).join('');
+  const fromField = from ? `<input type="hidden" name="from" value="${esc(from)}">` : '';
+  const startUrl = appendUtm(`${origin}/start?from=calc`, attribution);
+
   const body = `<div class="wrap">
-<h1>${esc(CALC_ANCHORS[0])}</h1>
+<h1>คำนวณกำไรสินค้า — ${esc(CALC_ANCHORS[0])}</h1>
 <p class="sub">ใส่ 2 ช่องก็เห็นคำตอบ · ไม่ต้องสมัคร · เราไม่เก็บชื่อสินค้าของคุณ</p>
 <form method="get" action="${esc(origin)}/calc">
+  ${hiddenFields}${fromField}
   <label>ขาย${esc(ex.unit)}ละกี่บาท <span class="hint">(จำเป็น)</span>
     <input name="price" type="text" inputmode="decimal" value="${esc(val(p.price))}" placeholder="เช่น ${esc(ex.price)}" autofocus></label>
   <label>ต้นทุน${esc(ex.unit)}ละกี่บาท <span class="hint">(ค่าของ/วัตถุดิบ)</span>
@@ -210,7 +219,7 @@ ${ladder}
   <button type="submit">${p.filled ? 'คิดใหม่' : 'คิดให้ดูเลย'}</button>
 </form>
 ${result}
-<a class="cta" href="${esc(origin)}/start">ให้ระบบช่วยวางราคาทั้งร้าน →</a>
+<a class="cta" href="${esc(startUrl)}">ให้ระบบช่วยวางราคาทั้งร้าน →</a>
 <a class="more" href="${esc(origin)}/blog/pricing-no-loss">อ่านเต็ม ๆ ว่าทำไมยิ่งขายยิ่งขาดทุน →</a>
 <footer>CEO AI Thailand · หนึ่งในผลิตภัณฑ์ของ B. Training Consultant</footer>
 </div>`;
@@ -228,14 +237,8 @@ ${result}
 <meta property="og:url" content="${esc(origin)}/calc">
 <meta name="robots" content="index,follow">
 <style>${CSS}</style>
-<script>
-window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}
-gtag('js',new Date());
-gtag('config','G-CHJ99RY1Q1',{linker:{domains:['b-tctraining.com','ceoaithailand.org']}});
-(function(){function l(){var s=document.createElement('script');s.async=1;s.src='https://www.googletagmanager.com/gtag/js?id=G-CHJ99RY1Q1';document.head.appendChild(s);}
-if('requestIdleCallback' in window)requestIdleCallback(l,{timeout:4000});else setTimeout(l,3000);})();
-</script>
+<meta name="referrer" content="strict-origin">
 </head>
-<body>${body}<script>${utmForwardScript('calc', origin)}</script></body>
+<body>${body}${staticAnalyticsMarkup(p.filled)}<script>${utmForwardScript('calc', origin)}</script></body>
 </html>`;
 }
