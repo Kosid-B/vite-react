@@ -27,7 +27,10 @@ Deno.serve(async (req) => {
     event = await config.stripe.webhooks.constructEventAsync(await req.text(), req.headers.get("stripe-signature") ?? "",
       config.signingSecret, undefined, cryptoProvider);
   } catch { return new Response("bad_signature", { status: 401 }); }
-  if (event.api_version !== "2025-01-27.acacia" || event.livemode !== config.livemode ||
+  // The Sandbox dashboard exposes the February Acacia release, a non-breaking monthly update.
+  // Keep the live webhook pinned to the original API version until live acceptance testing.
+  const expectedEventVersion = config.livemode ? "2025-01-27.acacia" : "2025-02-24.acacia";
+  if (event.api_version !== expectedEventVersion || event.livemode !== config.livemode ||
     (event.account && event.account !== config.account))
     return new Response("wrong_account_or_mode", { status: 400 });
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
