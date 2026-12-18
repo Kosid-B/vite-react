@@ -1,90 +1,81 @@
-// stripe-create-checkout — สร้าง Stripe Checkout Session (subscription mode = ตัดเงินอัตโนมัติทุกงวด)
-// verify_jwt = true: เฉพาะผู้ใช้ที่ล็อกอิน · คำนวณราคาฝั่ง server (กันปลอมราคาจาก client)
-// ใช้ inline recurring price_data → ไม่ต้องสร้าง Price object ล่วงหน้าใน Stripe dashboard
-//
-// Deploy:  supabase functions deploy stripe-create-checkout --project-ref waigsnxhrlwtiotspaim
-// Secrets: supabase secrets set STRIPE_SECRET_KEY=sk_live_... (หรือ sk_test_... ตอนทดสอบ)
-//
-// Body: { plan: 'starter'|'growth'|'scale', cycle: 'monthly'|'yearly', workspaceId: string }
-// Return: { checkout_url }
+// verify_jwt = true; authenticated workspace owner, server-owned catalog and purchase intent.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import Stripe from "https://esm.sh/stripe@17.7.0?target=deno";
+import { assertAccount, assertPrice, configuration, isCycle, isPlan, netAmount, objectId, PROJECT, totalAmount, uuid, type Intent } from "../_shared/ceoStripe.ts";
 
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const STRIPE_SECRET_KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
-const APP_ORIGIN = "https://ceoaithailand.org";
-
-// ราคาจริง (ฝั่ง server เท่านั้น) — รายปี = 10 เดือน
-const PRICE_MONTHLY: Record<string, number> = { starter: 790, growth: 1490, scale: 5900 };
-const PRICE_YEARLY: Record<string, number> = { starter: 7900, growth: 14900, scale: 59000 };
-const PLAN_LABEL: Record<string, string> = { starter: "Starter", growth: "Growth", scale: "Scale" };
-
+const origin = "https://ceoaithailand.org";
 const cors = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, content-type",
+  "Access-Control-Allow-Origin": origin,
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
-const json = (b: unknown, s = 200) =>
-  new Response(JSON.stringify(b), { status: s, headers: { "Content-Type": "application/json", ...cors } });
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...cors } });
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-  if (!STRIPE_SECRET_KEY) return json({ error: "gateway_not_configured" }, 503);
-
-  const admin = createClient(SUPABASE_URL, SERVICE_ROLE);
-
-  // ยืนยันตัวตนจาก JWT
-  const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-  const { data: userData, error: authErr } = await admin.auth.getUser(jwt);
-  if (authErr || !userData?.user) return json({ error: "unauthorized" }, 401);
-  const user = userData.user;
-
-  let body: { plan?: string; cycle?: string; workspaceId?: string };
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const jwt = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!jwt) return json({ error: "unauthorized" }, 401);
+  const { data: auth, error: authError } = await admin.auth.getUser(jwt);
+  if (authError || !auth.user) return json({ error: "unauthorized" }, 401);
+  let body;
   try { body = await req.json(); } catch { return json({ error: "bad_json" }, 400); }
+  const { plan, cycle, workspaceId } = body ?? {};
+  if (!isPlan(plan) || !isCycle(cycle) || !uuid(workspaceId)) return json({ error: "invalid_request" }, 400);
 
-  const plan = String(body.plan ?? "");
-  const cycle = body.cycle === "yearly" ? "yearly" : "monthly";
-  const workspaceId = String(body.workspaceId ?? "");
-  if (!PRICE_MONTHLY[plan]) return json({ error: "invalid_plan" }, 400);
-  if (!workspaceId) return json({ error: "missing_workspace" }, 400);
-
-  // ผู้เรียกต้องเป็นสมาชิก workspace นี้
-  const { data: member } = await admin.from("workspace_members")
-    .select("workspace_id").eq("workspace_id", workspaceId).eq("user_id", user.id).maybeSingle();
-  if (!member) return json({ error: "not_a_member" }, 403);
-
-  const amount = cycle === "yearly" ? PRICE_YEARLY[plan] : PRICE_MONTHLY[plan];
-  const meta = { workspace_id: workspaceId, plan_id: plan, cycle };
-
-  const stripe = new Stripe(STRIPE_SECRET_KEY, { apiVersion: "2025-01-27.acacia" });
+  const { data: workspace, error: ownerError } = await admin.from("workspaces")
+    .select("id").eq("id", workspaceId).eq("owner_id", auth.user.id).maybeSingle();
+  if (ownerError) return json({ error: "checkout_unavailable" }, 503);
+  if (!workspace) return json({ error: "workspace_owner_required" }, 403);
+  const config = configuration();
+  if (!config) return json({ error: "gateway_not_configured" }, 503);
 
   try {
-    const session = await stripe.checkout.sessions.create({
-      mode: "subscription",
-      customer_email: user.email ?? undefined,
-      line_items: [{
-        quantity: 1,
-        price_data: {
-          currency: "thb",
-          unit_amount: amount * 100, // สตางค์
-          recurring: { interval: cycle === "yearly" ? "year" : "month" },
-          product_data: {
-            name: `CEO AI Thailand — แพ็ก ${PLAN_LABEL[plan]}`,
-            metadata: meta,
-          },
-        },
-      }],
-      metadata: meta,                       // อ่านได้จาก checkout.session.completed
-      subscription_data: { metadata: meta }, // ติดไปกับ subscription → อ่านได้ตอน invoice.paid รอบต่อ ๆ ไป
-      success_url: `${APP_ORIGIN}/?paid=1`,
-      cancel_url: `${APP_ORIGIN}/?paid=0`,
+    await assertAccount(config);
+    const priceId = await assertPrice(config, plan, cycle);
+    const { data, error } = await admin.rpc("ceo_stripe_reserve_checkout", {
+      p_workspace: workspaceId, p_owner: auth.user.id, p_account: config.account, p_live: config.livemode,
+      p_plan: plan, p_cycle: cycle, p_price: priceId, p_amount: totalAmount(plan, cycle),
     });
-    if (!session.url) return json({ error: "no_checkout_url" }, 502);
+    if (error) {
+      const conflict = ["checkout_already_exists", "existing_paid_plan"].includes(error.message);
+      return json({ error: conflict ? error.message : "checkout_unavailable" }, conflict ? 409 : 503);
+    }
+    const intent = data as Intent;
+    const metadata = { project: PROJECT, intent_id: intent.id, workspace_id: workspaceId, plan_id: plan, cycle };
+    let session;
+    if (intent.session_id) {
+      session = await config.stripe.checkout.sessions.retrieve(intent.session_id);
+    } else {
+      const created = Math.floor(Date.parse(intent.created_at) / 1000);
+      // A failed request stays reserved, preventing a second charge after the idempotency window.
+      if (Date.now() / 1000 - created > 3600) return json({ error: "checkout_requires_reconciliation" }, 409);
+      session = await config.stripe.checkout.sessions.create({
+        mode: "subscription", line_items: [{ price: priceId, quantity: 1, tax_rates: [config.taxRate] }],
+        client_reference_id: intent.id, metadata, subscription_data: { metadata },
+        expires_at: created + 7200,
+        success_url: origin + "/?checkout=returned",
+        cancel_url: origin + "/?paid=0",
+      }, { idempotencyKey: "ceo-checkout-" + intent.id });
+      const { data: bound, error: bindError } = await admin.from("ceo_stripe_checkout_intents")
+        .update({ session_id: session.id }).eq("id", intent.id).eq("state", "pending").is("session_id", null).select("id");
+      if (bindError) throw new Error("session_bind_failed");
+      if (!bound?.length) {
+        const { data: existing } = await admin.from("ceo_stripe_checkout_intents").select("session_id").eq("id", intent.id).single();
+        if (existing?.session_id !== session.id) throw new Error("session_bind_conflict");
+      }
+    }
+    if (session.livemode !== config.livemode || session.metadata?.intent_id !== intent.id ||
+      session.mode !== "subscription" || session.currency !== "thb" || session.amount_subtotal !== netAmount(plan, cycle) ||
+      session.amount_total !== totalAmount(plan, cycle) || session.status !== "open" || !session.url ||
+      !session.url.startsWith("https://checkout.stripe.com/") || objectId(session.subscription)) {
+      return json({ error: "checkout_not_available" }, 409);
+    }
     return json({ checkout_url: session.url });
-  } catch (e) {
-    return json({ error: "stripe_error", detail: String((e as Error).message).slice(0, 300) }, 502);
+  } catch {
+    console.error("CEO Stripe checkout failed verification or provider request");
+    return json({ error: "checkout_unavailable" }, 503);
   }
 });
