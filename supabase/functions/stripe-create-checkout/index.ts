@@ -15,22 +15,26 @@ const json = (body: unknown, status = 200) =>
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const url = Deno.env.get("SUPABASE_URL")!;
   const jwt = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
   if (!jwt) return json({ error: "unauthorized" }, 401);
-  const { data: auth, error: authError } = await admin.auth.getUser(jwt);
+  const client = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: "Bearer " + jwt } } });
+  const { data: auth, error: authError } = await client.auth.getUser(jwt);
   if (authError || !auth.user) return json({ error: "unauthorized" }, 401);
   let body;
   try { body = await req.json(); } catch { return json({ error: "bad_json" }, 400); }
   const { plan, cycle, workspaceId } = body ?? {};
   if (!isPlan(plan) || !isCycle(cycle) || !uuid(workspaceId)) return json({ error: "invalid_request" }, 400);
 
-  const { data: workspace, error: ownerError } = await admin.from("workspaces")
-    .select("id").eq("id", workspaceId).eq("owner_id", auth.user.id).maybeSingle();
-  if (ownerError) return json({ error: "checkout_unavailable" }, 503);
-  if (!workspace) return json({ error: "workspace_owner_required" }, 403);
+  const { data: ownsWorkspace, error: ownerError } = await client.rpc("ceo_stripe_is_workspace_owner", { p_workspace: workspaceId });
+  if (ownerError) {
+    console.error("CEO Stripe owner lookup failed", ownerError.code);
+    return json({ error: "checkout_unavailable" }, 503);
+  }
+  if (ownsWorkspace !== true) return json({ error: "workspace_owner_required" }, 403);
   const config = configuration();
   if (!config) return json({ error: "gateway_not_configured" }, 503);
+  const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
   try {
     await assertAccount(config);
