@@ -34,6 +34,7 @@ Deno.serve(async (req) => {
     (event.account && event.account !== config.account))
     return new Response("wrong_account_or_mode", { status: 400 });
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  let stage = "account";
   try {
     await assertAccount(config);
 
@@ -119,12 +120,14 @@ Deno.serve(async (req) => {
       throw new Error("invoice_verification_failed");
     const paymentIntentId = objectId(invoice.payment_intent);
     if (!paymentIntentId) throw new Error("missing_payment_intent");
+    stage = "payment_intent";
     const payment = await config.stripe.paymentIntents.retrieve(paymentIntentId);
     if (payment.status !== "succeeded" || payment.livemode !== config.livemode ||
       payment.amount_received !== intent.amount_minor || payment.currency !== "thb" ||
       objectId(payment.customer) !== objectId(sub.customer)) throw new Error("payment_proof_mismatch");
     const paidChargeId = objectId(payment.latest_charge);
     if (!paidChargeId) throw new Error("missing_charge");
+    stage = "charge_read";
     const paidCharge = await config.stripe.charges.retrieve(paidChargeId);
     if (paidCharge.livemode !== config.livemode || objectId(paidCharge.payment_intent) !== paymentIntentId ||
       paidCharge.amount !== intent.amount_minor || paidCharge.refunded) throw new Error("charge_refunded_or_mismatch");
@@ -132,12 +135,14 @@ Deno.serve(async (req) => {
     if (line.price?.id !== intent.price_id || line.quantity !== 1 || line.proration ||
       line.amount !== totalAmount(intent.plan, intent.cycle) || !line.period.end)
       throw new Error("invoice_line_mismatch");
+    stage = "checkout_read";
     const session = await config.stripe.checkout.sessions.retrieve(intent.session_id);
     if (session.metadata?.project !== PROJECT || session.metadata?.intent_id !== intent.id ||
       session.client_reference_id !== intent.id || session.livemode !== config.livemode ||
       session.status !== "complete" || session.payment_status !== "paid" ||
       objectId(session.subscription) !== sub.id || objectId(session.customer) !== objectId(sub.customer))
       throw new Error("checkout_mapping_mismatch");
+    stage = "invoice_rpc";
     const { data, error } = await admin.rpc("ceo_stripe_apply_invoice", {
       p_intent: intent.id, p_session: session.id, p_subscription: sub.id, p_customer: objectId(sub.customer),
       p_invoice: invoice.id, p_amount: invoice.amount_paid, p_period_end: new Date(line.period.end * 1000).toISOString(),
@@ -152,9 +157,11 @@ Deno.serve(async (req) => {
       ]);
     }
     return new Response(data === "duplicate" ? "duplicate" : "applied", { status: 200 });
-  } catch {
+  } catch (err) {
     // Retry provider/DB errors; do not tell Stripe payment was fulfilled when verification failed.
-    console.error("CEO Stripe event could not be verified or persisted", event.id, event.type);
+    const reason = err instanceof Error && /^[a-z_]{3,64}$/.test(err.message) ? err.message : "provider_or_db_error";
+    const status = typeof err === "object" && err !== null && "statusCode" in err && typeof err.statusCode === "number" ? err.statusCode : 0;
+    console.error("CEO Stripe event could not be verified or persisted", event.id, event.type, stage, reason, status);
     return new Response("not_applied", { status: 500 });
   }
 });
