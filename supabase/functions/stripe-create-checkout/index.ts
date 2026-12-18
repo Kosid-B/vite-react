@@ -32,7 +32,7 @@ Deno.serve(async (req) => {
     return json({ error: "checkout_unavailable" }, 503);
   }
   if (ownsWorkspace !== true) return json({ error: "workspace_owner_required" }, 403);
-  const config = configuration();
+  const config = configuration("checkout");
   if (!config) return json({ error: "gateway_not_configured" }, 503);
   const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
