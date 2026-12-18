@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { segmentFor, pickHeroVariant, HERO_VARIANTS } from '../heroVariant';
+import { segmentFor, pickHeroVariant, HERO_VARIANTS, homeHrefFor } from '../heroVariant';
+import { appendUtm, pickUtm } from '../utmForward';
 
 describe('segmentFor', () => {
   it('ไม่มี signal → default', () => {
@@ -126,5 +127,30 @@ describe('🔀 segmentFor รับรหัสของ Marketing OS', () => {
     expect(pickHeroVariant('?seg=growth').h1a).toBe(pickHeroVariant('?seg=owner').h1a);
     expect(pickHeroVariant('?seg=employee').h1a).toBe(pickHeroVariant('?seg=sidebiz').h1a);
     expect(pickHeroVariant('?seg=growth').h1a).not.toBe(pickHeroVariant('').h1a);
+  });
+});
+
+
+describe('acquisition CTA continuity', () => {
+  it('preserves campaign and selected segment from /start through home to auth and guest', () => {
+    const href = homeHrefFor('seller', '?utm_source=tiktok&utm_medium=bio&utm_campaign=profit&seg=newbie');
+    const home = new URL(href, 'https://ceoaithailand.org');
+    expect(home.searchParams.get('utm_source')).toBe('tiktok');
+    expect(home.searchParams.get('utm_medium')).toBe('bio');
+    expect(home.searchParams.get('utm_campaign')).toBe('profit');
+    expect(home.searchParams.get('seg')).toBe('seller');
+    for (const entry of ['auth', 'guest']) {
+      const dest = new URL(appendUtm('/?enter=' + entry, pickUtm(home.search)), home.origin);
+      expect(dest.searchParams.get('enter')).toBe(entry);
+      expect(dest.searchParams.get('utm_source')).toBe('tiktok');
+      expect(dest.searchParams.get('utm_campaign')).toBe('profit');
+      expect(dest.searchParams.get('seg')).toBe('seller');
+    }
+  });
+
+  it('keeps default links unchanged without attribution and drops invalid or unrelated fields', () => {
+    expect(homeHrefFor('default')).toBe('/');
+    expect(homeHrefFor('seller')).toBe('/?seg=seller');
+    expect(homeHrefFor('default', '?utm_source=%3Cscript%3E&price=100&seg=seller')).toBe('/');
   });
 });
