@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { track } from '../lib/analytics';
 import { readTheme, setTheme, nextTheme, themeIcon, themeLabel, type ThemeId } from '../lib/theme';
 import { applySeo, siteOrigin } from '../lib/seo';
+import { CLIENT_SEO_PAGES } from '../lib/seoData';
 import { segmentFor, homeHrefFor } from '../lib/heroVariant';
 import { appendUtm, pickUtm } from '../lib/utmForward';
 import { startHeroFor } from '../lib/startHero';
@@ -12,15 +13,14 @@ import FaqAccordion, { type FaqItem } from '../components/FaqAccordion';
 import { feeHeadlineTh } from '../lib/marketplaceFees';
 
 /* ===== Landing page ไวรัล — /start (สาธารณะ ไม่ต้องล็อกอิน) =====
- * กลุ่มเป้าหมายค่าตั้งต้น (แก้ 16 ส.ค. 2569 ตามผู้ชมที่วัดได้จริง):
- *   เจ้าของธุรกิจที่ขายอยู่แล้วแต่กำไรไม่เหลือ — อายุ 35-65
- *   วัดจาก YouTube คลิป 942 วิว: อายุ 18-24 = 0.0% · 45 ปีขึ้นไป = 58.1%
- *   ของเดิมพูดกับ "คนจบใหม่ · คนหางาน" ซึ่งไม่มีอยู่ในผู้ชมของเราเลยแม้แต่คนเดียว
- * ⚠️ ไม่ได้ตัดคนเพิ่งเริ่มทิ้ง — เขายังเจอพาดหัว seg 'newbie' เมื่อมาจากคอนเทนต์เรื่องทุน
- * เป้าหมาย: ใช้ฟรี → เห็นตัวเลขจริงของตัวเอง → อัปเกรดเมื่อธุรกิจเดินขึ้น */
+ * กลุ่มเป้าหมายค่าตั้งต้น = คนที่อยากเริ่มธุรกิจ (เจ้าของตัดสินใจ 23 ส.ค. 2569 · START_HEROES.default)
+ * หน้าเดียวกันมี hero ตาม seg สำหรับคนขายอยู่แล้วและคนที่กำลังขยายธุรกิจ
+ * เป้าหมาย: ทดสอบไอเดียก่อนลงเงิน → ใช้ฟรี → อัปเกรดเมื่อธุรกิจเดินขึ้น */
 
 const PAGE_URL = 'https://ceoaithailand.org/start';
-const SHARE_TEXT = 'ขายได้ทุกวันแต่สิ้นเดือนเงินไม่เหลือ? ให้ทีม AI แยกต้นทุนจริงและตั้งราคาให้มีกำไร เริ่มฟรี ไม่ต้องใช้บัตรเครดิต';
+// ลิงก์ที่แชร์คือ /start แบบไม่มี seg จึงใช้คำอธิบายของหน้า canonical เดียวกับ Worker
+const START_SEO = CLIENT_SEO_PAGES['/start'];
+const SHARE_TEXT = START_SEO.description;
 
 const STEPS = [
   { icon: '💡', title: 'เล่าไอเดียของคุณ', desc: 'บอกว่าอยากขายอะไร ถนัดอะไร — CEO AI จะร่างแผนธุรกิจ (BMC) ให้คุณอนุมัติ พร้อมทีมเอเจนต์ช่วยคิดการตลาด ราคา และกลุ่มลูกค้า' },
@@ -137,10 +137,10 @@ export default function StartLanding() {
     applySeo({
       title: isIso
         ? 'ประเมินความพร้อม ISO ฟรีด้วย AI — CEO AI Thailand'
-        : 'ขายได้ทุกวัน แต่เงินไม่เหลือ? รู้ตัวเลขจริงของธุรกิจ — ฟรี | CEO AI Thailand',
+        : START_SEO.title,
       description: isIso
         ? 'โรงงาน/SME ทำ ISO 9001/14001/45001/22301 — ให้ AI ประเมินความพร้อม บอกสิ่งที่ต้องทำก่อน audit ฟรี ออกแบบโดยที่ปรึกษา ISO จริง 20 ปี'
-        : 'เจ้าของธุรกิจที่ขายดีแต่เงินไม่เหลือ — ให้ทีม AI แยกต้นทุนจริง ตั้งราคาให้มีกำไร หาลูกค้า และวางระบบให้ทำซ้ำได้ เริ่มฟรี ไม่ต้องใช้บัตร',
+        : START_SEO.description,
       canonicalUrl: `${o}/start`,
       imageUrl: `${o}/og-image.png`,
       jsonLd: [{
