@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import LandingPage from './LandingPage';
 import { quickcheckSignupUrl, trackQuickcheckStep } from '../lib/quickcheckSignupFunnel';
+import { appendUtm, pickUtm } from '../lib/utmForward';
 
 /* ===== Marketing Landing (หน้าแรก `/` สำหรับผู้ยังไม่ล็อกอิน) =====
  * เรนเดอร์ตรงจาก Root โดย "ไม่ผ่าน App" → ไม่โหลด @supabase/supabase-js (~44KB) และไม่โหลด index.css (~67KB)
@@ -11,9 +12,9 @@ export default function MarketingLanding({ openQuickcheckSignup }: { openQuickch
 
   return (
     <LandingPage
-      onGetStarted={() => { window.location.href = '/?enter=auth'; }}
+      onGetStarted={() => { window.location.href = appendUtm('/?enter=auth', pickUtm(window.location.search)); }}
       onQuickcheckSignup={() => openQuickcheckSignup(quickcheckSignupUrl(window.location.search))}
-      onTryGuest={() => { window.location.href = '/?enter=guest'; }}
+      onTryGuest={() => { window.location.href = appendUtm('/?enter=guest', pickUtm(window.location.search)); }}
     />
   );
 }

@@ -4,6 +4,7 @@ import { track } from '../lib/analytics';
 import { readTheme, setTheme, nextTheme, themeIcon, themeLabel, type ThemeId } from '../lib/theme';
 import { applySeo, siteOrigin } from '../lib/seo';
 import { segmentFor, homeHrefFor } from '../lib/heroVariant';
+import { appendUtm, pickUtm } from '../lib/utmForward';
 import { startHeroFor } from '../lib/startHero';
 import LegalLinks from '../components/LegalLinks';
 import IsmsBadge from '../components/IsmsBadge';
@@ -108,7 +109,8 @@ export default function StartLanding() {
   /* 🔴 ทุกปุ่มที่พาไปหน้าแรกต้องพา seg ไปด้วย — เดิมเขียนเป็นลิงก์ `/` เปล่า ๆ ทั้ง 5 จุด
    *    ⇒ กลุ่มที่หน้านี้อุตส่าห์ตัดสินได้ถูกทิ้งที่ปุ่ม และหน้าแรก (ที่เดียวที่บันทึก
    *      `landing_funnel`) เห็นเป็น `default` เสมอ (ledger #74) */
-  const homeHref = useMemo(() => homeHrefFor(seg), [seg]);
+  const attribution = useMemo(() => pickUtm(window.location.search), []);
+  const homeHref = useMemo(() => homeHrefFor(seg, window.location.search), [seg]);
   /* เวอร์ชัน hero: ISO/โรงงาน — กลุ่มที่ "มีวันตรวจรออยู่"
    *
    * 🔴 รวมกลไกเป็นตัวเดียว 22 ส.ค. 2569: เดิมหน้านี้มี matcher ของตัวเอง
@@ -249,11 +251,11 @@ export default function StartLanding() {
         {!isIso && (
           <p className="start-segswitch">
             {seg === 'seller' || seg === 'owner' ? (
-              <a href="/start?seg=newbie" onClick={() => track('start_seg_switch', { to: 'newbie', from: seg })}>
+              <a href={appendUtm('/start', { ...attribution, seg: 'newbie' })} onClick={() => track('start_seg_switch', { to: 'newbie', from: seg })}>
                 ยังไม่ได้เริ่มขาย? ดูวิธีหาลูกค้ารายแรก →
               </a>
             ) : (
-              <a href="/start?seg=seller" onClick={() => track('start_seg_switch', { to: 'seller', from: seg || 'default' })}>
+              <a href={appendUtm('/start', { ...attribution, seg: 'seller' })} onClick={() => track('start_seg_switch', { to: 'seller', from: seg || 'default' })}>
                 ขายอยู่แล้ว? ดูกำไรต่อชิ้นจริงของคุณใน 1 นาที →
               </a>
             )}

@@ -12,6 +12,7 @@ import type { OnboardGoal, PageId } from '../types';
 /* 🔀 alias รหัสกลุ่มของ Marketing OS — **นำเข้า ไม่ประกาศซ้ำ**
  *    พจนานุกรมอยู่ที่ `brandSync.SEG_CODE_MAP` ที่เดียว (ทิศทาง: ผู้ใช้ → พจนานุกรม) */
 import { UPSTREAM_SEG_ALIAS } from './brandSync';
+import { appendUtm, pickUtm } from './utmForward';
 
 export type HeroSeg = 'default' | 'seller' | 'newbie' | 'sidebiz' | 'owner' | 'palm' | 'food' | 'audit' | 'btc';
 
@@ -227,6 +228,6 @@ export function pickHeroVariant(search: string, referrer = ''): HeroVariant {
  *
  * ⚠️ `default` ต้องคืน `/` เปล่า ๆ — เขียน `?seg=default` = แต่งค่าให้ดูเหมือนรู้ทั้งที่ไม่รู้
  */
-export function homeHrefFor(seg: HeroSeg): string {
-  return seg === 'default' ? '/' : `/?seg=${encodeURIComponent(seg)}`;
+export function homeHrefFor(seg: HeroSeg, search = ''): string {
+  return appendUtm('/', { ...pickUtm(search), seg: seg === 'default' ? undefined : seg });
 }
