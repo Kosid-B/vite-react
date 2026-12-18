@@ -60,7 +60,9 @@ export function applySeo(seo: SeoData): void {
 export function siteOrigin(): string {
   if (typeof window === 'undefined') return 'https://ceoaithailand.org';
   const h = window.location.hostname;
-  return (h === 'localhost' || h === '127.0.0.1') ? 'https://ceoaithailand.org' : window.location.origin;
+  return (h === 'localhost' || h === '127.0.0.1' || h === 'www.ceoaithailand.org')
+    ? 'https://ceoaithailand.org'
+    : window.location.origin;
 }
 
 /** origin ปลายทางของลิงก์ยืนยันอีเมล/Magic Link (auth) — ต้องเป็นโดเมน production จริงเสมอ

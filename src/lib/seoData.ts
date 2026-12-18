@@ -530,6 +530,25 @@ export const CLIENT_SEO_PAGES: Record<string, { title: string; description: stri
   },
 };
 
+/** รวม URL สาธารณะ www ให้เหลือโดเมนหลัก โดยรักษา path + query สำหรับ attribution
+ *  / เป็นจุดเข้า App/session และ OAuth อาจใช้ origin เดิม จึงคงไว้ให้ client ประกาศ canonical
+ */
+export function canonicalPublicRedirect(url: URL, method: string): string | null {
+  if (url.hostname !== 'www.ceoaithailand.org' || (method !== 'GET' && method !== 'HEAD')) return null;
+  const path = url.pathname.replace(/\/$/, '');
+  const publicPage = Object.prototype.hasOwnProperty.call(CLIENT_SEO_PAGES, path)
+    || ['/calc', '/sell', '/about', '/faq', '/mit24', '/skills', '/trust', '/security', '/blog', '/b',
+        '/sitemap.xml', '/robots.txt', '/llms.txt'].includes(path)
+    || /^\/(?:blog|b)\/[^/]+$/.test(path);
+  if (!publicPage) return null;
+
+  const target = new URL(url.href);
+  target.protocol = 'https:';
+  target.hostname = 'ceoaithailand.org';
+  target.port = '';
+  return target.href;
+}
+
 /** คืน SeoData ของหน้า React สาธารณะ — คืน null ถ้า path นั้นไม่ได้อยู่ในตาราง */
 export function clientPageSeo(pathname: string, origin: string): SeoData | null {
   const p = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;

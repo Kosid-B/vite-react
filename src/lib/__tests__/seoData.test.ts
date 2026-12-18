@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { siteOrigin, authRedirectOrigin } from '../seo';
 import { join } from 'node:path';
 import {
   escapeHtml, jsonLdScript, sectorLabel,
@@ -9,7 +10,7 @@ import {
   skillsPageHtml, skillsFaqJsonLd, skillsArticleJsonLd,
   sellPageHtml, sellFaqJsonLd, sellArticleJsonLd,
   securityPageHtml, securityArticleJsonLd, securityFaqJsonLd,
-  clientPageSeo, CLIENT_SEO_PAGES,
+  clientPageSeo, CLIENT_SEO_PAGES, canonicalPublicRedirect,
   type SeoStorefront,
 } from '../seoData';
 import { readFileSync } from 'node:fs';
@@ -536,5 +537,40 @@ describe('โลโก้องค์กร — ห้ามประกาศ�
   it('โลโก้ต้องเป็นไฟล์จัตุรัส ไม่ใช่แบนเนอร์ OG (Google ขอโลโก้ ไม่ใช่ภาพแชร์)', () => {
     expect(ORG_LOGO_PATH).not.toMatch(/og-image/);
     expect(ORG_LOGO_PATH).toMatch(/^\/[\w.-]+\.(png|svg)$/);
+  });
+});
+
+describe('www canonical — หน้า SEO และ attribution', () => {
+  it.each(['/start', '/start/', '/calc', '/blog/pricing-no-loss', '/sale', '/shop', '/legal',
+    '/b', '/b/%E0%B8%A3%E0%B9%89%E0%B8%B2%E0%B8%99', '/sitemap.xml', '/robots.txt'])(
+    'redirect %s ไปโดเมนหลักโดยรักษา query เดิม', (path) => {
+      const query = '?utm_source=facebook&utm_campaign=beginner&ref=abc%2B123';
+      const url = new URL('https://www.ceoaithailand.org' + path + query);
+      expect(canonicalPublicRedirect(url, 'GET')).toBe(ORIGIN + path + query);
+      expect(canonicalPublicRedirect(url, 'HEAD')).toBe(ORIGIN + path + query);
+    },
+  );
+
+  it.each(['/', '/?enter=auth', '/?code=example', '/oauth/line?code=example',
+    '/oauth/google?code=example', '/api/health', '/api/agent/CeoAiAgent/id', '/assets/app.js'])(
+    'คง origin ของ App, auth, API และ assets (%s)', (path) => {
+      expect(canonicalPublicRedirect(new URL('https://www.ceoaithailand.org' + path), 'GET')).toBeNull();
+    },
+  );
+
+  it('ไม่ redirect request เขียนข้อมูล หรือโดเมนอื่น', () => {
+    expect(canonicalPublicRedirect(new URL('https://www.ceoaithailand.org/shop'), 'POST')).toBeNull();
+    expect(canonicalPublicRedirect(new URL(ORIGIN + '/start'), 'GET')).toBeNull();
+    expect(canonicalPublicRedirect(new URL('https://preview.vercel.app/start'), 'GET')).toBeNull();
+  });
+
+  it('client SEO บน www ใช้ canonical เดียวกับ Worker โดยคง auth origin เดิม', () => {
+    vi.stubGlobal('window', { location: new URL('https://www.ceoaithailand.org/') });
+    try {
+      expect(siteOrigin()).toBe(ORIGIN);
+      expect(authRedirectOrigin()).toBe('https://www.ceoaithailand.org');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
