@@ -1,230 +1,160 @@
-// stripe-webhook — รับ event จาก Stripe แล้วอัปเดตแพ็ก (subscription) ใน workspace อัตโนมัติ
-// verify_jwt = false: ยืนยันด้วย Stripe-Signature (STRIPE_WEBHOOK_SECRET) แทน
-//
-// จัดการ event:
-//   checkout.session.completed   → จ่ายผ่าน Payment Link (static: บัตร/PromptPay) — map workspace ด้วย client_reference_id
-//                                  + เดาแพ็ก/รอบจากยอดเงิน — idempotent ด้วย session.id
-//   invoice.paid                 → เปิด/ต่ออายุแพ็ก (dynamic checkout + ตัดเงินอัตโนมัติทุกงวด) — idempotent ด้วย invoice.id
-//   customer.subscription.deleted→ ดาวน์เกรดกลับ free (ลูกค้ายกเลิก/ตัดเงินไม่ผ่านจนหมดอายุ)
-//
-// Deploy:  supabase functions deploy stripe-webhook --no-verify-jwt --project-ref waigsnxhrlwtiotspaim
-// Secrets: supabase secrets set STRIPE_SECRET_KEY=sk_... STRIPE_WEBHOOK_SECRET=whsec_... RESEND_API_KEY=re_...
-//          (optional) GA_API_SECRET=... → ยิง GA4 purchase ฝั่ง server (Stripe บัตร/ต่ออายุ)
-//          สร้างที่ GA4 → Admin → Data Streams → เลือก stream → Measurement Protocol API secrets → Create
-//          ถ้าไม่ตั้ง = no-op (webhook ทำงานปกติ แค่ไม่ยิง GA4)
-// Webhook URL (ตั้งใน Stripe → Developers → Webhooks): https://<project>.supabase.co/functions/v1/stripe-webhook
-//   เลือก event: checkout.session.completed, invoice.paid, customer.subscription.deleted
+// verify_jwt = false: dedicated Stripe signing secret, persisted checkout mapping and atomic invoice fulfillment.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import Stripe from "https://esm.sh/stripe@17.7.0?target=deno";
-import { applyPaidInvoice } from "../_shared/subscription.ts";
+import { assertAccount, configuration, netAmount, objectId, PROJECT, totalAmount, uuid, type Intent } from "../_shared/ceoStripe.ts";
 
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const STRIPE_SECRET_KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
-const WEBHOOK_SECRET = Deno.env.get("STRIPE_WEBHOOK_SECRET") ?? "";
-const ADMIN_EMAIL = "support@b-tctraining.com";
-const FROM_EMAIL = "CEO AI Thailand <noreply@ceoaithailand.org>";
-// GA4 Measurement Protocol — วัด purchase ฝั่ง server (Stripe บัตร/ต่ออายุ ที่ไม่ผ่าน client)
-const GA_MEASUREMENT_ID = Deno.env.get("GA_MEASUREMENT_ID") ?? "G-CHJ99RY1Q1";
-const GA_API_SECRET = Deno.env.get("GA_API_SECRET") ?? "";
-
-const PLAN_LABEL: Record<string, string> = {
-  starter: "Starter ฿790/เดือน", growth: "Growth ฿1,490/เดือน", scale: "Scale ฿5,900/เดือน",
-};
-
-// เดาแพ็ก/รอบจากยอดเงิน (บาท) — fallback สำหรับ Payment Link แบบ static ที่ไม่มี metadata plan/cycle
-// (starter 790/7900 · growth 1490/14900 · scale 5900/59000 — ยอดไม่ชนกันแล้ว) · dynamic checkout ส่ง metadata.plan_id เสมอ
-const PRICE_TO_PLAN: Record<number, { plan: string; cycle: string }> = {
-  790: { plan: "starter", cycle: "monthly" }, 1490: { plan: "growth", cycle: "monthly" }, 5900: { plan: "scale", cycle: "monthly" },
-  7900: { plan: "starter", cycle: "yearly" }, 14900: { plan: "growth", cycle: "yearly" }, 59000: { plan: "scale", cycle: "yearly" },
-};
-
-// ยิง GA4 purchase (Measurement Protocol) — นับรายได้ Stripe/ต่ออายุที่เกิดฝั่ง server
-// no-op ถ้าไม่ตั้ง GA_API_SECRET · ห้าม throw (webhook ต้องตอบ 200 ให้ Stripe เสมอ)
-// หมายเหตุ: client_id = workspaceId (synthetic) → นับ value/purchase ได้ แต่ยังไม่ผูก attribution
-//          กับ session เว็บเดิม (ถ้าต้องการ ต้องเก็บ _ga client_id ตอน checkout — ทำภายหลังได้)
-async function sendGa4Purchase(o: { clientId: string; transactionId: string; value: number; plan: string; cycle: string; method: string }): Promise<void> {
-  if (!GA_API_SECRET) return;
-  try {
-    await fetch(`https://www.google-analytics.com/mp/collect?measurement_id=${GA_MEASUREMENT_ID}&api_secret=${GA_API_SECRET}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        client_id: o.clientId,
-        events: [{
-          name: "purchase",
-          params: {
-            transaction_id: o.transactionId, value: o.value, currency: "THB",
-            plan: o.plan, cycle: o.cycle, method: o.method,
-            items: [{ item_id: `plan_${o.plan}_${o.cycle}`, item_name: `${o.plan} ${o.cycle}`, price: o.value, quantity: 1 }],
-          },
-        }],
-      }),
-    });
-  } catch { /* analytics ต้องไม่ทำ webhook พัง */ }
-}
-
-async function sendMail(to: string, subject: string, html: string): Promise<void> {
-  const key = Deno.env.get("RESEND_API_KEY");
-  if (!key) return;
-  await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { "Authorization": `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: FROM_EMAIL, to: [to], subject, html }),
-  }).catch(() => {});
-}
-
-function confirmHtml(plan: string, amount: number, cycle: string): string {
-  const label = PLAN_LABEL[plan] ?? plan;
-  return `<div style="font-family:Kanit,sans-serif;max-width:560px;margin:auto;background:#0f172a;color:#f8fafc;padding:32px;border-radius:12px">
-  <h2 style="color:#06b6d4;margin-top:0">✅ ยืนยันการชำระเงินสำเร็จ</h2>
-  <p>ขอบคุณสำหรับการชำระเงิน! แพ็ก <strong style="color:#06b6d4">${label}</strong> (${cycle === "yearly" ? "รายปี" : "รายเดือน"}) เปิดใช้งานแล้ว</p>
-  <p style="font-size:15px">ยอดชำระ <strong>฿${amount.toLocaleString()}</strong></p>
-  <p style="color:#94a3b8;font-size:13px">ตัดเงินอัตโนมัติทุกงวด — ยกเลิกได้ทุกเมื่อ ติดต่อ <a href="mailto:${ADMIN_EMAIL}" style="color:#06b6d4">${ADMIN_EMAIL}</a></p>
-  <p style="color:#64748b;font-size:12px;margin-top:24px">CEO AI Thailand · โดย B. Training Consultant</p></div>`;
-}
-
-async function lookupEmail(admin: ReturnType<typeof createClient>, workspaceId: string): Promise<string | null> {
-  try {
-    const { data: mem } = await admin.from("workspace_members")
-      .select("user_id").eq("workspace_id", workspaceId).limit(1);
-    const uid = (mem as { user_id?: string }[] | null)?.[0]?.user_id;
-    if (uid) { const { data: u } = await admin.auth.admin.getUserById(uid); return u?.user?.email ?? null; }
-  } catch { /* ignore */ }
-  return null;
-}
-
-const stripe = new Stripe(STRIPE_SECRET_KEY, { apiVersion: "2025-01-27.acacia" });
+type Admin = ReturnType<typeof createClient>;
 const cryptoProvider = Stripe.createSubtleCryptoProvider();
+
+async function getIntent(admin: Admin, metadata: Stripe.Metadata | null): Promise<Intent | null> {
+  if (metadata?.project !== PROJECT) return null;
+  if (!uuid(metadata.intent_id)) throw new Error("invalid_intent");
+  const { data, error } = await admin.from("ceo_stripe_checkout_intents").select("*").eq("id", metadata.intent_id).single();
+  if (error || !data) throw new Error("intent_not_found");
+  const intent = data as Intent;
+  if (intent.workspace_id !== metadata.workspace_id || intent.plan !== metadata.plan_id || intent.cycle !== metadata.cycle)
+    throw new Error("intent_metadata_mismatch");
+  return intent;
+}
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("method_not_allowed", { status: 405 });
-  if (!STRIPE_SECRET_KEY || !WEBHOOK_SECRET) return new Response("not_configured", { status: 503 });
-
-  const sig = req.headers.get("stripe-signature") ?? "";
-  const rawBody = await req.text();
-
+  const config = configuration();
+  if (!config) return new Response("not_configured", { status: 503 });
   let event: Stripe.Event;
   try {
-    event = await stripe.webhooks.constructEventAsync(rawBody, sig, WEBHOOK_SECRET, undefined, cryptoProvider);
-  } catch (e) {
-    return new Response(`bad_signature: ${(e as Error).message}`, { status: 401 });
-  }
+    event = await config.stripe.webhooks.constructEventAsync(await req.text(), req.headers.get("stripe-signature") ?? "",
+      config.signingSecret, undefined, cryptoProvider);
+  } catch { return new Response("bad_signature", { status: 401 }); }
+  // The Sandbox dashboard exposes the February Acacia release, a non-breaking monthly update.
+  // Keep the live webhook pinned to the original API version until live acceptance testing.
+  const expectedEventVersion = config.livemode ? "2025-01-27.acacia" : "2025-02-24.acacia";
+  if (event.api_version !== expectedEventVersion || event.livemode !== config.livemode ||
+    (event.account && event.account !== config.account))
+    return new Response("wrong_account_or_mode", { status: 400 });
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  try {
+    await assertAccount(config);
 
-  const admin = createClient(SUPABASE_URL, SERVICE_ROLE);
-
-  // ── จ่ายผ่าน Payment Link (static: บัตร/PromptPay) → เปิดแพ็ก ──
-  if (event.type === "checkout.session.completed") {
-    const s = event.data.object as Stripe.Checkout.Session;
-    const workspaceId = s.client_reference_id ?? (s.metadata?.workspace_id ?? "");
-    if (!workspaceId) return new Response("missing_ref", { status: 200 });
-
-    const amount = Math.round((s.amount_total ?? 0) / 100); // สตางค์ → บาท
-    // แพ็ก/รอบ: ใช้ metadata ถ้ามี (dynamic) ไม่งั้นเดาจากยอด (static link)
-    const guess = PRICE_TO_PLAN[amount];
-    const plan = s.metadata?.plan_id ?? guess?.plan ?? "";
-    const cycle = (s.metadata?.cycle === "yearly" ? "yearly" : guess?.cycle) ?? "monthly";
-    if (!plan) return new Response(JSON.stringify({ ok: true, unmapped_amount: amount }), { status: 200, headers: { "content-type": "application/json" } });
-
-    const { data: row, error: selErr } = await admin
-      .from("workspace_state").select("data").eq("workspace_id", workspaceId).maybeSingle();
-    if (selErr) return new Response("db_error", { status: 500 });
-    const state = ((row as { data?: Record<string, unknown> } | null)?.data ?? {}) as Record<string, unknown>;
-
-    const { state: nextState, alreadyProcessed } = applyPaidInvoice(state, {
-      plan, cycle, amount,
-      xenditId: s.id,                          // ใช้ session.id เป็น idempotency key
-      invoiceId: "inv-" + Date.now().toString(36),
-      now: new Date(),
-    });
-    if (alreadyProcessed) return new Response(JSON.stringify({ ok: true, dedup: true }), { status: 200, headers: { "content-type": "application/json" } });
-
-    const { error: upErr } = await admin.from("workspace_state")
-      .upsert({ workspace_id: workspaceId, data: nextState, updated_at: new Date().toISOString() }, { onConflict: "workspace_id" });
-    if (upErr) return new Response("db_error", { status: 500 });
-
-    const userEmail = (s.customer_details?.email) ?? await lookupEmail(admin, workspaceId);
-    await Promise.all([
-      sendGa4Purchase({ clientId: workspaceId, transactionId: s.id, value: amount, plan, cycle, method: "stripe_link" }),
-      userEmail ? sendMail(userEmail, `✅ ยืนยันการชำระเงิน — แพ็ก ${plan} CEO AI Thailand`, confirmHtml(plan, amount, cycle)) : Promise.resolve(),
-      sendMail(ADMIN_EMAIL, `[CEO AI] Stripe Payment ฿${amount} — ${plan}/${cycle} — ${workspaceId.slice(0, 8)}`,
-        `<p>Stripe checkout (payment link) paid</p><p>Plan: ${plan} (${cycle}) · ฿${amount}</p><p>Workspace: <code>${workspaceId}</code></p>`),
-    ]);
-    return new Response(JSON.stringify({ ok: true, workspace_id: workspaceId, plan, cycle, amount }), { status: 200, headers: { "content-type": "application/json" } });
-  }
-
-  // ── จ่ายสำเร็จ (ครั้งแรก + ทุกงวดอัตโนมัติ) → เปิด/ต่ออายุแพ็ก ──
-  if (event.type === "invoice.paid") {
-    const inv = event.data.object as Stripe.Invoice;
-
-    // อ่าน metadata (workspace_id/plan_id/cycle) จาก subscription — เผื่อไม่ติดมากับ invoice ให้ retrieve
-    let meta: Record<string, string> = {};
-    const subDetailsMeta = (inv as unknown as { subscription_details?: { metadata?: Record<string, string> } })
-      .subscription_details?.metadata;
-    if (subDetailsMeta && subDetailsMeta.workspace_id) {
-      meta = subDetailsMeta;
-    } else if (typeof inv.subscription === "string") {
-      try { const s = await stripe.subscriptions.retrieve(inv.subscription); meta = (s.metadata ?? {}) as Record<string, string>; }
-      catch { /* ignore */ }
+    if (event.type === "checkout.session.expired") {
+      const session = event.data.object;
+      const intent = await getIntent(admin, session.metadata);
+      if (!intent) return new Response("ignored", { status: 200 });
+      if (intent.account_id !== config.account || intent.livemode !== config.livemode ||
+        intent.session_id !== session.id || session.status !== "expired" || session.payment_status === "paid")
+        throw new Error("session_mapping_mismatch");
+      const { error } = await admin.from("ceo_stripe_checkout_intents").update({ state: "expired" })
+        .eq("id", intent.id).eq("state", "pending").eq("session_id", session.id);
+      if (error) throw error;
+      return new Response("expired", { status: 200 });
     }
 
-    const workspaceId = meta.workspace_id ?? "";
-    const plan = meta.plan_id ?? "";
-    const cycle = meta.cycle === "yearly" ? "yearly" : "monthly";
-    if (!workspaceId || !plan) return new Response("missing_ref", { status: 200 }); // ack (ไม่ retry)
+    if (event.type === "customer.subscription.deleted") {
+      const sub = event.data.object;
+      const intent = await getIntent(admin, sub.metadata);
+      if (!intent) return new Response("ignored", { status: 200 });
+      if (intent.account_id !== config.account || intent.livemode !== config.livemode || sub.status !== "canceled" ||
+        intent.subscription_id !== sub.id || intent.customer_id !== objectId(sub.customer)) throw new Error("subscription_mapping_mismatch");
+      const { data: cancellation, error } = await admin.rpc("ceo_stripe_cancel_subscription", {
+        p_intent: intent.id, p_subscription: sub.id, p_customer: objectId(sub.customer),
+      });
+      if (error) throw error;
+      if (cancellation === "canceled" && config.livemode) {
+        const { data: plan } = await admin.from("workspace_plan").select("plan").eq("workspace_id", intent.workspace_id).maybeSingle();
+        if (plan?.plan === "free") await notifyOwner(admin, intent, "แพ็ก CEO AI Thailand ถูกยกเลิกแล้ว", "แพ็กของคุณถูกยกเลิกและกลับสู่ Free แล้ว");
+      }
+      return new Response("canceled", { status: 200 });
+    }
 
-    const amount = Math.round((inv.amount_paid ?? 0) / 100); // สตางค์ → บาท
-
-    const { data: row, error: selErr } = await admin
-      .from("workspace_state").select("data").eq("workspace_id", workspaceId).maybeSingle();
-    if (selErr) return new Response("db_error", { status: 500 });
-    const state = ((row as { data?: Record<string, unknown> } | null)?.data ?? {}) as Record<string, unknown>;
-
-    // idempotency: Stripe ยิง event ซ้ำได้ → กันด้วย invoice.id (stable ต่อ 1 การชำระ)
-    const { state: nextState, alreadyProcessed } = applyPaidInvoice(state, {
-      plan, cycle, amount,
-      xenditId: inv.id,                          // ใช้ invoice.id ของ Stripe เป็น idempotency key
-      invoiceId: "inv-" + Date.now().toString(36),
-      now: new Date(),
+    // Only the paid invoice grants an entitlement. Checkout completion never fulfills a subscription.
+    if (event.type !== "invoice.paid") return new Response("ignored", { status: 200 });
+    const invoice = event.data.object;
+    const subscriptionId = objectId(invoice.subscription);
+    if (!subscriptionId) return new Response("ignored", { status: 200 });
+    const sub = await config.stripe.subscriptions.retrieve(subscriptionId);
+    const intent = await getIntent(admin, sub.metadata);
+    if (!intent) return new Response("ignored", { status: 200 });
+    if (intent.account_id !== config.account || intent.livemode !== config.livemode || !intent.session_id ||
+      invoice.livemode !== config.livemode || sub.livemode !== config.livemode ||
+      invoice.status !== "paid" || !invoice.paid || invoice.paid_out_of_band || invoice.currency !== "thb" ||
+      invoice.amount_paid !== intent.amount_minor || invoice.amount_paid !== totalAmount(intent.plan, intent.cycle) ||
+      invoice.amount_remaining !== 0 || invoice.subtotal !== netAmount(intent.plan, intent.cycle) ||
+      objectId(invoice.customer) !== objectId(sub.customer) ||
+      sub.items.data.length !== 1 || sub.items.has_more || sub.items.data[0].price.id !== intent.price_id ||
+      sub.items.data[0].quantity !== 1 || invoice.lines.has_more || invoice.lines.data.length !== 1)
+      throw new Error("invoice_verification_failed");
+    const paymentIntentId = objectId(invoice.payment_intent);
+    if (!paymentIntentId) throw new Error("missing_payment_intent");
+    const payment = await config.stripe.paymentIntents.retrieve(paymentIntentId);
+    if (payment.status !== "succeeded" || payment.livemode !== config.livemode ||
+      payment.amount_received !== intent.amount_minor || payment.currency !== "thb" ||
+      objectId(payment.customer) !== objectId(sub.customer)) throw new Error("payment_proof_mismatch");
+    const line = invoice.lines.data[0];
+    if (line.price?.id !== intent.price_id || line.quantity !== 1 || line.proration ||
+      line.amount !== netAmount(intent.plan, intent.cycle) || !line.period.end)
+      throw new Error("invoice_line_mismatch");
+    const session = await config.stripe.checkout.sessions.retrieve(intent.session_id);
+    if (session.metadata?.project !== PROJECT || session.metadata?.intent_id !== intent.id ||
+      session.client_reference_id !== intent.id || session.livemode !== config.livemode ||
+      session.status !== "complete" || session.payment_status !== "paid" ||
+      objectId(session.subscription) !== sub.id || objectId(session.customer) !== objectId(sub.customer))
+      throw new Error("checkout_mapping_mismatch");
+    const { data, error } = await admin.rpc("ceo_stripe_apply_invoice", {
+      p_intent: intent.id, p_session: session.id, p_subscription: sub.id, p_customer: objectId(sub.customer),
+      p_invoice: invoice.id, p_amount: invoice.amount_paid, p_period_end: new Date(line.period.end * 1000).toISOString(),
     });
-    if (alreadyProcessed) return new Response(JSON.stringify({ ok: true, dedup: true }), { status: 200, headers: { "content-type": "application/json" } });
-
-    const { error: upErr } = await admin.from("workspace_state")
-      .upsert({ workspace_id: workspaceId, data: nextState, updated_at: new Date().toISOString() }, { onConflict: "workspace_id" });
-    if (upErr) return new Response("db_error", { status: 500 });
-
-    const userEmail = await lookupEmail(admin, workspaceId);
-    await Promise.all([
-      sendGa4Purchase({ clientId: workspaceId, transactionId: inv.id, value: amount, plan, cycle, method: "stripe_subscription" }),
-      userEmail ? sendMail(userEmail, `✅ ยืนยันการชำระเงิน — แพ็ก ${plan} CEO AI Thailand`, confirmHtml(plan, amount, cycle)) : Promise.resolve(),
-      sendMail(ADMIN_EMAIL, `[CEO AI] Stripe Payment ฿${amount} — ${plan}/${cycle} — ${workspaceId.slice(0, 8)}`,
-        `<p>Stripe invoice paid</p><p>Plan: ${plan} (${cycle}) · ฿${amount}</p><p>Workspace: <code>${workspaceId}</code></p>`),
-    ]);
-    return new Response(JSON.stringify({ ok: true, workspace_id: workspaceId, plan, cycle, amount }), { status: 200, headers: { "content-type": "application/json" } });
+    if (error) throw error;
+    if (data === "applied" && config.livemode) {
+      await Promise.allSettled([
+        recordPurchase(intent, invoice.id, invoice.amount_paid / 100),
+        notifyOwner(admin, intent, "ยืนยันการชำระเงิน CEO AI Thailand",
+          "ชำระเงินสำเร็จ " + (invoice.amount_paid / 100).toLocaleString("th-TH") + " บาท แพ็ก " + intent.plan + " (" + intent.cycle + ") เปิดใช้งานแล้ว"),
+        sendMail("support@b-tctraining.com", "[CEO AI] Stripe invoice paid", "Invoice " + invoice.id + " paid: " + (invoice.amount_paid / 100) + " THB"),
+      ]);
+    }
+    return new Response(data === "duplicate" ? "duplicate" : "applied", { status: 200 });
+  } catch {
+    // Retry provider/DB errors; do not tell Stripe payment was fulfilled when verification failed.
+    console.error("CEO Stripe event could not be verified or persisted", event.id, event.type);
+    return new Response("not_applied", { status: 500 });
   }
-
-  // ── ยกเลิก subscription (ลูกค้ายกเลิก / ตัดเงินไม่ผ่านจนหมดอายุ) → ดาวน์เกรด free ──
-  if (event.type === "customer.subscription.deleted") {
-    const s = event.data.object as Stripe.Subscription;
-    const meta = (s.metadata ?? {}) as Record<string, string>;
-    const workspaceId = meta.workspace_id ?? "";
-    if (!workspaceId) return new Response("missing_ref", { status: 200 });
-
-    const { data: row } = await admin.from("workspace_state").select("data").eq("workspace_id", workspaceId).maybeSingle();
-    const state = ((row as { data?: Record<string, unknown> } | null)?.data ?? {}) as Record<string, unknown>;
-    const sub = (state.subscription ?? {}) as Record<string, unknown>;
-    if (sub.plan === "free" || sub.status === "canceled") return new Response(JSON.stringify({ ok: true, noop: true }), { status: 200, headers: { "content-type": "application/json" } });
-
-    const nextState = { ...state, subscription: { ...sub, plan: "free", status: "canceled" } };
-    await admin.from("workspace_state")
-      .upsert({ workspace_id: workspaceId, data: nextState, updated_at: new Date().toISOString() }, { onConflict: "workspace_id" });
-
-    const userEmail = await lookupEmail(admin, workspaceId);
-    if (userEmail) await sendMail(userEmail, "แพ็ก CEO AI Thailand ถูกยกเลิกแล้ว",
-      `<div style="font-family:Kanit,sans-serif"><p>แพ็กของคุณถูกยกเลิก/หมดอายุแล้ว บัญชีกลับสู่ Free</p><p>สมัครใหม่ได้ทุกเมื่อที่ <a href="https://ceoaithailand.org">ceoaithailand.org</a></p></div>`);
-    return new Response(JSON.stringify({ ok: true, workspace_id: workspaceId, downgraded: true }), { status: 200, headers: { "content-type": "application/json" } });
-  }
-
-  return new Response(JSON.stringify({ ok: true, ignored: event.type }), { status: 200, headers: { "content-type": "application/json" } });
 });
+
+async function recordPurchase(intent: Intent, invoiceId: string, value: number) {
+  const secret = Deno.env.get("GA_API_SECRET");
+  if (!secret) return;
+  const measurement = Deno.env.get("GA_MEASUREMENT_ID") ?? "G-CHJ99RY1Q1";
+  try {
+    await fetch("https://www.google-analytics.com/mp/collect?measurement_id=" + encodeURIComponent(measurement) +
+      "&api_secret=" + encodeURIComponent(secret), {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ client_id: intent.workspace_id, events: [{ name: "purchase", params: {
+        transaction_id: invoiceId, value, currency: "THB", plan: intent.plan, cycle: intent.cycle,
+        method: "stripe_subscription", items: [{ item_id: "plan_" + intent.plan + "_" + intent.cycle,
+          item_name: intent.plan + " " + intent.cycle, price: value, quantity: 1 }],
+      } }] }),
+    });
+  } catch { /* Entitlement is committed before optional analytics. */ }
+}
+
+async function notifyOwner(admin: Admin, intent: Intent, subject: string, body: string) {
+  try {
+    const { data: workspace } = await admin.from("workspaces").select("owner_id").eq("id", intent.workspace_id).maybeSingle();
+    if (workspace?.owner_id !== intent.owner_id) return;
+    const { data } = await admin.auth.admin.getUserById(intent.owner_id);
+    if (data?.user?.email) await sendMail(data.user.email, subject, body);
+  } catch { /* The invoice is already persisted; email failure cannot reverse fulfillment. */ }
+}
+
+async function sendMail(to: string, subject: string, body: string) {
+  const key = Deno.env.get("RESEND_API_KEY");
+  if (!key) return;
+  try {
+    await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: "CEO AI Thailand <noreply@ceoaithailand.org>", to: [to], subject, text: body }),
+    });
+  } catch { /* Transactional notifications are best effort. */ }
+}
