@@ -3,6 +3,7 @@
  * client (src/lib/seo.ts) inject ตอน render — ทั้งคู่เรียกฟังก์ชันในไฟล์นี้เพื่อให้ผลตรงกัน.
  * ห้าม import อะไรที่แตะ DOM/browser — ต้องรันได้ทั้งใน Cloudflare Worker และเบราว์เซอร์. */
 import { utmForwardScript } from './utmForward';
+import { staticAnalyticsMarkup } from './staticAnalytics';
 import { BRAND_NAME, ALTERNATE_NAMES, SEARCH_CATEGORY, HOME_TITLE_ENTITY, HOME_DESC_ENTITY, sameAsUrls, entityProfiles } from './brandEntity';
 
 
@@ -616,13 +617,7 @@ function seoStaticPage(opts: {
 <link rel="preload" href="/fonts/kanit-thai-700.woff2" as="font" type="font/woff2" crossorigin>
 ${opts.schema}
 <style>${SEO_THEME_CSS}</style>
-<script>
-window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}
-gtag('js',new Date());
-gtag('config','G-CHJ99RY1Q1',{linker:{domains:['b-tctraining.com','ceoaithailand.org']}});
-(function(){function l(){var s=document.createElement('script');s.async=1;s.src='https://www.googletagmanager.com/gtag/js?id=G-CHJ99RY1Q1';document.head.appendChild(s);}
-if('requestIdleCallback' in window)requestIdleCallback(l,{timeout:4000});else setTimeout(l,3000);})();
-</script>
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
 </head>
 <body>
 <div class="nav"><div class="inner"><a class="brand" href="${escapeHtml(opts.origin + '/')}">CEO AI Thailand</a><a class="home" href="${escapeHtml(opts.origin + '/')}">หน้าหลัก →</a></div></div>
@@ -630,6 +625,7 @@ if('requestIdleCallback' in window)requestIdleCallback(l,{timeout:4000});else se
 <div class="glow"></div>
 ${opts.body}
 </main>
+${staticAnalyticsMarkup()}
 <script>${utmForwardScript(opts.path.replace(/^\/+|\/+$/g, '').split('/').pop() || 'page', opts.origin)}</script>
 </body>
 </html>
@@ -1120,6 +1116,7 @@ export function blogIndexHtml(origin: string): string {
   const desc = 'คู่มือและบทความตอบคำถามผู้ประกอบการ SME ไทย — เริ่มธุรกิจไม่มีทุน ตั้งราคาไม่ให้ขาดทุน วางแผนธุรกิจ และหาลูกค้ากลุ่มแรก';
   const body = `  <h1>บทความสำหรับผู้ประกอบการ SME</h1>
   <p class="lead">${escapeHtml(desc)}</p>
+  <p><a href="${escapeHtml(origin + '/calc')}">คำนวณกำไรสินค้า ต้นทุนต่อชิ้น และจุดคุ้มทุนฟรี</a></p>
 ${cards}
   <a class="cta" href="${escapeHtml(origin + '/start')}">เริ่มสร้างธุรกิจกับ CEO AI — ฟรี →</a>
   <footer>หนึ่งในผลิตภัณฑ์ของ B. Training Consultant · <a href="${escapeHtml(origin + '/')}">ceoaithailand.org</a></footer>`;
