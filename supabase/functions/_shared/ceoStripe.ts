@@ -1,4 +1,5 @@
 import Stripe from "https://esm.sh/stripe@17.7.0?target=deno";
+import { stripePurposeEnabled, type StripePurpose } from "./ceoStripeGate.ts";
 
 export const PROJECT = "ceo-ai-thailand";
 export const MONTHLY = { starter: 79000, growth: 149000, scale: 590000 } as const;
@@ -29,13 +30,16 @@ export interface Intent {
   customer_id: string | null;
 }
 
-export function configuration() {
+export function configuration(purpose: StripePurpose) {
   const secret = Deno.env.get("CEO_STRIPE_SECRET_KEY") ?? "";
   const signingSecret = Deno.env.get("CEO_STRIPE_WEBHOOK_SECRET") ?? "";
   const account = Deno.env.get("CEO_STRIPE_ACCOUNT_ID") ?? "";
   const mode = Deno.env.get("CEO_STRIPE_MODE");
   const taxRate = Deno.env.get("CEO_STRIPE_VAT_RATE_ID") ?? "";
-  if (Deno.env.get("CEO_STRIPE_CHECKOUT_ENABLED") !== "true" ||
+  if (!stripePurposeEnabled(purpose, {
+    checkout: Deno.env.get("CEO_STRIPE_CHECKOUT_ENABLED"),
+    webhook: Deno.env.get("CEO_STRIPE_WEBHOOK_ENABLED"),
+  }) ||
     (mode !== "test" && mode !== "live") || !new RegExp("^(sk|rk)_" + mode + "_").test(secret) ||
     !signingSecret.startsWith("whsec_") || !account.startsWith("acct_") || !taxRate.startsWith("txr_")) return null;
   // QA must never use live mode, even if project secrets are incorrectly copied.
