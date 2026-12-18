@@ -20,7 +20,7 @@ async function getIntent(admin: Admin, metadata: Stripe.Metadata | null): Promis
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("method_not_allowed", { status: 405 });
-  const config = configuration();
+  const config = configuration("webhook");
   if (!config) return new Response("not_configured", { status: 503 });
   let event: Stripe.Event;
   try {
