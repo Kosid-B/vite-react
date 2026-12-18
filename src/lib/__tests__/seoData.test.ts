@@ -574,3 +574,16 @@ describe('www canonical — หน้า SEO และ attribution', () => {
     }
   });
 });
+
+describe('/start canonical positioning', () => {
+  it('the default page and shared link use the same beginner positioning as Worker SEO', () => {
+    const seo = clientPageSeo('/start', ORIGIN);
+    expect(seo?.title).toContain('เริ่มธุรกิจ');
+    expect(seo?.description).toContain('15 วัน');
+    const page = readFileSync(join(process.cwd(), 'src/pages/StartLanding.tsx'), 'utf8');
+    expect(page).toContain("const START_SEO = CLIENT_SEO_PAGES['/start']");
+    expect(page).toContain(': START_SEO.title,');
+    expect(page).toContain(': START_SEO.description,');
+    expect(page).toContain('const SHARE_TEXT = START_SEO.description');
+  });
+});
