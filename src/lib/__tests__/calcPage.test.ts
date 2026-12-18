@@ -95,3 +95,14 @@ describe('/calc ต้องถูกค้นเจอเองได้ ไม
     expect(sitemapXml([], 'https://ceoaithailand.org')).toContain('<loc>https://ceoaithailand.org/calc</loc>');
   });
 });
+
+describe('calculator acquisition attribution', () => {
+  it('preserves campaign and segment on server form submission and onward CTA', () => {
+    const html = calcPageHtml(O, '?utm_source=tiktok&utm_medium=bio&utm_campaign=profit&seg=seller&from=video&price=50&cost=30');
+    for (const [key, value] of Object.entries({ utm_source: 'tiktok', utm_medium: 'bio', utm_campaign: 'profit', seg: 'seller', from: 'video' })) {
+      expect(html).toContain(`name="${key}" value="${value}"`);
+    }
+    expect(html).toContain('href="https://ceoaithailand.org/start?from=calc&amp;utm_source=tiktok&amp;utm_medium=bio&amp;utm_campaign=profit&amp;seg=seller"');
+    expect(html).not.toContain('name="utm_source" value="<');
+  });
+});
