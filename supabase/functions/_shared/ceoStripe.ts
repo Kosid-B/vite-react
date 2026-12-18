@@ -8,8 +8,7 @@ export type Cycle = "monthly" | "yearly";
 export const isPlan = (value: unknown): value is Plan =>
   typeof value === "string" && Object.hasOwn(MONTHLY, value);
 export const isCycle = (value: unknown): value is Cycle => value === "monthly" || value === "yearly";
-export const netAmount = (plan: Plan, cycle: Cycle) => MONTHLY[plan] * (cycle === "yearly" ? 11 : 1);
-export const totalAmount = (plan: Plan, cycle: Cycle) => Math.round(netAmount(plan, cycle) * 1.07);
+export const totalAmount = (plan: Plan, cycle: Cycle) => MONTHLY[plan] * (cycle === "yearly" ? 11 : 1);
 export const uuid = (value: unknown): value is string =>
   typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value);
 
@@ -69,11 +68,11 @@ export async function assertPrice(config: NonNullable<ReturnType<typeof configur
   ]);
   const product = price.product;
   if (!price.active || price.livemode !== config.livemode || price.currency !== "thb" ||
-    price.unit_amount !== netAmount(plan, cycle) || price.tax_behavior !== "exclusive" ||
+    price.unit_amount !== totalAmount(plan, cycle) || price.tax_behavior !== "inclusive" ||
     price.recurring?.interval !== (cycle === "yearly" ? "year" : "month") || price.recurring.interval_count !== 1 ||
     typeof product === "string" || ("deleted" in product && product.deleted) ||
     !("metadata" in product) || product.metadata.project !== PROJECT || !product.active ||
-    !tax.active || tax.livemode !== config.livemode || tax.inclusive || tax.percentage !== 7) {
+    !tax.active || tax.livemode !== config.livemode || !tax.inclusive || tax.percentage !== 7) {
     throw new Error("catalog_mismatch");
   }
   return id;
