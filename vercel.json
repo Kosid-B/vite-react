@@ -2,9 +2,12 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "installCommand": "npm install --legacy-peer-deps",
-  "buildCommand": "npm run build",
+  "buildCommand": "test \"$VERCEL_ENV\" = preview && VITE_CEO_STRIPE_PREVIEW=true VITE_SUPABASE_URL=https://tdeuyycqbbktacmxgktn.supabase.co VITE_SUPABASE_ANON_KEY=sb_publishable_Ls50_Gs9AMIBHYTFpxtpSg_gqO8aWlc VITE_AMPLITUDE_KEY= npm run build",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
   ]
 }
