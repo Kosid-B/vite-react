@@ -6,6 +6,7 @@ import { applySeo, siteOrigin } from '../lib/seo';
 import { CLIENT_SEO_PAGES } from '../lib/seoData';
 import { segmentFor, homeHrefFor } from '../lib/heroVariant';
 import { appendUtm, pickUtm } from '../lib/utmForward';
+import { quickcheckSignupUrl } from '../lib/quickcheckSignupFunnel';
 import { startHeroFor } from '../lib/startHero';
 import LegalLinks from '../components/LegalLinks';
 import IsmsBadge from '../components/IsmsBadge';
@@ -111,6 +112,9 @@ export default function StartLanding() {
    *      `landing_funnel`) เห็นเป็น `default` เสมอ (ledger #74) */
   const attribution = useMemo(() => pickUtm(window.location.search), []);
   const homeHref = useMemo(() => homeHrefFor(seg, window.location.search), [seg]);
+  const fromCalculator = new URLSearchParams(window.location.search).get('from') === 'calc';
+  const ctaHref = fromCalculator ? quickcheckSignupUrl(homeHref.slice(1)) : homeHref;
+  const switchSegmentHref = fromCalculator ? '/start?from=calc' : '/start';
   /* เวอร์ชัน hero: ISO/โรงงาน — กลุ่มที่ "มีวันตรวจรออยู่"
    *
    * 🔴 รวมกลไกเป็นตัวเดียว 22 ส.ค. 2569: เดิมหน้านี้มี matcher ของตัวเอง
@@ -195,7 +199,7 @@ export default function StartLanding() {
             aria-label={`สลับธีม ปัจจุบัน ${themeLabel(theme)}`}>
             <span aria-hidden="true">{themeIcon(nextTheme(theme))}</span> {themeLabel(nextTheme(theme))}
           </button>
-          <a className="start-head-cta" href={homeHref}>เข้าใช้ระบบ →</a>
+          <a className="start-head-cta" href={ctaHref}>เข้าใช้ระบบ →</a>
         </div>
       </header>
 
@@ -240,7 +244,7 @@ export default function StartLanding() {
           </>
         ) : null}
         <div className="start-cta-row">
-          <a className="start-cta-main" href={homeHref} onClick={() => track('start_cta_click', { cta: 'hero' })}>
+          <a className="start-cta-main" href={ctaHref} onClick={() => track('start_cta_click', { cta: 'hero' })}>
             {isIso ? 'ประเมิน ISO ฟรี — ไม่ต้องใช้บัตรเครดิต' : 'เริ่มใช้ฟรี — ไม่ต้องใช้บัตรเครดิต'}</a>
           <a className="start-cta-sub" href="/b">ดูธุรกิจที่เปิดแล้วในระบบ →</a>
         </div>
@@ -251,11 +255,11 @@ export default function StartLanding() {
         {!isIso && (
           <p className="start-segswitch">
             {seg === 'seller' || seg === 'owner' ? (
-              <a href={appendUtm('/start', { ...attribution, seg: 'newbie' })} onClick={() => track('start_seg_switch', { to: 'newbie', from: seg })}>
+              <a href={appendUtm(switchSegmentHref, { ...attribution, seg: 'newbie' })} onClick={() => track('start_seg_switch', { to: 'newbie', from: seg })}>
                 ยังไม่ได้เริ่มขาย? ดูวิธีหาลูกค้ารายแรก →
               </a>
             ) : (
-              <a href={appendUtm('/start', { ...attribution, seg: 'seller' })} onClick={() => track('start_seg_switch', { to: 'seller', from: seg || 'default' })}>
+              <a href={appendUtm(switchSegmentHref, { ...attribution, seg: 'seller' })} onClick={() => track('start_seg_switch', { to: 'seller', from: seg || 'default' })}>
                 ขายอยู่แล้ว? ดูกำไรต่อชิ้นจริงของคุณใน 1 นาที →
               </a>
             )}
@@ -450,7 +454,7 @@ export default function StartLanding() {
               <div className="start-plan-price">{p.price}<span>{p.per ?? ''}</span></div>
               <p>{p.desc}</p>
               <div className="start-plan-note">{p.note}</div>
-              {p.cta && <a className="start-plan-cta" href={homeHref}>เริ่มเลย →</a>}
+              {p.cta && <a className="start-plan-cta" href={ctaHref}>เริ่มเลย →</a>}
             </div>
           ))}
         </div>
@@ -484,7 +488,7 @@ export default function StartLanding() {
           </button>
         </div>
         <div className="start-final-cta">
-          <a className="start-cta-main" href={homeHref} onClick={() => track('start_cta_click', { cta: 'final' })}>
+          <a className="start-cta-main" href={ctaHref} onClick={() => track('start_cta_click', { cta: 'final' })}>
             เริ่มวันนี้ ฟรี — อีก 5 นาทีคุณมีบริษัทแล้ว</a>
         </div>
       </section>
@@ -505,7 +509,7 @@ export default function StartLanding() {
       {/* Sticky CTA — โผล่ตอนเลื่อน (มือถือเห็นชัด) */}
       <div className={`start-sticky${showSticky ? ' show' : ''}`} aria-hidden={!showSticky}>
         <span className="start-sticky-txt">เริ่มฟรี ไม่ต้องใช้บัตร</span>
-        <a className="start-sticky-btn" href={homeHref} onClick={() => track('start_cta_click', { cta: 'sticky' })}>
+        <a className="start-sticky-btn" href={ctaHref} onClick={() => track('start_cta_click', { cta: 'sticky' })}>
           เปิดบริษัทของคุณ →
         </a>
       </div>

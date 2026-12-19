@@ -12,7 +12,7 @@ import { DE24_DEFS, DE24_PHASE_LABELS } from './de24Sync';
 import { validCoord } from './geo';
 import { SAFETY_COMMITMENTS, SAFETY_FAQ } from './aiSafety';
 import { HERO_VARIANTS, type HeroSeg } from './heroVariant';
-import { blogCtaHref } from './ctaContext';
+import { BLOG_TOOL_CTA, blogCtaHref } from './ctaContext';
 import { BLOG_POSTS, blogPostBySlug, type BlogPost } from './blogData';
 import { feeHeadlineTh } from './marketplaceFees';
 
@@ -616,7 +616,7 @@ const SEO_THEME_CSS = `
 
 /** เปลือกหน้า static ธีมหลัก — head (Kanit + meta/OG/canonical/schema) + nav + glow แล้วฝัง body */
 function seoStaticPage(opts: {
-  origin: string; path: string; title: string; desc: string; schema: string; body: string;
+  origin: string; path: string; title: string; desc: string; schema: string; body: string; entersQuickcheck?: boolean;
 }): string {
   const url = opts.origin + opts.path;
   return `<!doctype html>
@@ -644,7 +644,7 @@ ${opts.schema}
 <div class="glow"></div>
 ${opts.body}
 </main>
-${staticAnalyticsMarkup()}
+${staticAnalyticsMarkup(undefined, opts.entersQuickcheck)}
 <script>${utmForwardScript(opts.path.replace(/^\/+|\/+$/g, '').split('/').pop() || 'page', opts.origin)}</script>
 </body>
 </html>
@@ -1116,7 +1116,10 @@ ${faqBlocks}
   <a class="cta" href="${escapeHtml(blogCtaHref(origin, post.slug, post.category))}">${escapeHtml(post.ctaText)} →</a>
   <footer>หนึ่งในผลิตภัณฑ์ของ B. Training Consultant · <a href="${escapeHtml(origin + '/blog')}">บทความทั้งหมด</a> · <a href="${escapeHtml(origin + '/')}">ceoaithailand.org</a></footer>`;
   const title = `${post.title} | CEO AI Thailand`;
-  return seoStaticPage({ origin, path: `/blog/${post.slug}`, title, desc: post.description, schema, body });
+  return seoStaticPage({
+    origin, path: `/blog/${post.slug}`, title, desc: post.description, schema, body,
+    entersQuickcheck: BLOG_TOOL_CTA[post.slug] === '/calc',
+  });
 }
 
 /** หน้า index รวมบทความ */
