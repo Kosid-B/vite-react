@@ -1,10 +1,10 @@
 import { track } from './analytics';
+import { QUICKCHECK_FUNNEL_EVENTS, type QuickcheckFunnelStep } from './quickcheckFunnelEvents';
 
 const consentKey = 'ceo_ai_cookie_consent';
 const pendingKey = 'ceo_ai_quickcheck_signup_pending';
 const pendingMs = 24 * 60 * 60 * 1000;
 
-type Step = 'landing_view' | 'calculated' | 'signup_form_open' | 'signup_success';
 type SignupUser = { id: string; email_confirmed_at?: string | null };
 
 export function quickcheckSignupUrl(search: string): string {
@@ -14,15 +14,14 @@ export function quickcheckSignupUrl(search: string): string {
   return `/?${params}`;
 }
 
-export function trackQuickcheckStep(step: Step) {
+export function trackQuickcheckStep(step: QuickcheckFunnelStep) {
   try {
     if (localStorage.getItem(consentKey) !== 'all') return;
-    const key = `ceo_ai_quickcheck_funnel_${step}`;
+    const event = QUICKCHECK_FUNNEL_EVENTS[step];
+    const key = `ceo_ai_${event}`;
     if (sessionStorage.getItem(key)) return;
     sessionStorage.setItem(key, '1');
-    // quickcheck_funnel_landing_view, quickcheck_funnel_calculated,
-    // quickcheck_funnel_signup_form_open, quickcheck_funnel_signup_success
-    track(`quickcheck_funnel_${step}`);
+    track(event);
   } catch { /* Measurement must not block signup. */ }
 }
 

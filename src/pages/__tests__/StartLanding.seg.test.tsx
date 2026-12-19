@@ -46,4 +46,21 @@ describe('/start เปลี่ยนพาดหัวตามคนที่
     render(<StartLanding />);
     expect(screen.getByText(/ทำ ISO เสียเวลาเป็นอาทิตย์/)).toBeTruthy();
   });
+  it('opens the calculator signup form and keeps campaign and segment attribution', () => {
+    go('?from=calc&seg=seller&utm_source=blog&utm_medium=article_cta&utm_campaign=pricing-no-loss');
+    const { container } = render(<StartLanding />);
+    const actions = container.querySelectorAll<HTMLAnchorElement>('.start-cta-main');
+    expect(actions.length).toBeGreaterThan(0);
+    for (const cta of actions) {
+      const url = new URL(cta.href);
+      expect(url.pathname).toBe('/');
+      expect(Object.fromEntries(url.searchParams)).toMatchObject({
+        enter: 'signup', from: 'quickcheck', seg: 'seller', utm_source: 'blog',
+        utm_medium: 'article_cta', utm_campaign: 'pricing-no-loss',
+      });
+    }
+    const switchLink = container.querySelector<HTMLAnchorElement>('.start-segswitch a');
+    expect(new URL(switchLink!.href).searchParams.get('from')).toBe('calc');
+  });
+
 });

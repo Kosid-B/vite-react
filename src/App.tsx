@@ -307,7 +307,8 @@ export default function App({ quickcheckEntry = false }: { quickcheckEntry?: boo
   // เข้ามาแบบ guest จาก landing → persist + ล้าง query ให้ URL สะอาด · วัด funnel: visitor → เริ่ม guest
   useEffect(() => {
     if (entryParam === 'guest') { try { localStorage.setItem('ceo_ai_guest', '1'); } catch { /* noop */ } track('guest_start', { via: 'link' }); }
-    if (entryParam) {
+    // Keep the calculator signup entry on refresh until the visitor leaves the form.
+    if (entryParam && !quickcheckSignup) {
       try {
         const url = new URL(window.location.href);
         url.searchParams.delete('enter');
@@ -706,6 +707,12 @@ export default function App({ quickcheckEntry = false }: { quickcheckEntry?: boo
       if (quickcheckEntry) {
         window.history.back();
         return;
+      }
+      if (quickcheckSignup) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('enter');
+        url.searchParams.delete('from');
+        window.history.replaceState(window.history.state, '', url);
       }
       setQuickcheckSignup(false);
       setShowAuth(false);
