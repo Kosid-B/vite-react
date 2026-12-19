@@ -3,6 +3,34 @@ import { supabase } from './supabase';
 const pendingKey = 'ceo_stripe_checkout_receipt';
 const measurementId = 'G-CHJ99RY1Q1';
 
+// A dedicated queue prevents the QA tag from reading Production's buffered events.
+const qaMeasurementId = 'G-GQQMRMERSC';
+type QaTag = (...args: unknown[]) => void;
+let qaTagReady: Promise<QaTag | null> | undefined;
+
+function loadQaTag() {
+  qaTagReady ??= new Promise<QaTag | null>(resolve => {
+    const queue: IArguments[] = [];
+    const qaWindow = window as Window & { ceoCheckoutQaData?: IArguments[] };
+    qaWindow.ceoCheckoutQaData = queue;
+    const tag: QaTag = function () { queue.push(arguments); };
+    tag('js', new Date());
+    tag('config', qaMeasurementId, {
+      send_page_view: false,
+      allow_google_signals: false,
+      allow_ad_personalization_signals: false,
+    });
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = 'https://www.googletagmanager.com/gtag/js?id=' +
+      qaMeasurementId + '&l=ceoCheckoutQaData';
+    script.onload = () => resolve(tag);
+    script.onerror = () => { script.remove(); qaTagReady = undefined; resolve(null); };
+    document.head.appendChild(script);
+  });
+  return qaTagReady;
+}
+
 type PaidReceipt = {
   status: 'paid';
   transactionId: string;
@@ -41,7 +69,9 @@ export async function trackStripeCheckoutReturn(signal: AbortSignal) {
     const intentId = sessionStorage.getItem(pendingKey);
     if (!intentId || !/^[\da-f-]{36}$/i.test(intentId)) return;
     const production = ['ceoaithailand.org', 'www.ceoaithailand.org'].includes(window.location.hostname);
-    const preview = import.meta.env.VITE_CEO_STRIPE_PREVIEW === 'true' && !production;
+    const preview = import.meta.env.VITE_CEO_STRIPE_PREVIEW === 'true' &&
+      import.meta.env.VITE_SUPABASE_URL === 'https://tdeuyycqbbktacmxgktn.supabase.co' &&
+      window.location.hostname.endsWith('.vercel.app') && !production;
     if (!preview && !production) return;
     const usedKey = `ceo_stripe_purchase_${intentId}`;
     if (localStorage.getItem(usedKey)) { sessionStorage.removeItem(pendingKey); return; }
@@ -59,18 +89,24 @@ export async function trackStripeCheckoutReturn(signal: AbortSignal) {
       if (!error && data?.status === 'paid') {
         const payload = stripePurchaseParams(data);
         if (!payload || data.livemode !== production ||
-          localStorage.getItem('ceo_ai_cookie_consent') !== 'all' || !window.gtag) return;
+          localStorage.getItem('ceo_ai_cookie_consent') !== 'all') return;
         function markSent() {
           try {
             localStorage.setItem(usedKey, '1');
             if (sessionStorage.getItem(pendingKey) === intentId) sessionStorage.removeItem(pendingKey);
           } catch { /* GA also deduplicates the stable transaction ID. */ }
         }
-        // Preview never loads the production tag. The buffer is observed only by QA.
-        window.gtag('event', 'purchase', preview ? payload : {
+        if (preview) {
+          const tag = await loadQaTag();
+          if (!tag || signal.aborted || localStorage.getItem('ceo_ai_cookie_consent') !== 'all') return;
+          tag('event', 'purchase', {
+            ...payload, send_to: qaMeasurementId, debug_mode: true, event_callback: markSent,
+          });
+          return;
+        }
+        window.gtag?.('event', 'purchase', {
           ...payload, send_to: measurementId, event_callback: markSent,
         });
-        if (preview) markSent();
         return;
       }
       await new Promise<void>(resolve => setTimeout(resolve, 2000));
