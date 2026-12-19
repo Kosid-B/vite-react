@@ -150,7 +150,6 @@ Deno.serve(async (req) => {
     if (error) throw error;
     if (data === "applied" && config.livemode) {
       await Promise.allSettled([
-        recordPurchase(intent, invoice.id, invoice.amount_paid / 100),
         notifyOwner(admin, intent, "ยืนยันการชำระเงิน CEO AI Thailand",
           "ชำระเงินสำเร็จ " + (invoice.amount_paid / 100).toLocaleString("th-TH") + " บาท แพ็ก " + intent.plan + " (" + intent.cycle + ") เปิดใช้งานแล้ว"),
         sendMail("support@b-tctraining.com", "[CEO AI] Stripe invoice paid", "Invoice " + invoice.id + " paid: " + (invoice.amount_paid / 100) + " THB"),
@@ -165,23 +164,6 @@ Deno.serve(async (req) => {
     return new Response("not_applied", { status: 500 });
   }
 });
-
-async function recordPurchase(intent: Intent, invoiceId: string, value: number) {
-  const secret = Deno.env.get("GA_API_SECRET");
-  if (!secret) return;
-  const measurement = Deno.env.get("GA_MEASUREMENT_ID") ?? "G-CHJ99RY1Q1";
-  try {
-    await fetch("https://www.google-analytics.com/mp/collect?measurement_id=" + encodeURIComponent(measurement) +
-      "&api_secret=" + encodeURIComponent(secret), {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ client_id: intent.workspace_id, events: [{ name: "purchase", params: {
-        transaction_id: invoiceId, value, currency: "THB", plan: intent.plan, cycle: intent.cycle,
-        method: "stripe_subscription", items: [{ item_id: "plan_" + intent.plan + "_" + intent.cycle,
-          item_name: intent.plan + " " + intent.cycle, price: value, quantity: 1 }],
-      } }] }),
-    });
-  } catch { /* Entitlement is committed before optional analytics. */ }
-}
 
 async function notifyOwner(admin: Admin, intent: Intent, subject: string, body: string) {
   try {

@@ -128,6 +128,10 @@ const YEARLY_PRICE: Record<PlanId, number> = {
   growth: annualPrice('growth'), scale: annualPrice('scale'),
 };
 
+const stripeCheckoutEnabled = PAYMENT.stripeLive ||
+  (import.meta.env.VITE_CEO_STRIPE_PREVIEW === 'true' &&
+    import.meta.env.VITE_SUPABASE_URL === 'https://tdeuyycqbbktacmxgktn.supabase.co');
+
 export default function Billing({ data, onUpdate, wsId }: Props) {
   // PLG: usage meter + referral link
   const [refCopied, setRefCopied] = useState(false);
@@ -223,8 +227,8 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
       const kitMsg = kit.added.length ? ` + แถม ${kit.added.length} Skills พิเศษ 🎁` : '';
       setSlipMsg('✅ เปิดใช้งานแพ็ก ' + sub.plan.toUpperCase() + ' แล้ว!' + kitMsg + ' (แอดมินจะตรวจสลิปย้อนหลัง)');
     }
-    // GA4 purchase — รายได้จริง (ผู้ใช้ยืนยันด้วยสลิป)
-    track('purchase', { transaction_id: invoice.id, value: sub.amount, currency: 'THB', plan: sub.plan, cycle: sub.cycle });
+    // Self-reported slips are not yet verified purchases.
+    track('payment_reported', { transaction_id: invoice.id, value: sub.amount, currency: 'THB', plan: sub.plan, cycle: sub.cycle });
     // ⚠️ ชื่อ event ประกอบจากตัวแปร — grep หาชื่อเต็มไม่เจอ (skill `tracking-contract` กับดัก ②)
     // แตกเป็น 3 ตัว: paid_starter | paid_growth | paid_scale — ทั้งสามเป็น key event ใน GA4 ห้ามลบ
     track('paid_' + sub.plan, { value: sub.amount, cycle: sub.cycle });
@@ -402,8 +406,8 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
         invoices: [invoice, ...sub.invoices],
       },
     });
-    // GA4 purchase — ยืนยันจ่ายเอง (เช่น PromptPay manual)
-    track('purchase', { transaction_id: invoice.id, value: chargeAmount, currency: 'THB', plan: selectedPlan.id, cycle });
+    // A manual confirmation is not a processor-confirmed purchase.
+    track('payment_reported', { transaction_id: invoice.id, value: chargeAmount, currency: 'THB', plan: selectedPlan.id, cycle });
   }
 
   function renewNow() {
@@ -921,9 +925,9 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
             </div>
 
             {/* บัตร: dynamic checkout (เลือกแพ็ก/รอบได้ตรงราคา) ถ้า stripeLive · ไม่งั้น Payment Link (ราคาตายตัว) */}
-            {isSupabaseEnabled && (PAYMENT.stripeLive || PAYMENT.stripePaymentLinkCard || PAYMENT.stripePaymentLinkPromptPay) && (
+            {isSupabaseEnabled && (stripeCheckoutEnabled || PAYMENT.stripePaymentLinkCard || PAYMENT.stripePaymentLinkPromptPay) && (
               <>
-                {PAYMENT.stripeLive ? (
+                {stripeCheckoutEnabled ? (
                   <button className="bill-xendit" onClick={payWithStripe} disabled={payBusy || !wsId}>
                     {payBusy ? 'กำลังเปิดหน้าชำระเงิน…' : '💳 จ่ายผ่าน Stripe — บัตรเครดิต/เดบิต · ตัดเงินอัตโนมัติทุกงวด'}
                   </button>
@@ -947,7 +951,7 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
               </>
             )}
             {/* Xendit/Omise = retired (ใช้ Stripe แทน) — เก็บโค้ด adapter ไว้เผื่ออนาคต แต่ไม่แสดงปุ่ม */}
-            {isSupabaseEnabled && !PAYMENT.stripeLive && !PAYMENT.stripePaymentLinkCard && !PAYMENT.stripePaymentLinkPromptPay && (
+            {isSupabaseEnabled && !stripeCheckoutEnabled && !PAYMENT.stripePaymentLinkCard && !PAYMENT.stripePaymentLinkPromptPay && (
               <div className="bill-soon">
                 ⏳ ระบบชำระออนไลน์อัตโนมัติกำลังเปิดใช้เร็วๆ นี้ — ระหว่างนี้โอนหรือสแกน QR ด้านบน
                 แล้วอัปสลิป ระบบเปิดใช้งานแพ็กให้ทันที (ทีมงานตรวจย้อนหลัง)

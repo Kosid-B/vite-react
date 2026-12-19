@@ -120,6 +120,16 @@
     <script>
       window['ga-disable-G-CHJ99RY1Q1'] = true;
       try {
+        var checkoutIntent = /^#checkout_intent=([a-f0-9-]{36})$/i.exec(location.hash);
+        if (checkoutIntent) {
+          try {
+            if (localStorage.getItem('ceo_ai_cookie_consent') === 'all') {
+              sessionStorage.setItem('ceo_stripe_checkout_receipt', checkoutIntent[1]);
+            }
+          } finally {
+            history.replaceState(history.state, '', location.pathname + location.search);
+          }
+        }
         var productionHost = location.hostname === 'ceoaithailand.org' || location.hostname === 'www.ceoaithailand.org';
         window['ga-disable-G-CHJ99RY1Q1'] = !productionHost || localStorage.getItem('ceo_ai_cookie_consent') !== 'all';
       } catch (e) {}
@@ -147,6 +157,7 @@
     <!-- เลื่อนโหลด lt.js ออกจากเส้นทางสำคัญ (requestIdleCallback) — ไม่ให้ทับ LCP/FCP · ตัด <noscript> pixel (SPA มี JS อยู่แล้ว) -->
     <script>
       (function(){
+        if (!productionHost) return;
         function loadLine(){
           if (window._lt && window.__lineLoaded) return;
           (function(g,d,o){
