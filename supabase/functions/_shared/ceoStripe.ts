@@ -1,14 +1,14 @@
+import { ANNUAL_MONTHS_CHARGED, CEO_MONTHLY_PRICE_THB } from "./ceoPlanPricing.ts";
 import Stripe from "https://esm.sh/stripe@17.7.0?target=deno";
 import { stripePurposeEnabled, type StripePurpose } from "./ceoStripeGate.ts";
 
 export const PROJECT = "ceo-ai-thailand";
-export const MONTHLY = { starter: 79000, growth: 149000, scale: 590000 } as const;
-export type Plan = keyof typeof MONTHLY;
+export type Plan = keyof typeof CEO_MONTHLY_PRICE_THB;
 export type Cycle = "monthly" | "yearly";
 export const isPlan = (value: unknown): value is Plan =>
-  typeof value === "string" && Object.hasOwn(MONTHLY, value);
+  typeof value === "string" && Object.hasOwn(CEO_MONTHLY_PRICE_THB, value);
 export const isCycle = (value: unknown): value is Cycle => value === "monthly" || value === "yearly";
-export const totalAmount = (plan: Plan, cycle: Cycle) => MONTHLY[plan] * (cycle === "yearly" ? 11 : 1);
+export const totalAmount = (plan: Plan, cycle: Cycle) => CEO_MONTHLY_PRICE_THB[plan] * 100 * (cycle === "yearly" ? ANNUAL_MONTHS_CHARGED : 1);
 export const uuid = (value: unknown): value is string =>
   typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value);
 

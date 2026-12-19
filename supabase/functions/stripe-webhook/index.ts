@@ -2,7 +2,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import Stripe from "https://esm.sh/stripe@17.7.0?target=deno";
-import { assertAccount, configuration, objectId, PROJECT, totalAmount, uuid, type Intent } from "../_shared/ceoStripe.ts";
+import { assertAccount, configuration, objectId, PROJECT, uuid, type Intent } from "../_shared/ceoStripe.ts";
 
 type Admin = ReturnType<typeof createClient>;
 const cryptoProvider = Stripe.createSubtleCryptoProvider();
@@ -108,12 +108,13 @@ Deno.serve(async (req) => {
     const sub = await config.stripe.subscriptions.retrieve(subscriptionId);
     const intent = await getIntent(admin, sub.metadata);
     if (!intent) return new Response("ignored", { status: 200 });
+    // Keep the amount agreed at Checkout for existing subscriptions when the catalog changes.
     if (intent.account_id !== config.account || intent.livemode !== config.livemode || !intent.session_id ||
       invoice.livemode !== config.livemode || sub.livemode !== config.livemode ||
       invoice.status !== "paid" || !invoice.paid || invoice.paid_out_of_band || invoice.currency !== "thb" ||
-      invoice.amount_paid !== intent.amount_minor || invoice.amount_paid !== totalAmount(intent.plan, intent.cycle) ||
-      invoice.amount_remaining !== 0 || invoice.subtotal !== totalAmount(intent.plan, intent.cycle) ||
-      invoice.tax !== Math.round(totalAmount(intent.plan, intent.cycle) * 7 / 107) ||
+      invoice.amount_paid !== intent.amount_minor ||
+      invoice.amount_remaining !== 0 || invoice.subtotal !== intent.amount_minor ||
+      invoice.tax !== Math.round(intent.amount_minor * 7 / 107) ||
       objectId(invoice.customer) !== objectId(sub.customer) ||
       sub.items.data.length !== 1 || sub.items.has_more || sub.items.data[0].price.id !== intent.price_id ||
       sub.items.data[0].quantity !== 1 || invoice.lines.has_more || invoice.lines.data.length !== 1)
@@ -133,7 +134,7 @@ Deno.serve(async (req) => {
       paidCharge.amount !== intent.amount_minor || paidCharge.refunded) throw new Error("charge_refunded_or_mismatch");
     const line = invoice.lines.data[0];
     if (line.price?.id !== intent.price_id || line.quantity !== 1 || line.proration ||
-      line.amount !== totalAmount(intent.plan, intent.cycle) || !line.period.end)
+      line.amount !== intent.amount_minor || !line.period.end)
       throw new Error("invoice_line_mismatch");
     stage = "checkout_read";
     const session = await config.stripe.checkout.sessions.retrieve(intent.session_id);

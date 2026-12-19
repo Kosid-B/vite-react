@@ -66,8 +66,7 @@ Deno.serve(async (req) => {
     if (invoiceError) return json({ error: "receipt_unavailable" }, 503);
     if (!firstInvoice) return json({ status: "pending" });
     if (!isPlan(intent.plan) || !isCycle(intent.cycle) ||
-      firstInvoice.amount_minor !== intent.amount_minor ||
-      intent.amount_minor !== totalAmount(intent.plan, intent.cycle)) {
+      firstInvoice.amount_minor !== intent.amount_minor) {
       return json({ error: "receipt_unavailable" }, 503);
     }
     return json({
