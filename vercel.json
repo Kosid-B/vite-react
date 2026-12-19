@@ -2,9 +2,35 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "installCommand": "npm install --legacy-peer-deps",
-  "buildCommand": "npm run build",
+  "buildCommand": "test \"$VERCEL_ENV\" = preview && SITE_ORIGIN=\"https://$VERCEL_URL\" VITE_SUPABASE_URL=https://quickcheck-preview.invalid VITE_SUPABASE_ANON_KEY=fixture-only VITE_AMPLITUDE_KEY= npm run build",
   "outputDirectory": "dist",
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    }
+  ],
   "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/calc",
+      "destination": "/api/quickcheck-preview"
+    },
+    {
+      "source": "/blog/pricing-no-loss",
+      "destination": "/api/quickcheck-preview?view=article"
+    },
+    {
+      "source": "/api/quickcheck-preview",
+      "destination": "/api/quickcheck-preview"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
   ]
 }
