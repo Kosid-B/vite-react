@@ -21,6 +21,7 @@ export function trackQuickcheckStep(step: QuickcheckFunnelStep) {
     const key = `ceo_ai_${event}`;
     if (sessionStorage.getItem(key)) return;
     sessionStorage.setItem(key, '1');
+    // Event names are shared with the Worker-rendered calculator in quickcheckFunnelEvents.ts.
     track(event);
   } catch { /* Measurement must not block signup. */ }
 }

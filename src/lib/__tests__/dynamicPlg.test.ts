@@ -121,7 +121,8 @@ describe('ปุ่มบน /start ต้องพากลุ่มไปถ�
   it('ทุกลิงก์ที่พาไปหน้าแรก ใช้ homeHref ที่คำนวณจาก seg', () => {
     expect(startSrc).toContain('homeHrefFor(seg, window.location.search)');
     // นับให้ครบ — เหลือปุ่มเดียวที่ลืม ก็ยังทิ้งกลุ่มได้ทั้งกลุ่ม
-    expect((startSrc.match(/href=\{homeHref\}/g) ?? []).length).toBeGreaterThanOrEqual(5);
+    expect(startSrc).toContain('fromCalculator ? quickcheckSignupUrl(homeHref.slice(1)) : homeHref');
+    expect((startSrc.match(/href=\{ctaHref\}/g) ?? []).length).toBeGreaterThanOrEqual(5);
   });
 
   it('seg ที่รู้แล้วต้องเดินทางต่อ · `default` ต้องไม่ถูกแต่งค่า', () => {
