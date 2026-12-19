@@ -57,17 +57,17 @@ export const PAYMENT = {
   // 💳 ชำระออนไลน์ผ่าน Stripe (subscription mode — ตัดเงินอัตโนมัติทุกงวดในตัว, ไม่ต้องพึ่ง cron) —
   //    เปลี่ยนเป็น true เมื่อ Stripe อนุมัติบัญชี (KYC), deploy ฟังก์ชัน stripe-create-checkout + stripe-webhook
   //    และตั้ง secret STRIPE_SECRET_KEY (sk_…) + STRIPE_WEBHOOK_SECRET (whsec_…) (ดู COMMAND.md)
-  stripeLive: true,
+  stripeLive: false, // Enable only after the CEO Stripe Sandbox end-to-end acceptance and verified live catalog.
   // Stripe Publishable Key (pk_… = public ฝังได้โดยดีไซน์ Stripe) — ใช้เมื่อ stripeLive (เผื่อ Payment Element อนาคต)
   stripePublicKey: 'pk_live_51TGcB6EMwgw9S6CEZ7NQ1CA5Lly8WH6mK6QtsPGPOdErQ2J7qf3D6F3hJpqsvbMaXPv9ExYz2K58s11hkGgQGGcc00XRklUVkU',
   // 🔗 Stripe Payment Link (static) — ทางลัดรับชำระเงินโดยไม่ต้อง deploy edge function
   //    แนบ client_reference_id=workspaceId เพื่อให้ webhook map กลับได้ (ถ้าตั้ง)
   //    ⚠️ 1 ลิงก์ = 1 ราคา/สินค้า · การอัปเกรดแพ็กอัตโนมัติต้องตั้ง webhook (ดู docs/integrations/stripe-payments.md)
   //  บัตร (subscription) — ตัดเงินอัตโนมัติทุกงวด (Stripe รองรับเฉพาะบัตรกับ subscription)
-  stripePaymentLinkCard: 'https://buy.stripe.com/9B6cN59V0cndax6fcI5AQ00',
+  stripePaymentLinkCard: '',
   //  PromptPay (one-time) — จ่าย QR ครั้งเดียว (สร้าง Payment Link แบบ one-time + เปิด PromptPay ใน Stripe แล้ววาง URL ที่นี่)
   //  ⚠️ PromptPay ใช้กับ subscription ไม่ได้ ต้องเป็น one-time เท่านั้น
-  stripePaymentLinkPromptPay: 'https://buy.stripe.com/14AcN5aZ4drh9t26Gc5AQ01',
+  stripePaymentLinkPromptPay: '',
   // 🎯 ISO Readiness Pilot (one-time paid pilot ฿1,990) — ข้อเสนอปิดการขายสำหรับ outreach beachhead ISO
   //    (concierge ประเมินความพร้อม + ใช้ระบบเต็ม 1 เดือน) · สร้าง Payment Link one-time ใน Stripe แล้ววาง URL ที่นี่
   //    เว้นว่าง = ยังไม่เปิดขาย → การ์ด Pilot ในหน้า pricing จะซ่อนอัตโนมัติ (ไม่มีปุ่มพัง)

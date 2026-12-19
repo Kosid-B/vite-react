@@ -8,8 +8,9 @@ const PROD_FALLBACK_KEY = 'sb_publishable_Tf6Q7Mq6I2OLtfXot-EWJA_FESohA9E';
 
 // npm run dev (import.meta.env.PROD = false) → ไม่ fallback = local-mode เหมือนเดิม
 // production build (vite build) → ถ้าไม่มี env จริง ใช้ fallback สาธารณะ
-const prodFallbackUrl = import.meta.env.PROD ? PROD_FALLBACK_URL : undefined;
-const prodFallbackKey = import.meta.env.PROD ? PROD_FALLBACK_KEY : undefined;
+const allowProductionFallback = import.meta.env.PROD && import.meta.env.VITE_CEO_STRIPE_PREVIEW !== 'true';
+const prodFallbackUrl = allowProductionFallback ? PROD_FALLBACK_URL : undefined;
+const prodFallbackKey = allowProductionFallback ? PROD_FALLBACK_KEY : undefined;
 
 export const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL?.trim() || prodFallbackUrl;
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() || prodFallbackKey;

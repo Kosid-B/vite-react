@@ -68,6 +68,10 @@ verify_jwt = false
 [functions.stripe-webhook]
 verify_jwt = false
 
+# CEO AI Thailand subscriptions use a dedicated Stripe destination and signing secret.
+[functions.ceo-stripe-webhook]
+verify_jwt = false
+
 [functions.xendit-webhook]
 verify_jwt = false
 

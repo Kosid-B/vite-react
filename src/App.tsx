@@ -43,6 +43,7 @@ import { isAdminEmail, INTEGRATIONS, THEME } from './config';
 import { readPendingHandoff, applyPendingHandoff } from './lib/handoffClient';
 import { readQuickDraft, draftToFinance, clearQuickDraft } from './lib/productQuickCheck';
 import { completeQuickcheckSignup } from './lib/quickcheckSignupFunnel';
+import { trackStripeCheckoutReturn } from './lib/stripePurchaseTracking';
 import LegalLinks from './components/LegalLinks';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -329,6 +330,13 @@ export default function App({ quickcheckEntry = false }: { quickcheckEntry?: boo
   useEffect(() => {
     if (session?.user) completeQuickcheckSignup(session.user);
   }, [session?.user]);
+
+  useEffect(() => {
+    if (!session?.user.id) return;
+    const request = new AbortController();
+    void trackStripeCheckoutReturn(request.signal);
+    return () => request.abort();
+  }, [session?.user.id]);
 
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [activeWs, setActiveWs] = useState<string | null>(null);

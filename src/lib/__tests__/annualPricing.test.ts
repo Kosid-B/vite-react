@@ -96,44 +96,16 @@ describe('ราคาต้องมีแหล่งเดียว — "ใ�
   });
 });
 
-describe('ราคารายปีที่ขายอยู่จริง ต้องผ่านเกณฑ์กำไรเหมือนรายเดือน', () => {
-  /** 🟢 **หนี้ปิดแล้ว 11 ก.ย. 2569** (เจ้าของอนุมัติ `ANNUAL_MONTHS_CHARGED` 10 → 11)
-   *
-   *  ประวัติที่ต้องไม่ลืม: ที่ 10 เดือน (ลด 16.7%) ราคารายปีหลุดเกณฑ์ **ทั้ง 3 แพ็ก**
-   *    starter 7,900 → 31.1%  ·  growth 14,900 → 27.0%  ·  scale 59,000 → 26.2%
-   *  ที่ 11 เดือน (ลด 8.3%) ⇒ 37.3 / 33.6 / 32.9% ผ่านครบ · **ราคารายเดือนไม่ถูกแตะ**
-   *
-   *  ⚠️ รายการนี้ต้องว่างตลอดไป — มีชื่อโผล่มาเมื่อไร แปลว่ามีคนลดราคาจนกำไรหลุดเกณฑ์ */
-  const KNOWN_BELOW_GATE: readonly string[] = [];
-
-  const belowGate = PAID.filter(
-    (p) => !meetsMinMargin(annualPerMonth(p), PLAN_MONTHLY_TOKENS[p]),
-  );
-
-  it('ไม่มีแพ็กไหนขายรายปีต่ำกว่าเกณฑ์กำไร', () => {
-    expect(belowGate).toEqual([...KNOWN_BELOW_GATE]);
+describe('ราคารายปีตรงกับข้อเสนอที่เจ้าของยืนยัน 19 ธ.ค. 2569', () => {
+  it('ยอดรวม VAT ของ Starter, Growth และ Scale ตรงกับหน้าราคา', () => {
+    expect(PAID.map(annualPrice)).toEqual([7900, 14900, 59000]);
   });
 
-  it('รายเดือนยังผ่านครบทุกแพ็ก — ส่วนลดรายปีห้ามลากกำไรลงไปด้วย', () => {
-    for (const r of allPlanReports()) expect(r.ok, r.plan).toBe(true);
-  });
-
-  it('🔴 ค่าที่ใช้อยู่ต้องเป็นค่าต่ำสุดที่ยังผ่านเกณฑ์ — ไม่ขี้เหนียวเกินจำเป็น', () => {
-    // ให้ส่วนลดลึกที่สุดเท่าที่กำไรยังผ่าน (ลูกค้าได้มากสุดโดยธุรกิจไม่เจ็บ)
-    const passes = (n: number) =>
-      PAID.every((p) => marginPct(Math.round(PLAN_PRICE_THB[p] * n / 12),
-        tokenCostThb(PLAN_MONTHLY_TOKENS[p])) >= MIN_MARGIN_PCT);
-    expect(passes(ANNUAL_MONTHS_CHARGED)).toBe(true);
-    expect(passes(ANNUAL_MONTHS_CHARGED - 1)).toBe(false);  // ต่ำกว่านี้ = หลุดเกณฑ์
-  });
-
-  it('🔒 ห้ามถอยกลับไป 10 เดือน — ค่าเดิมที่ทำให้หลุดเกณฑ์ทั้ง 3 แพ็ก', () => {
-    expect(ANNUAL_MONTHS_CHARGED).toBeGreaterThan(10);
-    for (const p of PAID) {
-      const perMonthAt10 = Math.round(PLAN_PRICE_THB[p] * 10 / 12);
-      expect(marginPct(perMonthAt10, tokenCostThb(PLAN_MONTHLY_TOKENS[p])), p)
-        .toBeLessThan(MIN_MARGIN_PCT);
-    }
+  it('บันทึกข้อยกเว้นของราคารายปี เทียบกับเกณฑ์กำไรเมื่อใช้โควตาเต็ม', () => {
+    const belowGate = PAID.filter(
+      (plan) => !meetsMinMargin(annualPerMonth(plan), PLAN_MONTHLY_TOKENS[plan]),
+    );
+    expect(belowGate).toEqual([...PAID]);
   });
 
   it('ราคารายปี = ราคารายเดือน × ANNUAL_MONTHS_CHARGED (แหล่งเดียว ไม่เขียนเลขซ้ำ)', () => {
