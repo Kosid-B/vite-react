@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+// @vitest-environment-options {"url":"https://checkout-qa.vercel.app/"}
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { stripePurchaseParams, trackStripeCheckoutReturn } from './stripePurchaseTracking';
 
@@ -23,6 +24,7 @@ beforeEach(() => {
   sessionStorage.setItem('ceo_stripe_checkout_receipt', intentId);
   localStorage.setItem('ceo_ai_cookie_consent', 'all');
   vi.stubEnv('VITE_CEO_STRIPE_PREVIEW', 'true');
+  vi.stubEnv('VITE_SUPABASE_URL', 'https://tdeuyycqbbktacmxgktn.supabase.co');
   window.gtag = gtag;
   invoke.mockReset();
   gtag.mockClear();
@@ -53,15 +55,25 @@ it('polls while the webhook is pending, then tracks the verified receipt once', 
   await vi.advanceTimersByTimeAsync(0);
   expect(gtag).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(2000);
+  const script = document.querySelector<HTMLScriptElement>('script[src*="G-GQQMRMERSC"]');
+  expect(script?.src).toBe('https://www.googletagmanager.com/gtag/js?id=G-GQQMRMERSC&l=ceoCheckoutQaData');
+  script?.dispatchEvent(new Event('load'));
   await result;
   expect(invoke).toHaveBeenCalledTimes(2);
   expect(invoke).toHaveBeenCalledWith('stripe-create-checkout', {
     body: { action: 'purchase_status', intentId }, signal,
   });
-  expect(gtag).toHaveBeenCalledExactlyOnceWith('event', 'purchase', stripePurchaseParams(receipt));
+  const qaWindow = window as Window & { ceoCheckoutQaData: IArguments[] };
+  const [event] = qaWindow.ceoCheckoutQaData.map(args => Array.from(args)).filter(args => args[0] === 'event');
+  expect(event).toEqual(['event', 'purchase', {
+    ...stripePurchaseParams(receipt), send_to: 'G-GQQMRMERSC', debug_mode: true,
+    event_callback: expect.any(Function),
+  }]);
+  event[2].event_callback();
   sessionStorage.setItem('ceo_stripe_checkout_receipt', intentId);
   await trackStripeCheckoutReturn(signal);
-  expect(gtag).toHaveBeenCalledTimes(1);
+  expect(qaWindow.ceoCheckoutQaData.filter(args => args[0] === 'event')).toHaveLength(1);
+  expect(gtag).not.toHaveBeenCalled();
 });
 
 it('does not request a receipt without current consent', async () => {
