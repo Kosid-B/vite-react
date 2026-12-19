@@ -34,7 +34,7 @@
     }
   ],
   "functions": {
-    "api/quickcheck-preview.cjs": {
+    "api/quickcheck-preview.js": {
       "includeFiles": "scripts/quickcheck-preview-bundle.cjs"
     }
   }
