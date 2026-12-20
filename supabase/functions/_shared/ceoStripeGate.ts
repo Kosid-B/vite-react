@@ -8,3 +8,14 @@ export function stripePurposeEnabled(purpose: StripePurpose, flags: { checkout?:
   if (purpose === "webhook") return true;
   return purpose === "checkout" && flags.checkout === "true";
 }
+
+// Live begins disabled unless a separately approved CEO merchant ID and the known shared
+// merchant ID are both provisioned. Never infer the merchant from the supplied API key.
+export function stripeAccountConfigured(mode: unknown, account: unknown, dedicatedLive: unknown, sharedLive: unknown): boolean {
+  const isAccountId = (value: unknown): value is string =>
+    typeof value === "string" && /^acct_[A-Za-z0-9]+$/.test(value);
+  if (!isAccountId(account)) return false;
+  if (mode === "test") return true;
+  return mode === "live" && isAccountId(dedicatedLive) && isAccountId(sharedLive) &&
+    account === dedicatedLive && account !== sharedLive;
+}

@@ -1,6 +1,6 @@
 import { ANNUAL_MONTHS_CHARGED, CEO_MONTHLY_PRICE_THB } from "./ceoPlanPricing.ts";
 import Stripe from "https://esm.sh/stripe@17.7.0?target=deno";
-import { stripePurposeEnabled, type StripePurpose } from "./ceoStripeGate.ts";
+import { stripeAccountConfigured, stripePurposeEnabled, type StripePurpose } from "./ceoStripeGate.ts";
 
 export const PROJECT = "ceo-ai-thailand";
 export type Plan = keyof typeof CEO_MONTHLY_PRICE_THB;
@@ -40,7 +40,11 @@ export function configuration(purpose: StripePurpose) {
     webhook: Deno.env.get("CEO_STRIPE_WEBHOOK_ENABLED"),
   }) ||
     (mode !== "test" && mode !== "live") || !new RegExp("^(sk|rk)_" + mode + "_").test(secret) ||
-    !signingSecret.startsWith("whsec_") || !account.startsWith("acct_") || !taxRate.startsWith("txr_")) return null;
+    !signingSecret.startsWith("whsec_") || !stripeAccountConfigured(
+      mode, account,
+      Deno.env.get("CEO_STRIPE_DEDICATED_LIVE_ACCOUNT_ID"),
+      Deno.env.get("CEO_STRIPE_SHARED_LIVE_ACCOUNT_ID"),
+    ) || !taxRate.startsWith("txr_")) return null;
   // QA must never use live mode, even if project secrets are incorrectly copied.
   const projectUrl = Deno.env.get("SUPABASE_URL");
   if (mode === "live" ? projectUrl !== "https://waigsnxhrlwtiotspaim.supabase.co" :
