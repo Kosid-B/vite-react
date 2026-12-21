@@ -1,7 +1,49 @@
 import { supabase } from './supabase';
+import { isStripeProductionHost, isStripeQaPreview } from './qaStripePreview';
 
 const pendingKey = 'ceo_stripe_checkout_receipt';
 const measurementId = 'G-CHJ99RY1Q1';
+const qaMeasurementId = 'G-GQQMRMERSC';
+type QaTag = (...args: unknown[]) => void;
+let qaTagReady: Promise<QaTag | null> | undefined;
+const qaQueued = new Set<string>();
+
+// GA4 QA must not consume index.html's default dataLayer: it can contain
+// queued Production commands even on a Preview. Load a separate named queue.
+function loadQaTag(): Promise<QaTag | null> {
+  if (!isStripeQaPreview()) return Promise.resolve(null);
+  if (qaTagReady) return qaTagReady;
+  const loaded = new Promise<QaTag | null>(resolve => {
+    const queue: IArguments[] = [];
+    const qaWindow = window as Window & { ceoCheckoutQaData?: IArguments[] };
+    qaWindow.ceoCheckoutQaData = queue;
+    const tag: QaTag = function () { queue.push(arguments); };
+    tag('js', new Date());
+    tag('config', qaMeasurementId, {
+      send_page_view: false,
+      allow_google_signals: false,
+      allow_ad_personalization_signals: false,
+    });
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = 'https://www.googletagmanager.com/gtag/js?id=' +
+      qaMeasurementId + '&l=ceoCheckoutQaData';
+    const finish = (result: QaTag | null) => {
+      window.clearTimeout(timer);
+      script.onload = null;
+      script.onerror = null;
+      if (!result) script.remove();
+      resolve(result);
+    };
+    const timer = window.setTimeout(() => finish(null), 8000);
+    script.onload = () => finish(tag);
+    script.onerror = () => finish(null);
+    document.head.appendChild(script);
+  }).catch(() => null);
+  qaTagReady = loaded;
+  void loaded.then(tag => { if (!tag && qaTagReady === loaded) qaTagReady = undefined; });
+  return loaded;
+}
 
 type PaidReceipt = {
   status: 'paid';
@@ -40,8 +82,8 @@ export async function trackStripeCheckoutReturn(signal: AbortSignal) {
     if (!supabase || localStorage.getItem('ceo_ai_cookie_consent') !== 'all') return;
     const intentId = sessionStorage.getItem(pendingKey);
     if (!intentId || !/^[\da-f-]{36}$/i.test(intentId)) return;
-    const production = ['ceoaithailand.org', 'www.ceoaithailand.org'].includes(window.location.hostname);
-    const preview = import.meta.env.VITE_CEO_STRIPE_PREVIEW === 'true' && !production;
+    const production = isStripeProductionHost();
+    const preview = isStripeQaPreview();
     if (!preview && !production) return;
     const usedKey = `ceo_stripe_purchase_${intentId}`;
     if (localStorage.getItem(usedKey)) { sessionStorage.removeItem(pendingKey); return; }
@@ -65,18 +107,36 @@ export async function trackStripeCheckoutReturn(signal: AbortSignal) {
       if (!error && data?.status === 'paid') {
         const payload = stripePurchaseParams(data);
         if (!payload || data.livemode !== production ||
-          localStorage.getItem('ceo_ai_cookie_consent') !== 'all' || !window.gtag) return;
+          localStorage.getItem('ceo_ai_cookie_consent') !== 'all') return;
         function markSent() {
           try {
             localStorage.setItem(usedKey, '1');
             if (sessionStorage.getItem(pendingKey) === intentId) sessionStorage.removeItem(pendingKey);
           } catch { /* GA also deduplicates the stable transaction ID. */ }
         }
-        // Preview never loads the production tag. The buffer is observed only by QA.
-        window.gtag('event', 'purchase', preview ? payload : {
+        if (preview) {
+          const tag = await loadQaTag();
+          if (!tag || signal.aborted || !isStripeQaPreview() ||
+            localStorage.getItem('ceo_ai_cookie_consent') !== 'all' ||
+            localStorage.getItem(usedKey) || qaQueued.has(intentId)) return;
+          // Guard concurrent returns while the QA callback is pending. Stable
+          // transaction id remains the reporting dedup key across reloads.
+          qaQueued.add(intentId);
+          const timer = window.setTimeout(() => qaQueued.delete(intentId), 12000);
+          try {
+            tag('event', 'purchase', {
+              ...payload, send_to: qaMeasurementId,
+              event_callback: () => { window.clearTimeout(timer); qaQueued.delete(intentId); markSent(); },
+            });
+          } catch {
+            window.clearTimeout(timer);
+            qaQueued.delete(intentId);
+          }
+          return;
+        }
+        window.gtag?.('event', 'purchase', {
           ...payload, send_to: measurementId, event_callback: markSent,
         });
-        if (preview) markSent();
         return;
       }
       await new Promise<void>(resolve => setTimeout(resolve, 2000));
