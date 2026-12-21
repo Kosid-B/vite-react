@@ -38,6 +38,13 @@ Deno.serve(async (req) => {
   try {
     await assertAccount(config, "webhook");
 
+    // A failed attempt cannot extend paid_through or grant an entitlement. A later
+    // successful retry is reconciled only through invoice.paid. Server-side lapse
+    // enforcement and the existing grace-period policy are separate release gates.
+    if (event.type === "invoice.payment_failed") {
+      return new Response("payment_failed_not_applied", { status: 200 });
+    }
+
     if (event.type === "checkout.session.expired") {
       const session = event.data.object;
       const intent = await getIntent(admin, session.metadata);
@@ -104,6 +111,7 @@ Deno.serve(async (req) => {
     const subscriptionId = objectId(invoice.subscription);
     if (!subscriptionId) return new Response("ignored", { status: 200 });
     const sub = await config.stripe.subscriptions.retrieve(subscriptionId);
+    if (sub.id !== subscriptionId) throw new Error("subscription_mapping_mismatch");
     const intent = await getIntent(admin, sub.metadata);
     if (!intent) return new Response("ignored", { status: 200 });
     // Keep the amount agreed at Checkout for existing subscriptions when the catalog changes.
@@ -115,7 +123,8 @@ Deno.serve(async (req) => {
       invoice.tax !== Math.round(intent.amount_minor * 7 / 107) ||
       objectId(invoice.customer) !== objectId(sub.customer) ||
       sub.items.data.length !== 1 || sub.items.has_more || sub.items.data[0].price.id !== intent.price_id ||
-      sub.items.data[0].quantity !== 1 || invoice.lines.has_more || invoice.lines.data.length !== 1)
+      sub.items.data[0].quantity !== 1 || invoice.lines.has_more || invoice.lines.data.length !== 1 ||
+      (invoice.billing_reason !== "subscription_create" && invoice.billing_reason !== "subscription_cycle"))
       throw new Error("invoice_verification_failed");
     const paymentIntentId = objectId(invoice.payment_intent);
     if (!paymentIntentId) throw new Error("missing_payment_intent");
@@ -136,9 +145,18 @@ Deno.serve(async (req) => {
       paidCharge.status !== "succeeded" || paidCharge.paid !== true || paidCharge.captured !== true ||
       paidCharge.amount !== intent.amount_minor || paidCharge.amount_captured !== intent.amount_minor) throw new Error("charge_refunded_or_mismatch");
     const line = invoice.lines.data[0];
-    if (line.price?.id !== intent.price_id || line.quantity !== 1 || line.proration ||
+    const item = sub.items.data[0];
+    // Acacia identifies the originating subscription item on the line itself.
+    // A nullable line.subscription cannot replace the mandatory invoice->subscription
+    // and line->subscription item bindings; if present it must also agree.
+    if (line.type !== "subscription" || typeof item.id !== "string" || !item.id.startsWith("si_") ||
+      objectId(line.subscription_item) !== item.id ||
+      (line.subscription != null && objectId(line.subscription) !== sub.id) ||
+      item.price.recurring?.interval !== (intent.cycle === "yearly" ? "year" : "month") ||
+      item.price.recurring?.interval_count !== 1 ||
+      line.price?.id !== intent.price_id || line.quantity !== 1 || line.proration !== false ||
       line.amount !== intent.amount_minor || !Number.isSafeInteger(line.period.start) ||
-      !Number.isSafeInteger(line.period.end) || line.period.start >= line.period.end)
+      !Number.isSafeInteger(line.period.end) || line.period.start >= line.period.end || line.period.start <= 0)
       throw new Error("invoice_line_mismatch");
     stage = "checkout_read";
     const session = await config.stripe.checkout.sessions.retrieve(intent.session_id);
@@ -148,6 +166,11 @@ Deno.serve(async (req) => {
       session.status !== "complete" || session.payment_status !== "paid" ||
       objectId(session.subscription) !== sub.id || objectId(session.customer) !== objectId(sub.customer))
       throw new Error("checkout_mapping_mismatch");
+    // The fixed-price, no-proration purchase policy allows exactly the initial
+    // Checkout invoice or a regular renewal. Do not confuse a manual/update invoice
+    // with a renewal or infer first payment from event order.
+    if (invoice.billing_reason !== (invoice.id === objectId(session.invoice) ? "subscription_create" : "subscription_cycle"))
+      throw new Error("invoice_billing_reason_mismatch");
     stage = "refund_read";
     const refunds: { id: string; amount: number }[] = [];
     const seen = new Set<string>();
