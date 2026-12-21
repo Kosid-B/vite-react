@@ -25,6 +25,8 @@ const WORKFLOW = join(process.cwd(), '.github', 'workflows', 'cloudflare-deploy.
 const INTENTIONALLY_UNSET: Record<string, string> = {
   VITE_CEO_STRIPE_PREVIEW:
     'Checkout Preview only. This flag targets the isolated Development backend and may never be set by the production build.',
+  VITE_CEO_STRIPE_PREVIEW_ORIGIN:
+    'Exact authorized QA HTTPS origin only. Leave unset in the production build; QA must provide the isolated origin explicitly and fail closed otherwise.',
   VITE_ANTHROPIC_API_KEY:
     'คีย์ลับ — ถ้าใส่ตอน build มันจะถูกฝังลงบันเดิลที่ใครก็ดาวน์โหลดอ่านได้ ' +
     '(หน้า AIResearch ใช้เฉพาะตอน dev เครื่องตัวเอง · production เรียกผ่าน Edge Function แทน)',
