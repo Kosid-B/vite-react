@@ -43,7 +43,13 @@ export default function CookieConsent() {
     setShow(false);
     if (choice === 'all') {
       // เปิด Analytics — ยกเลิก flag แล้วรีโหลดให้ GA เริ่มเก็บ pageview รอบใหม่
-      try { (window as unknown as Record<string, unknown>)[GA_DISABLE] = !isStripeProductionHost(); } catch { /* noop */ }
+      try {
+        if (isStripeProductionHost()) {
+          (window as unknown as Record<string, unknown>)[GA_DISABLE] = false;
+        } else {
+          (window as unknown as Record<string, unknown>)[GA_DISABLE] = true;
+        }
+      } catch { /* noop */ }
       window.location.reload();
     } else {
       try { (window as unknown as Record<string, unknown>)[GA_DISABLE] = true; } catch { /* noop */ }
