@@ -16,17 +16,26 @@ const objectId = (v) => typeof v === "string" ? v : v?.id ?? "";
 
 function fixture(plan, cycle, amount) {
   const price = "price_fixture_" + plan + "_" + cycle;
+  // Synthetic calendar periods, including nonuniform months and leap-day years.
+  const periods = (cycle === "monthly"
+    ? ["2030-01-31T00:00:00Z", "2030-02-28T00:00:00Z", "2030-03-31T00:00:00Z"]
+    : ["2032-02-29T00:00:00Z", "2033-02-28T00:00:00Z", "2034-02-28T00:00:00Z"]
+  ).map(s => Date.parse(s) / 1000);
   const metadata = { project, intent_id: intentId, workspace_id: workspace, plan_id: plan, cycle };
   const intent = { id: intentId, workspace_id: workspace, account_id: "acct_fixture",
     livemode: false, plan, cycle, price_id: price, amount_minor: amount, session_id: "cs_test_fixture" };
   const sub = { id: "sub_fixture", metadata, customer: "cus_fixture", livemode: false,
-    items: { data: [{ price: { id: price }, quantity: 1 }], has_more: false } };
+    current_period_start: periods[0], current_period_end: periods[1],
+    items: { data: [{ id: "si_fixture", price: { id: price, recurring: {
+      interval: cycle === "monthly" ? "month" : "year", interval_count: 1 } }, quantity: 1 }], has_more: false } };
   const invoice = { id: "in_first", subscription: sub.id, livemode: false, status: "paid", paid: true,
+    billing_reason: "subscription_create",
     paid_out_of_band: false, currency: "thb", amount_paid: amount, amount_remaining: 0,
     subtotal: amount, tax: Math.round(amount * 7 / 107), customer: sub.customer,
     charge: "ch_fixture", payment_intent: "pi_fixture",
-    lines: { has_more: false, data: [{ price: { id: price }, quantity: 1, proration: false,
-      amount, period: { start: 1897408000, end: 1900000000 } }] } };
+    lines: { has_more: false, data: [{ type: "subscription", subscription: sub.id,
+      subscription_item: sub.items.data[0].id, price: { id: price }, quantity: 1, proration: false,
+      amount, period: { start: periods[0], end: periods[1] } }] } };
   const payment = { status: "succeeded", livemode: false, amount_received: amount, currency: "thb",
     customer: sub.customer, latest_charge: "ch_fixture" };
   const charge = { id: invoice.charge, invoice: invoice.id, payment_intent: invoice.payment_intent,
@@ -34,7 +43,7 @@ function fixture(plan, cycle, amount) {
     paid: true, captured: true, amount, amount_captured: amount, amount_refunded: 0, refunded: false };
   const session = { id: intent.session_id, metadata, client_reference_id: intent.id, livemode: false,
     mode: "subscription", invoice: invoice.id, status: "complete", payment_status: "paid", subscription: sub.id, customer: sub.customer };
-  const state = { invoice, payment, charge, sub, intent, session, calls: [], applied: new Set(), refunds: [], refundPages: null,
+  const state = { invoice, payment, charge, sub, intent, session, periods, calls: [], applied: new Set(), refunds: [], refundPages: null,
     event: { id: "evt_fixture", type: "invoice.paid", api_version: "2025-02-24.acacia",
       livemode: false, data: { object: invoice } } };
   let handler;
@@ -89,6 +98,16 @@ function fixture(plan, cycle, amount) {
   return state;
 }
 
+function advanceRenewal(f) {
+  f.invoice.id = "in_renewal"; f.charge.invoice = f.invoice.id;
+  f.invoice.billing_reason = "subscription_cycle";
+  f.invoice.charge = "ch_renewal"; f.charge.id = f.invoice.charge;
+  f.payment.latest_charge = f.charge.id;
+  f.invoice.payment_intent = "pi_renewal"; f.charge.payment_intent = f.invoice.payment_intent;
+  f.invoice.lines.data[0].period = { start: f.periods[1], end: f.periods[2] };
+  f.sub.current_period_start = f.periods[1]; f.sub.current_period_end = f.periods[2];
+}
+
 for (const [plan, monthly] of [["starter", 79000], ["growth", 149000], ["scale", 590000]]) {
   for (const [cycle, amount] of [["monthly", monthly], ["yearly", monthly * 10]]) {
     test(plan + "/" + cycle + " initial + retry + renewal", async () => {
@@ -97,16 +116,14 @@ for (const [plan, monthly] of [["starter", 79000], ["growth", 149000], ["scale",
       assert.equal(first.status, 200); assert.equal(await first.text(), "applied");
       assert.equal(f.calls[0].p_amount, amount); assert.equal(f.calls[0].p_intent, intentId);
       assert.equal(f.calls[0].p_customer, "cus_fixture");
+      assert.equal(f.calls[0].p_period_end, new Date(f.periods[1] * 1000).toISOString());
       const retry = await f.request();
       assert.equal(await retry.text(), "duplicate"); assert.equal(f.applied.size, 1);
-      f.invoice.id = "in_renewal"; f.charge.invoice = f.invoice.id;
-      f.invoice.charge = "ch_renewal"; f.charge.id = f.invoice.charge;
-      f.payment.latest_charge = f.charge.id;
-      f.invoice.payment_intent = "pi_renewal"; f.charge.payment_intent = f.invoice.payment_intent;
-      f.invoice.lines.data[0].period.start += 2592000; f.invoice.lines.data[0].period.end += 2592000;
+      advanceRenewal(f);
       const renewal = await f.request();
       assert.equal(renewal.status, 200); assert.equal(await renewal.text(), "applied");
       assert.equal(f.applied.size, 2); assert.equal(f.calls[2].p_initial_invoice,"in_first");
+      assert.equal(f.calls[2].p_period_end, new Date(f.periods[2] * 1000).toISOString());
     });
   }
 }
@@ -127,9 +144,20 @@ const mismatches = [
   ["wrong payment intent", f => { f.charge.payment_intent = "pi_other"; }],
   ["wrong charge mode", f => { f.charge.livemode = true; }],
   ["wrong event mode", f => { f.event.livemode = true; }],
+  ["wrong event version", f => { f.event.api_version = "2025-03-31.basil"; }],
   ["wrong price", f => { f.invoice.lines.data[0].price.id = "price_other"; }],
   ["wrong VAT", f => { f.invoice.tax -= 1; }],
-  ["invalid billing period", f => { f.invoice.lines.data[0].period.start=1900000000; }],
+  ["invalid billing period", f => { f.invoice.lines.data[0].period.start=f.invoice.lines.data[0].period.end; }],
+  ["manual billing reason", f => { f.invoice.billing_reason = "manual"; }],
+  ["invoiceitem line with matching price", f => { f.invoice.lines.data[0].type = "invoiceitem"; }],
+  ["wrong retrieved subscription ID", f => { f.sub.id = "sub_other"; }],
+  ["wrong line subscription item", f => { f.invoice.lines.data[0].subscription_item = "si_other"; }],
+  ["missing line subscription item", f => { f.invoice.lines.data[0].subscription_item = null; }],
+  ["wrong line subscription", f => { f.invoice.lines.data[0].subscription = "sub_other"; }],
+  ["wrong recurring interval", f => { f.sub.items.data[0].price.recurring.interval = "year"; }],
+  ["wrong recurring interval count", f => { f.sub.items.data[0].price.recurring.interval_count = 2; }],
+  ["missing proration status", f => { delete f.invoice.lines.data[0].proration; }],
+  ["initial invoice mislabeled as cycle", f => { f.invoice.billing_reason = "subscription_cycle"; }],
   ["missing initial Checkout invoice", f => { f.session.invoice=null; }],
   ["wrong session ID", f => { f.session.id="cs_other"; }],
   ["outside Stripe payment", f => { f.invoice.paid_out_of_band = true; }],
@@ -143,6 +171,36 @@ for (const [label, change] of mismatches) {
     assert.equal(f.calls.length, 0);
   });
 }
+test("renewal invoice mislabeled as subscription_create cannot extend entitlement", async () => {
+  const f = fixture("starter", "monthly", 79000);
+  assert.equal(await (await f.request()).text(), "applied");
+  advanceRenewal(f); f.invoice.billing_reason = "subscription_create";
+  assert.equal((await f.request()).status, 500);
+  assert.equal(f.calls.length, 1); assert.equal(f.applied.size, 1);
+});
+test("nullable line subscription still requires matching Acacia subscription item", async () => {
+  const f = fixture("starter", "monthly", 79000);
+  f.invoice.lines.data[0].subscription = null;
+  assert.equal(await (await f.request()).text(), "applied");
+  assert.equal(f.calls.length, 1);
+});
+test("failed renewal cannot extend entitlement; later successful retry can extend", async () => {
+  const f = fixture("starter", "monthly", 79000);
+  assert.equal(await (await f.request()).text(), "applied");
+  advanceRenewal(f);
+  f.event.type = "invoice.payment_failed"; f.invoice.status = "open"; f.invoice.paid = false;
+  f.invoice.amount_paid = 0; f.invoice.amount_remaining = 79000; f.payment.status = "requires_payment_method";
+  f.charge.status = "failed"; f.charge.paid = false; f.charge.captured = false;
+  const failed = await f.request(); assert.equal(failed.status, 200);
+  assert.equal(await failed.text(), "payment_failed_not_applied");
+  assert.equal(f.calls.length, 1); assert.equal(f.applied.size, 1);
+  f.event.type = "invoice.paid"; f.invoice.status = "paid"; f.invoice.paid = true;
+  f.invoice.amount_paid = 79000; f.invoice.amount_remaining = 0; f.payment.status = "succeeded";
+  f.charge.status = "succeeded"; f.charge.paid = true; f.charge.captured = true;
+  assert.equal(await (await f.request()).text(), "applied");
+  assert.equal(f.calls.length, 2); assert.equal(f.applied.size, 2);
+  assert.equal(f.calls[1].p_period_end, new Date(f.periods[2] * 1000).toISOString());
+});
 test("invalid simulated signature cannot grant entitlement", async () => {
   const f = fixture("starter", "monthly", 79000);
   assert.equal((await f.request("invalid")).status, 401);
@@ -174,6 +232,13 @@ test("partial refund after paid event forwards original gross and exact refund",
   setRefunds(f,[refund(f,"re_part",10000)]); refundEvent(f,"re_part");
   assert.equal(await (await f.request()).text(),"recorded");
   assert.equal(f.calls[1].p_amount,149000); assert.equal(f.calls[1].p_refunds[0].amount,10000);
+});
+test("historical invoice refund uses provider line period even after subscription advances", async () => {
+  const f = fixture("starter", "yearly", 790000);
+  f.sub.current_period_start = f.periods[1]; f.sub.current_period_end = f.periods[2];
+  setRefunds(f,[refund(f,"re_full",790000)]); refundEvent(f,"re_full");
+  assert.equal(await (await f.request()).text(), "refunded");
+  assert.equal(f.calls[0].p_period_end, new Date(f.periods[1] * 1000).toISOString());
 });
 test("cumulative partials paginate to fully refunded", async () => {
   const f=fixture("starter","monthly",79000);
