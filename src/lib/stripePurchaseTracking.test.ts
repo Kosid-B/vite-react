@@ -2,8 +2,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { stripePurchaseParams, trackStripeCheckoutReturn } from './stripePurchaseTracking';
 
-const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
+const { invoke, preview, production } = vi.hoisted(() => ({ invoke: vi.fn(), preview: vi.fn(), production: vi.fn() }));
 vi.mock('./supabase', () => ({ supabase: { functions: { invoke } } }));
+vi.mock('./qaStripePreview', () => ({ isStripeQaPreview: preview, isStripeProductionHost: production }));
 
 const intentId = '952e225d-13a3-48eb-a43b-61c31867eb56';
 const receipt = {
@@ -23,6 +24,8 @@ beforeEach(() => {
   sessionStorage.setItem('ceo_stripe_checkout_receipt', intentId);
   localStorage.setItem('ceo_ai_cookie_consent', 'all');
   vi.stubEnv('VITE_CEO_STRIPE_PREVIEW', 'true');
+  preview.mockReturnValue(true);
+  production.mockReturnValue(false);
   window.gtag = gtag;
   invoke.mockReset();
   gtag.mockClear();
@@ -44,7 +47,7 @@ it('uses the verified amount before VAT and a stable Stripe transaction ID', () 
   expect(stripePurchaseParams({ ...receipt, taxMinor: 149000 })).toBeNull();
 });
 
-it('polls while the webhook is pending, then tracks the verified receipt once', async () => {
+it('polls while pending, routes only to the QA queue, then marks the callback once', async () => {
   vi.useFakeTimers();
   invoke.mockResolvedValueOnce({ data: { status: 'pending' }, error: null });
   invoke.mockResolvedValueOnce({ data: receipt, error: null });
@@ -53,15 +56,24 @@ it('polls while the webhook is pending, then tracks the verified receipt once', 
   await vi.advanceTimersByTimeAsync(0);
   expect(gtag).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(2000);
+  const script = document.querySelector<HTMLScriptElement>('script[src*="ceoCheckoutQaData"]');
+  expect(script?.src).toBe('https://www.googletagmanager.com/gtag/js?id=G-GQQMRMERSC&l=ceoCheckoutQaData');
+  script?.dispatchEvent(new Event('load'));
   await result;
   expect(invoke).toHaveBeenCalledTimes(2);
   expect(invoke).toHaveBeenCalledWith('stripe-create-checkout', {
     body: { action: 'purchase_status', intentId }, signal,
   });
-  expect(gtag).toHaveBeenCalledExactlyOnceWith('event', 'purchase', stripePurchaseParams(receipt));
+  const queue = (window as Window & { ceoCheckoutQaData: IArguments[] }).ceoCheckoutQaData;
+  const event = queue.map(args => Array.from(args)).find(args => args[0] === 'event' && args[1] === 'purchase');
+  expect(event?.[2]).toMatchObject({ ...stripePurchaseParams(receipt), send_to: 'G-GQQMRMERSC' });
+  expect(gtag).not.toHaveBeenCalled();
+  expect(localStorage.getItem('ceo_stripe_purchase_' + intentId)).toBeNull();
+  (event?.[2] as { event_callback: () => void }).event_callback();
   sessionStorage.setItem('ceo_stripe_checkout_receipt', intentId);
   await trackStripeCheckoutReturn(signal);
-  expect(gtag).toHaveBeenCalledTimes(1);
+  expect(queue.map(args => Array.from(args)).filter(args => args[0] === 'event')).toHaveLength(1);
+  expect(gtag).not.toHaveBeenCalled();
 });
 
 it('does not request a receipt without current consent', async () => {
@@ -80,5 +92,12 @@ it('does not send a Live receipt from the Preview', async () => {
 it('does not report purchase for a missing or inaccessible receipt', async () => {
   invoke.mockResolvedValue({ data: null, error: { context: { status: 404 } } });
   await trackStripeCheckoutReturn(new AbortController().signal);
+  expect(gtag).not.toHaveBeenCalled();
+});
+
+it('does not request a receipt from an unauthorized host/backend', async () => {
+  preview.mockReturnValue(false);
+  await trackStripeCheckoutReturn(new AbortController().signal);
+  expect(invoke).not.toHaveBeenCalled();
   expect(gtag).not.toHaveBeenCalled();
 });
