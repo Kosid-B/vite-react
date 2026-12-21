@@ -4,6 +4,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { CEO_STRIPE_QA_PROJECT_URL, verifiedPreviewOrigin } from '../supabase/functions/_shared/ceoStripePreviewOrigin.ts';
 const src = readFileSync(new URL('../supabase/functions/stripe-create-checkout/index.ts',import.meta.url),'utf8');
 const code = stripTypeScriptTypes(src.replace(/^import .*;\r?$/gm,''));
 const helper = stripTypeScriptTypes(readFileSync(new URL('../src/lib/stripeSubscriptionManagement.ts',import.meta.url),'utf8').replace(/^export /gm,''));
@@ -36,8 +37,8 @@ async function call(opts={}) {
     subscriptions:{retrieve:async(s)=>{assert.equal(s,'sub_fixture');reads++;return structuredClone(row);},
       update:async(s,args,options)=>{updates.push([s,JSON.parse(JSON.stringify(args)),JSON.parse(JSON.stringify(options))]);
         if(updateError)throw new Error('mock provider refusal');if(readback)row={...row,cancel_at_period_end:true};return row;}}}};
-  runInNewContext(code,{Deno:{env:{get:(key)=>key==='CEO_STRIPE_OWNER_CANCELLATION_ENABLED'?(gate?'true':'false'):'fixture'},serve:fn=>handler=fn},
-    Request,Response,URL,Date,console:{error:()=>{}},uuid:v=>v===workspace,isPlan:v=>v==='starter',isCycle:v=>v==='monthly',
+  runInNewContext(code,{Deno:{env:{get:(key)=>key==='CEO_STRIPE_OWNER_CANCELLATION_ENABLED'?(gate?'true':'false'):key==='CEO_STRIPE_MODE'?'test':key==='SUPABASE_URL'?CEO_STRIPE_QA_PROJECT_URL:key==='CEO_STRIPE_PREVIEW_ORIGIN'?'https://fixture-r04.vercel.app':'fixture'},serve:fn=>handler=fn},
+    Request,Response,URL,Date,CEO_STRIPE_QA_PROJECT_URL,verifiedPreviewOrigin,console:{error:()=>{}},uuid:v=>v===workspace,isPlan:v=>v==='starter',isCycle:v=>v==='monthly',
     objectId:v=>typeof v==='string'?v:v?.id??'',PROJECT:'ceo-ai-thailand',configuration:()=>configAvailable?config:null,
     assertAccount:async(_config,purpose)=>{assert.equal(purpose,'webhook');accountReads++;},createClient:(_url,_key,args)=>args?client:admin});
   const headers=auth?{Authorization:'Bearer fixture'}:{};
