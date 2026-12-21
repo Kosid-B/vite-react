@@ -17,7 +17,12 @@ function loadQaTag(): Promise<QaTag | null> {
     const queue: IArguments[] = [];
     const qaWindow = window as Window & { ceoCheckoutQaData?: IArguments[] };
     qaWindow.ceoCheckoutQaData = queue;
-    const tag: QaTag = function () { queue.push(arguments); };
+    // Google tag expects its documented command queue to receive Arguments objects.
+    // https://developers.google.com/tag-platform/gtagjs
+    const tag: QaTag = function () {
+      // eslint-disable-next-line prefer-rest-params -- preserve the Google tag command ABI
+      queue.push(arguments);
+    };
     tag('js', new Date());
     tag('config', qaMeasurementId, {
       send_page_view: false,
