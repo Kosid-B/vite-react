@@ -2,16 +2,15 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { assertAccount, assertPrice, configuration, isCycle, isPlan, objectId, PROJECT, totalAmount, uuid, type Intent } from "../_shared/ceoStripe.ts";
+import { CEO_STRIPE_QA_PROJECT_URL, verifiedPreviewOrigin } from "../_shared/ceoStripePreviewOrigin.ts";
 
 const productionOrigin = "https://ceoaithailand.org";
 const receiptPendingOrigin = "https://ceo-checkout.invalid";
 
 function siteOrigin() {
   if (Deno.env.get("CEO_STRIPE_MODE") !== "test") return productionOrigin;
-  const previewOrigin = Deno.env.get("CEO_STRIPE_PREVIEW_ORIGIN")?.trim() ?? "";
-  return /^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(previewOrigin)
-    ? previewOrigin
-    : receiptPendingOrigin;
+  if (Deno.env.get("SUPABASE_URL") !== CEO_STRIPE_QA_PROJECT_URL) return receiptPendingOrigin;
+  return verifiedPreviewOrigin(Deno.env.get("CEO_STRIPE_PREVIEW_ORIGIN")) ?? receiptPendingOrigin;
 }
 
 Deno.serve(async (req) => {
@@ -25,6 +24,9 @@ Deno.serve(async (req) => {
   };
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...cors } });
+  // In test mode the exact authorized deployment origin is mandatory even for
+  // a headerless/API request (otherwise Hosted Checkout could redirect to an invalid origin).
+  if (origin === receiptPendingOrigin) return json({ error: "qa_origin_not_configured" }, 503);
   if (requestOrigin && requestOrigin !== origin &&
     !(origin === productionOrigin && requestOrigin === "https://www.ceoaithailand.org")) {
     return json({ error: "origin_not_allowed" }, 403);
@@ -84,6 +86,96 @@ Deno.serve(async (req) => {
       livemode: config.livemode,
     });
   }
+  // Owner-only subscription management. No client-supplied Stripe object IDs are trusted.
+  // The cancellation gate is independent of checkout and defaults to OFF pending provider E2E.
+  if (body?.action === "subscription_status" || body?.action === "cancel_at_period_end") {
+    const { workspaceId } = body;
+    const wantsCancel = body.action === "cancel_at_period_end";
+    if (!uuid(workspaceId) || (wantsCancel && body.confirm !== true)) return json({ error: "invalid_request" }, 400);
+    const { data: ownsWorkspace, error: ownerError } = await client.rpc("ceo_stripe_is_workspace_owner", { p_workspace: workspaceId });
+    if (ownerError) return json({ error: "subscription_unavailable" }, 503);
+    if (ownsWorkspace !== true) return json({ error: "workspace_owner_required" }, 403);
+    const cancellationEnabled = Deno.env.get("CEO_STRIPE_OWNER_CANCELLATION_ENABLED") === "true";
+    if (wantsCancel && !cancellationEnabled) return json({ error: "cancellation_not_enabled" }, 503);
+    const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    // Inspect all open mappings for this workspace before filtering account/mode. An old or
+    // misconfigured mapping must fail closed instead of allowing a competing payment path.
+    const { data: intent, error: lookupError } = await admin.from("ceo_stripe_checkout_intents")
+      .select("id,workspace_id,owner_id,account_id,livemode,plan,cycle,price_id,amount_minor,state,session_id,subscription_id,customer_id,paid_through,entitlement_updated_at")
+      .eq("workspace_id", workspaceId).in("state", ["pending", "active"]).maybeSingle();
+    if (lookupError) return json({ error: "subscription_unavailable" }, 503);
+    if (!intent) return wantsCancel ? json({ error: "subscription_not_found" }, 404) : json({ status: "none" });
+    const config = configuration("webhook");
+    if (!config || intent.workspace_id !== workspaceId || intent.owner_id !== auth.user.id ||
+      intent.account_id !== config.account || intent.livemode !== config.livemode ||
+      !isPlan(intent.plan) || !isCycle(intent.cycle)) return json({ error: "subscription_unavailable" }, 503);
+    if (intent.state === "pending") {
+      if (wantsCancel) return json({ error: "subscription_pending" }, 409);
+      return json({ status: "pending", plan: intent.plan, cycle: intent.cycle });
+    }
+    if (intent.state !== "active" || !intent.session_id || !intent.subscription_id || !intent.customer_id ||
+      !/^cs_/.test(intent.session_id) || !/^sub_/.test(intent.subscription_id) || !/^cus_/.test(intent.customer_id)) {
+      return json({ error: "subscription_unavailable" }, 503);
+    }
+    try {
+      // R04 server-side entitlement provenance and first Checkout invoice proof: stale JSON
+      // fields, a competing entitlement, and an unprocessed initial invoice are not authority.
+      const { data: planProof, error: planError } = await admin.from("workspace_plan")
+        .select("plan,updated_at").eq("workspace_id", workspaceId).maybeSingle();
+      const { data: receipt, error: receiptError } = await admin.rpc("ceo_stripe_purchase_receipt_v2", { p_intent: intent.id });
+      if (planError || receiptError || !planProof || !intent.entitlement_updated_at ||
+        planProof.updated_at !== intent.entitlement_updated_at || ![intent.plan, "free"].includes(planProof.plan) ||
+        !receipt || receipt.amount_minor !== intent.amount_minor || !Number.isSafeInteger(receipt.refund_minor) ||
+        receipt.refund_minor < 0 || receipt.refund_minor > intent.amount_minor ||
+        (planProof.plan !== "free" && (typeof intent.paid_through !== "string" || !Number.isFinite(Date.parse(intent.paid_through))))) throw new Error("provenance_mismatch");
+      await assertAccount(config, "webhook");
+      const session = await config.stripe.checkout.sessions.retrieve(intent.session_id);
+      const matchesMetadata = (metadata: Record<string, string> | null) =>
+        metadata?.project === PROJECT && metadata.intent_id === intent.id && metadata.workspace_id === workspaceId &&
+        metadata.plan_id === intent.plan && metadata.cycle === intent.cycle;
+      if (session.id !== intent.session_id || session.livemode !== config.livemode || session.mode !== "subscription" ||
+        session.status !== "complete" || session.payment_status !== "paid" || !matchesMetadata(session.metadata) ||
+        session.client_reference_id !== intent.id || objectId(session.subscription) !== intent.subscription_id ||
+        objectId(session.customer) !== intent.customer_id) throw new Error("session_mapping_mismatch");
+      const verifySubscription = (subscription: Awaited<ReturnType<typeof config.stripe.subscriptions.retrieve>>) => {
+        if (subscription.id !== intent.subscription_id || subscription.livemode !== config.livemode ||
+          objectId(subscription.customer) !== intent.customer_id || !matchesMetadata(subscription.metadata) ||
+          subscription.items.has_more || subscription.items.data.length !== 1 ||
+          subscription.items.data[0].price.id !== intent.price_id || subscription.items.data[0].quantity !== 1 ||
+          !Number.isSafeInteger(subscription.current_period_end) || subscription.current_period_end <= 0 ||
+          typeof subscription.cancel_at_period_end !== "boolean") throw new Error("subscription_mapping_mismatch");
+      };
+      let subscription = await config.stripe.subscriptions.retrieve(intent.subscription_id);
+      verifySubscription(subscription);
+      const supported = () => ["active", "trialing", "past_due", "unpaid"].includes(subscription.status);
+      if (wantsCancel && !subscription.cancel_at_period_end && subscription.status !== "canceled") {
+        if (!supported() || subscription.cancel_at != null || subscription.current_period_end * 1000 <= Date.now()) {
+          return json({ error: "cancellation_requires_support" }, 409);
+        }
+        // Recheck ownership immediately before mutation. Never change local paid-through, refund,
+        // cancel immediately, or touch account-wide settings. Same period request is idempotent.
+        const { data: stillOwner, error: checkError } = await client.rpc("ceo_stripe_is_workspace_owner", { p_workspace: workspaceId });
+        if (checkError || stillOwner !== true) return json({ error: "workspace_owner_required" }, 403);
+        await config.stripe.subscriptions.update(intent.subscription_id,
+          { cancel_at_period_end: true, proration_behavior: "none" },
+          { idempotencyKey: "ceo-cancel-period-" + intent.id + "-" + subscription.current_period_end });
+        subscription = await config.stripe.subscriptions.retrieve(intent.subscription_id);
+        verifySubscription(subscription);
+        if (!subscription.cancel_at_period_end && subscription.status !== "canceled") throw new Error("cancellation_readback_failed");
+      }
+      return json({ status: "stripe", providerStatus: subscription.status, cycle: intent.cycle,
+        entitlementPlan: planProof.plan, paidThrough: planProof.plan === "free" ? null : intent.paid_through,
+        cancelAtPeriodEnd: subscription.cancel_at_period_end,
+        customCancellationScheduled: subscription.cancel_at != null && !subscription.cancel_at_period_end,
+        periodEnd: new Date(subscription.current_period_end * 1000).toISOString(),
+        canCancel: cancellationEnabled && supported() && !subscription.cancel_at_period_end && subscription.cancel_at == null &&
+          subscription.current_period_end * 1000 > Date.now() });
+    } catch {
+      console.error("CEO Stripe subscription management could not verify provider or entitlement mapping");
+      return json({ error: wantsCancel ? "cancellation_unconfirmed" : "subscription_unavailable" }, 503);
+    }
+  }
+  if (body?.action !== undefined) return json({ error: "invalid_request" }, 400);
   const { plan, cycle, workspaceId } = body ?? {};
   if (!isPlan(plan) || !isCycle(cycle) || !uuid(workspaceId)) return json({ error: "invalid_request" }, 400);
 
