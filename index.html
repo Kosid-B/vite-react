@@ -130,7 +130,9 @@
             history.replaceState(history.state, '', location.pathname + location.search);
           }
         }
-        var productionHost = location.hostname === 'ceoaithailand.org' || location.hostname === 'www.ceoaithailand.org';
+        // Even a misrouted Checkout QA build must never load Production analytics.
+        var stripeQaBuild = '%VITE_CEO_STRIPE_PREVIEW%' === 'true';
+        var productionHost = !stripeQaBuild && (location.hostname === 'ceoaithailand.org' || location.hostname === 'www.ceoaithailand.org');
         window['ga-disable-G-CHJ99RY1Q1'] = !productionHost || localStorage.getItem('ceo_ai_cookie_consent') !== 'all';
       } catch (e) {}
     </script>
