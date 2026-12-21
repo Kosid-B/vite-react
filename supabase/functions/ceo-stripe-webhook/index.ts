@@ -130,8 +130,14 @@ Deno.serve(async (req) => {
     if (!paidChargeId) throw new Error("missing_charge");
     stage = "charge_read";
     const paidCharge = await config.stripe.charges.retrieve(paidChargeId);
-    if (paidCharge.livemode !== config.livemode || objectId(paidCharge.payment_intent) !== paymentIntentId ||
-      paidCharge.amount !== intent.amount_minor || paidCharge.refunded) throw new Error("charge_refunded_or_mismatch");
+    // A paid invoice alone is insufficient: require its exact captured charge.
+    if (objectId(invoice.charge) !== paidChargeId || paidCharge.id !== paidChargeId ||
+      objectId(paidCharge.invoice) !== invoice.id || paidCharge.livemode !== config.livemode ||
+      objectId(paidCharge.payment_intent) !== paymentIntentId ||
+      objectId(paidCharge.customer) !== objectId(sub.customer) || paidCharge.currency !== "thb" ||
+      paidCharge.status !== "succeeded" || paidCharge.paid !== true || paidCharge.captured !== true ||
+      paidCharge.amount !== intent.amount_minor || paidCharge.amount_captured !== intent.amount_minor ||
+      paidCharge.refunded) throw new Error("charge_refunded_or_mismatch");
     const line = invoice.lines.data[0];
     if (line.price?.id !== intent.price_id || line.quantity !== 1 || line.proration ||
       line.amount !== intent.amount_minor || !line.period.end)
