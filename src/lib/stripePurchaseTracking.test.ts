@@ -63,8 +63,10 @@ it('polls while the webhook is pending, then tracks the verified receipt once', 
   expect(invoke).toHaveBeenCalledWith('stripe-create-checkout', {
     body: { action: 'purchase_status', intentId }, signal,
   });
-  const qaWindow = window as Window & { ceoCheckoutQaData: IArguments[] };
-  const [event] = qaWindow.ceoCheckoutQaData.map(args => Array.from(args)).filter(args => args[0] === 'event');
+  const qaWindow = window as Window & { ceoCheckoutQaData?: IArguments[] };
+  const qaData = qaWindow.ceoCheckoutQaData;
+  if (!qaData) throw new Error('QA analytics queue was not initialized');
+  const [event] = qaData.map(args => Array.from(args)).filter(args => args[0] === 'event');
   expect(event).toEqual(['event', 'purchase', {
     ...stripePurchaseParams(receipt), send_to: 'G-GQQMRMERSC', debug_mode: true,
     event_callback: expect.any(Function),
@@ -72,7 +74,7 @@ it('polls while the webhook is pending, then tracks the verified receipt once', 
   event[2].event_callback();
   sessionStorage.setItem('ceo_stripe_checkout_receipt', intentId);
   await trackStripeCheckoutReturn(signal);
-  expect(qaWindow.ceoCheckoutQaData.filter(args => args[0] === 'event')).toHaveLength(1);
+  expect(qaData.filter(args => args[0] === 'event')).toHaveLength(1);
   expect(gtag).not.toHaveBeenCalled();
 });
 
