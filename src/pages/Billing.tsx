@@ -472,11 +472,12 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
     },
     past_due: { label: 'เกินกำหนดชำระ', cls: 'sb-pastdue' },
     cancelled: { label: 'ยกเลิกการต่ออายุแล้ว', cls: 'sb-cancel' },
+    refunded: { label: 'คืนเงินแล้ว · Free', cls: 'sb-cancel' },
   };
 
   const showSubCard =
     sub.status === 'active' || sub.status === 'cancelled' || sub.status === 'past_due';
-  const INV_BADGE: Record<string, string> = { paid: 'ชำระแล้ว', pending: 'รอชำระ', failed: 'ล้มเหลว' };
+  const INV_BADGE: Record<string, string> = { paid: 'ชำระแล้ว', pending: 'รอชำระ', failed: 'ล้มเหลว', refunded: 'คืนเงินเต็มจำนวน', partially_refunded: 'คืนเงินบางส่วน' };
 
   return (
     <div>
@@ -1014,6 +1015,12 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
         </div>
       )}
 
+      {sub.status === 'refunded' && (
+        <div className="bill-sub-card">
+          <b>คืนเงินเต็มจำนวนแล้ว · สิทธิ์แพ็กเกจกลับเป็น Free</b>
+          <p>การคืนเงินไม่ใช่การยกเลิกการต่ออายุอัตโนมัติ หากต้องการยกเลิกการต่ออายุ กรุณาติดต่อผู้ดูแลก่อนรอบถัดไป</p>
+        </div>
+      )}
       {/* Invoice History */}
       {sub.invoices.length > 0 && (
         <div className="bill-invoices">
@@ -1030,14 +1037,18 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
               <div key={inv.id} className="bill-inv-row">
                 <div>{thaiDate(inv.date)}</div>
                 <div>{PLANS.find(p => p.id === inv.plan)?.name ?? inv.plan}</div>
-                <div className="bill-inv-amt">{baht(inv.amount)}</div>
+                <div className="bill-inv-amt">{baht(inv.amount)}
+                  {(inv.refundAmount ?? 0) > 0 && <div>คืน {baht(inv.refundAmount ?? 0)} · สุทธิ {baht(inv.amount - (inv.refundAmount ?? 0))}</div>}
+                </div>
                 <div className="bill-inv-st">
                   <span className={`bill-inv-badge inv-${inv.status}`}>
                     {INV_BADGE[inv.status]}
                   </span>
                 </div>
                 <div className="bill-inv-view">
-                  <button onClick={() => setInvoiceModal(inv)}>ใบกำกับภาษี</button>
+                  {inv.status === 'refunded' || inv.status === 'partially_refunded'
+                    ? <span>ติดต่อผู้ดูแลเรื่องเอกสารคืนเงิน</span>
+                    : <button onClick={() => setInvoiceModal(inv)}>ใบกำกับภาษี</button>}
                 </div>
               </div>
             ))}

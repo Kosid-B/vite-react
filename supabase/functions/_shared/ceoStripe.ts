@@ -58,9 +58,9 @@ export function configuration(purpose: StripePurpose) {
   };
 }
 
-export async function assertAccount(config: NonNullable<ReturnType<typeof configuration>>) {
+export async function assertAccount(config: NonNullable<ReturnType<typeof configuration>>, purpose: StripePurpose = "checkout") {
   const account = await config.stripe.accounts.retrieve();
-  if (account.id !== config.account || !account.charges_enabled) throw new Error("account_mismatch");
+  if (account.id !== config.account || (purpose === "checkout" && !account.charges_enabled)) throw new Error("account_mismatch");
 }
 
 export async function assertPrice(config: NonNullable<ReturnType<typeof configuration>>, plan: Plan, cycle: Cycle) {

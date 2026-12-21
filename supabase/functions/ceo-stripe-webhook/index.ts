@@ -36,7 +36,7 @@ Deno.serve(async (req) => {
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   let stage = "account";
   try {
-    await assertAccount(config);
+    await assertAccount(config, "webhook");
 
     if (event.type === "checkout.session.expired") {
       const session = event.data.object;
@@ -52,13 +52,23 @@ Deno.serve(async (req) => {
     }
 
     if (event.type === "customer.subscription.deleted") {
-      const sub = event.data.object;
+      const sub = await config.stripe.subscriptions.retrieve(event.data.object.id);
+      if (sub.id !== event.data.object.id) throw new Error("subscription_mapping_mismatch");
       const intent = await getIntent(admin, sub.metadata);
       if (!intent) return new Response("ignored", { status: 200 });
-      if (intent.account_id !== config.account || intent.livemode !== config.livemode || sub.status !== "canceled" ||
-        intent.subscription_id !== sub.id || intent.customer_id !== objectId(sub.customer)) throw new Error("subscription_mapping_mismatch");
-      const { data: cancellation, error } = await admin.rpc("ceo_stripe_cancel_subscription", {
-        p_intent: intent.id, p_subscription: sub.id, p_customer: objectId(sub.customer),
+      if (intent.account_id !== config.account || intent.livemode !== config.livemode || sub.livemode !== config.livemode ||
+          sub.status !== "canceled" || !intent.session_id ||
+          (intent.subscription_id && intent.subscription_id !== sub.id) ||
+          (intent.customer_id && intent.customer_id !== objectId(sub.customer))) throw new Error("subscription_mapping_mismatch");
+      const session = await config.stripe.checkout.sessions.retrieve(intent.session_id);
+      if (session.id !== intent.session_id || session.metadata?.project !== PROJECT ||
+          session.metadata?.intent_id !== intent.id || session.client_reference_id !== intent.id ||
+          session.livemode !== config.livemode || session.status !== "complete" ||
+          objectId(session.subscription) !== sub.id || objectId(session.customer) !== objectId(sub.customer))
+        throw new Error("checkout_mapping_mismatch");
+      const { data: cancellation, error } = await admin.rpc("ceo_stripe_cancel_subscription_v2", {
+        p_intent: intent.id, p_account: config.account, p_live: config.livemode,
+        p_session: session.id, p_subscription: sub.id, p_customer: objectId(sub.customer),
       });
       if (error) throw error;
       if (cancellation === "canceled" && config.livemode) {
@@ -68,41 +78,29 @@ Deno.serve(async (req) => {
       return new Response("canceled", { status: 200 });
     }
 
+    // Both events reconcile the same invoice and successful refunds atomically.
+    // Never issue a refund from this handler; Stripe has already processed it.
+    let invoice: Stripe.Invoice;
+    let triggeringRefund: Stripe.Refund | null = null;
     if (event.type === "refund.created" || event.type === "refund.updated") {
-      const refund = await config.stripe.refunds.retrieve(event.data.object.id);
-      const chargeId = objectId(refund.charge);
-      if (!chargeId) return new Response("ignored", { status: 200 });
+      triggeringRefund = await config.stripe.refunds.retrieve(event.data.object.id);
+      if (triggeringRefund.id !== event.data.object.id) throw new Error("refund_id_mismatch");
+      if (triggeringRefund.status !== "succeeded") return new Response("refund_not_final", { status: 200 });
+      const chargeId = objectId(triggeringRefund.charge);
+      if (!chargeId) throw new Error("refund_missing_charge");
       const charge = await config.stripe.charges.retrieve(chargeId);
+      if (charge.id !== chargeId || charge.livemode !== config.livemode) throw new Error("refund_charge_mismatch");
       const invoiceId = objectId(charge.invoice);
       if (!invoiceId) return new Response("ignored", { status: 200 });
-      const invoice = await config.stripe.invoices.retrieve(invoiceId);
-      const subId = objectId(invoice.subscription);
-      if (!subId) return new Response("ignored", { status: 200 });
-      const sub = await config.stripe.subscriptions.retrieve(subId);
-      const intent = await getIntent(admin, sub.metadata);
-      if (!intent) return new Response("ignored", { status: 200 });
-      if (intent.account_id !== config.account || intent.livemode !== config.livemode ||
-        charge.livemode !== config.livemode || invoice.livemode !== config.livemode ||
-        sub.livemode !== config.livemode || intent.subscription_id !== sub.id ||
-        intent.customer_id !== objectId(charge.customer) || intent.customer_id !== objectId(invoice.customer) ||
-        intent.customer_id !== objectId(sub.customer) || objectId(invoice.payment_intent) !== objectId(charge.payment_intent) ||
-        objectId(refund.payment_intent) !== objectId(charge.payment_intent) ||
-        objectId(invoice.charge) !== chargeId || invoice.amount_paid !== intent.amount_minor ||
-        charge.amount !== intent.amount_minor || refund.currency !== "thb" || charge.currency !== "thb" ||
-        invoice.currency !== "thb" || !Number.isSafeInteger(refund.amount) || refund.amount <= 0 ||
-        refund.amount > charge.amount) throw new Error("refund_mapping_mismatch");
-      if (refund.status !== "succeeded") return new Response("refund_not_final", { status: 200 });
-      const { data, error } = await admin.rpc("ceo_stripe_record_refund", {
-        p_intent: intent.id, p_invoice: invoiceId, p_refund: refund.id, p_charge: chargeId,
-        p_amount: refund.amount,
-      });
-      if (error) throw error;
-      return new Response(data === "duplicate" ? "duplicate" : "refund_recorded", { status: 200 });
+      invoice = await config.stripe.invoices.retrieve(invoiceId);
+      if (invoice.id !== invoiceId) throw new Error("refund_invoice_mismatch");
+    } else if (event.type === "invoice.paid") {
+      // Read current provider state: a delayed event may predate a refund.
+      invoice = await config.stripe.invoices.retrieve(event.data.object.id);
+      if (invoice.id !== event.data.object.id) throw new Error("invoice_id_mismatch");
+    } else {
+      return new Response("ignored", { status: 200 });
     }
-
-    // Only the paid invoice grants an entitlement. Checkout completion never fulfills a subscription.
-    if (event.type !== "invoice.paid") return new Response("ignored", { status: 200 });
-    const invoice = event.data.object;
     const subscriptionId = objectId(invoice.subscription);
     if (!subscriptionId) return new Response("ignored", { status: 200 });
     const sub = await config.stripe.subscriptions.retrieve(subscriptionId);
@@ -136,23 +134,56 @@ Deno.serve(async (req) => {
       objectId(paidCharge.payment_intent) !== paymentIntentId ||
       objectId(paidCharge.customer) !== objectId(sub.customer) || paidCharge.currency !== "thb" ||
       paidCharge.status !== "succeeded" || paidCharge.paid !== true || paidCharge.captured !== true ||
-      paidCharge.amount !== intent.amount_minor || paidCharge.amount_captured !== intent.amount_minor ||
-      paidCharge.refunded) throw new Error("charge_refunded_or_mismatch");
+      paidCharge.amount !== intent.amount_minor || paidCharge.amount_captured !== intent.amount_minor) throw new Error("charge_refunded_or_mismatch");
     const line = invoice.lines.data[0];
     if (line.price?.id !== intent.price_id || line.quantity !== 1 || line.proration ||
-      line.amount !== intent.amount_minor || !line.period.end)
+      line.amount !== intent.amount_minor || !Number.isSafeInteger(line.period.start) ||
+      !Number.isSafeInteger(line.period.end) || line.period.start >= line.period.end)
       throw new Error("invoice_line_mismatch");
     stage = "checkout_read";
     const session = await config.stripe.checkout.sessions.retrieve(intent.session_id);
-    if (session.metadata?.project !== PROJECT || session.metadata?.intent_id !== intent.id ||
+    if (session.id !== intent.session_id || session.mode !== "subscription" || !objectId(session.invoice) ||
+      session.metadata?.project !== PROJECT || session.metadata?.intent_id !== intent.id ||
       session.client_reference_id !== intent.id || session.livemode !== config.livemode ||
       session.status !== "complete" || session.payment_status !== "paid" ||
       objectId(session.subscription) !== sub.id || objectId(session.customer) !== objectId(sub.customer))
       throw new Error("checkout_mapping_mismatch");
+    stage = "refund_read";
+    const refunds: { id: string; amount: number }[] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    // Paginate explicitly. An incomplete snapshot must retry, never grant on a guess.
+    for (let page = 0; ; page++) {
+      if (page >= 10) throw new Error("refund_pagination_limit");
+      const list = await config.stripe.refunds.list({ charge: paidChargeId, limit: 100,
+        ...(cursor ? { starting_after: cursor } : {}) });
+      for (const refund of list.data) {
+        if (!/^re_/.test(refund.id) || seen.has(refund.id) ||
+            objectId(refund.charge) !== paidChargeId || objectId(refund.payment_intent) !== paymentIntentId ||
+            refund.currency !== "thb" || !Number.isSafeInteger(refund.amount) || refund.amount <= 0 ||
+            refund.amount > intent.amount_minor) throw new Error("refund_mapping_mismatch");
+        seen.add(refund.id);
+        if (refund.status === "succeeded") refunds.push({ id: refund.id, amount: refund.amount });
+      }
+      if (!list.has_more) break;
+      cursor = list.data.at(-1)?.id;
+      if (!cursor) throw new Error("refund_pagination_missing_cursor");
+    }
+    const refundTotal = refunds.reduce((sum, refund) => sum + refund.amount, 0);
+    if (refundTotal !== paidCharge.amount_refunded || refundTotal > intent.amount_minor ||
+        paidCharge.refunded !== (refundTotal === intent.amount_minor) ||
+        (triggeringRefund && (!refunds.some(r => r.id === triggeringRefund!.id && r.amount === triggeringRefund!.amount) ||
+         objectId(triggeringRefund.charge) !== paidChargeId ||
+         objectId(triggeringRefund.payment_intent) !== paymentIntentId || triggeringRefund.currency !== "thb"))) {
+      throw new Error("refund_snapshot_mismatch");
+    }
     stage = "invoice_rpc";
-    const { data, error } = await admin.rpc("ceo_stripe_apply_invoice", {
-      p_intent: intent.id, p_session: session.id, p_subscription: sub.id, p_customer: objectId(sub.customer),
-      p_invoice: invoice.id, p_amount: invoice.amount_paid, p_period_end: new Date(line.period.end * 1000).toISOString(),
+    const { data, error } = await admin.rpc("ceo_stripe_reconcile_invoice_v2", {
+      p_intent: intent.id, p_account: config.account, p_live: config.livemode,
+      p_session: session.id, p_subscription: sub.id, p_customer: objectId(sub.customer),
+      p_invoice: invoice.id, p_charge: paidChargeId, p_amount: invoice.amount_paid,
+      p_period_end: new Date(line.period.end * 1000).toISOString(), p_refunds: refunds,
+      p_subscription_canceled: sub.status === "canceled", p_initial_invoice: objectId(session.invoice),
     });
     if (error) throw error;
     if (data === "applied" && config.livemode) {
@@ -162,7 +193,9 @@ Deno.serve(async (req) => {
         sendMail("support@b-tctraining.com", "[CEO AI] Stripe invoice paid", "Invoice " + invoice.id + " paid: " + (invoice.amount_paid / 100) + " THB"),
       ]);
     }
-    return new Response(data === "duplicate" ? "duplicate" : "applied", { status: 200 });
+    if (!["applied", "duplicate", "recorded", "refunded", "canceled"].includes(data))
+      throw new Error("unexpected_reconciliation_result");
+    return new Response(data, { status: 200 });
   } catch (err) {
     // Retry provider/DB errors; do not tell Stripe payment was fulfilled when verification failed.
     const reason = err instanceof Error && /^[a-z_]{3,64}$/.test(err.message) ? err.message : "provider_or_db_error";

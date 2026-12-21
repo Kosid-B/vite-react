@@ -12,7 +12,8 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "dev/ceo-stripe-charge-proof-r02-20261221": false
+      "dev/ceo-stripe-charge-proof-r02-20261221": false,
+      "dev/ceo-stripe-refund-reconcile-r03-20261221": false
     }
   }
 }

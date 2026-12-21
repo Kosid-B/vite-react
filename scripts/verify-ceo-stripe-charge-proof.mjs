@@ -26,15 +26,15 @@ function fixture(plan, cycle, amount) {
     subtotal: amount, tax: Math.round(amount * 7 / 107), customer: sub.customer,
     charge: "ch_fixture", payment_intent: "pi_fixture",
     lines: { has_more: false, data: [{ price: { id: price }, quantity: 1, proration: false,
-      amount, period: { end: 1900000000 } }] } };
+      amount, period: { start: 1897408000, end: 1900000000 } }] } };
   const payment = { status: "succeeded", livemode: false, amount_received: amount, currency: "thb",
     customer: sub.customer, latest_charge: "ch_fixture" };
   const charge = { id: invoice.charge, invoice: invoice.id, payment_intent: invoice.payment_intent,
     livemode: false, currency: "thb", customer: sub.customer, status: "succeeded",
-    paid: true, captured: true, amount, amount_captured: amount, refunded: false };
+    paid: true, captured: true, amount, amount_captured: amount, amount_refunded: 0, refunded: false };
   const session = { id: intent.session_id, metadata, client_reference_id: intent.id, livemode: false,
-    status: "complete", payment_status: "paid", subscription: sub.id, customer: sub.customer };
-  const state = { invoice, payment, charge, sub, intent, session, calls: [], applied: new Set(),
+    mode: "subscription", invoice: invoice.id, status: "complete", payment_status: "paid", subscription: sub.id, customer: sub.customer };
+  const state = { invoice, payment, charge, sub, intent, session, calls: [], applied: new Set(), refunds: [], refundPages: null,
     event: { id: "evt_fixture", type: "invoice.paid", api_version: "2025-02-24.acacia",
       livemode: false, data: { object: invoice } } };
   let handler;
@@ -44,6 +44,12 @@ function fixture(plan, cycle, amount) {
       return state.event;
     } },
     subscriptions: { retrieve: async () => state.sub },
+    invoices: { retrieve: async () => state.invoice },
+    refunds: {
+      retrieve: async (id) => state.refunds.find(r => r.id === id),
+      list: async ({starting_after}) => state.refundPages
+        ? state.refundPages[starting_after ?? "first"] : {data: state.refunds, has_more: false},
+    },
     paymentIntents: { retrieve: async () => state.payment },
     charges: { retrieve: async () => state.charge },
     checkout: { sessions: { retrieve: async () => state.session } },
@@ -55,11 +61,16 @@ function fixture(plan, cycle, amount) {
       return q;
     },
     rpc: async (name, args) => {
-      assert.equal(name, "ceo_stripe_apply_invoice");
+      if (name === "ceo_stripe_cancel_subscription_v2") {
+        state.calls.push(args); return {data:"canceled",error:null};
+      }
+      assert.equal(name, "ceo_stripe_reconcile_invoice_v2");
       state.calls.push(args);
       const duplicate = state.applied.has(args.p_invoice);
       state.applied.add(args.p_invoice);
-      return { data: duplicate ? "duplicate" : "applied", error: null };
+      const total = args.p_refunds.reduce((sum, r) => sum + r.amount, 0);
+      return { data: args.p_subscription_canceled ? "canceled" : total === args.p_amount ? "refunded"
+        : total > 0 ? "recorded" : duplicate ? "duplicate" : "applied", error: null };
     },
   };
   runInNewContext(code, {
@@ -92,10 +103,10 @@ for (const [plan, monthly] of [["starter", 79000], ["growth", 149000], ["scale",
       f.invoice.charge = "ch_renewal"; f.charge.id = f.invoice.charge;
       f.payment.latest_charge = f.charge.id;
       f.invoice.payment_intent = "pi_renewal"; f.charge.payment_intent = f.invoice.payment_intent;
-      f.invoice.lines.data[0].period.end += 2592000;
+      f.invoice.lines.data[0].period.start += 2592000; f.invoice.lines.data[0].period.end += 2592000;
       const renewal = await f.request();
       assert.equal(renewal.status, 200); assert.equal(await renewal.text(), "applied");
-      assert.equal(f.applied.size, 2);
+      assert.equal(f.applied.size, 2); assert.equal(f.calls[2].p_initial_invoice,"in_first");
     });
   }
 }
@@ -112,12 +123,15 @@ const mismatches = [
   ["partial capture", f => { f.charge.amount_captured -= 100; }],
   ["wrong captured amount", f => { f.charge.amount_captured += 100; }],
   ["wrong charge amount", f => { f.charge.amount -= 100; }],
-  ["fully refunded", f => { f.charge.refunded = true; }],
+  ["full refund without verified list", f => { f.charge.refunded = true; f.charge.amount_refunded = f.charge.amount; }],
   ["wrong payment intent", f => { f.charge.payment_intent = "pi_other"; }],
   ["wrong charge mode", f => { f.charge.livemode = true; }],
   ["wrong event mode", f => { f.event.livemode = true; }],
   ["wrong price", f => { f.invoice.lines.data[0].price.id = "price_other"; }],
   ["wrong VAT", f => { f.invoice.tax -= 1; }],
+  ["invalid billing period", f => { f.invoice.lines.data[0].period.start=1900000000; }],
+  ["missing initial Checkout invoice", f => { f.session.invoice=null; }],
+  ["wrong session ID", f => { f.session.id="cs_other"; }],
   ["outside Stripe payment", f => { f.invoice.paid_out_of_band = true; }],
 ];
 for (const [label, change] of mismatches) {
@@ -133,4 +147,75 @@ test("invalid simulated signature cannot grant entitlement", async () => {
   const f = fixture("starter", "monthly", 79000);
   assert.equal((await f.request("invalid")).status, 401);
   assert.equal(f.calls.length, 0);
+});
+
+function refund(f, id, amount, status = "succeeded") {
+  return { id, amount, status, charge: f.charge.id, payment_intent: f.invoice.payment_intent, currency: "thb" };
+}
+function setRefunds(f, refunds) {
+  f.refunds = refunds;
+  f.charge.amount_refunded = refunds.filter(r => r.status === "succeeded").reduce((s,r) => s + r.amount, 0);
+  f.charge.refunded = f.charge.amount_refunded === f.charge.amount;
+}
+function refundEvent(f, id) {
+  f.event = {...f.event, type: "refund.updated", data: {object: {id}}};
+}
+test("full refund before first invoice: one atomic RPC, full refund passed, no activation outcome", async () => {
+  const f = fixture("starter", "monthly", 79000);
+  setRefunds(f,[refund(f,"re_full",79000)]); refundEvent(f,"re_full");
+  const res = await f.request(); assert.equal(res.status,200); assert.equal(await res.text(),"refunded");
+  assert.equal(f.calls.length,1); assert.equal(f.calls[0].p_refunds[0].amount,79000);
+  f.event = {...f.event,type:"invoice.paid",data:{object:{id:f.invoice.id}}};
+  assert.equal(await (await f.request()).text(),"refunded");
+  assert.equal(f.calls[1].p_refunds[0].id,"re_full");
+});
+test("partial refund after paid event forwards original gross and exact refund", async () => {
+  const f=fixture("growth","monthly",149000); assert.equal(await (await f.request()).text(),"applied");
+  setRefunds(f,[refund(f,"re_part",10000)]); refundEvent(f,"re_part");
+  assert.equal(await (await f.request()).text(),"recorded");
+  assert.equal(f.calls[1].p_amount,149000); assert.equal(f.calls[1].p_refunds[0].amount,10000);
+});
+test("cumulative partials paginate to fully refunded", async () => {
+  const f=fixture("starter","monthly",79000);
+  const a=refund(f,"re_a",10000), b=refund(f,"re_b",69000); setRefunds(f,[a,b]);
+  f.refundPages={first:{data:[a],has_more:true},re_a:{data:[b],has_more:false}}; refundEvent(f,"re_b");
+  assert.equal(await (await f.request()).text(),"refunded");
+  assert.equal(f.calls[0].p_refunds.length,2);
+});
+test("pending refund never calls reconciliation", async () => {
+  const f=fixture("starter","monthly",79000);
+  setRefunds(f,[refund(f,"re_pending",79000,"pending")]); refundEvent(f,"re_pending");
+  assert.equal(await (await f.request()).text(),"refund_not_final"); assert.equal(f.calls.length,0);
+});
+for (const [label, mutate] of [
+  ["provider refund total inconsistent",f=>{f.charge.amount_refunded=20;}],
+  ["refund currency mismatch",f=>{f.refunds[0].currency="usd";}],
+  ["refund charge mismatch",f=>{f.refunds[0].charge="ch_wrong";}],
+  ["refund PaymentIntent mismatch",f=>{f.refunds[0].payment_intent="pi_wrong";}],
+  ["duplicate provider refund",f=>{f.refunds.push(f.refunds[0]);}],
+  ["incomplete refund pagination",f=>{f.refundPages={first:{data:[],has_more:true}};}],
+  ["refund triggering ID absent from list",f=>{f.refundPages={first:{data:[],has_more:false}};}],
+]) {
+  test(label+" retries and no RPC",async()=>{
+    const f=fixture("starter","monthly",79000);setRefunds(f,[refund(f,"re_part",10000)]);refundEvent(f,"re_part");
+    mutate(f);const res=await f.request();assert.equal(res.status,500);assert.equal(f.calls.length,0);
+  });
+}
+test("canceled provider subscription readback is passed to atomic RPC",async()=>{
+  const f=fixture("starter","monthly",79000); f.sub.status="canceled";
+  assert.equal(await (await f.request()).text(),"canceled");
+  assert.equal(f.calls[0].p_subscription_canceled,true);
+});
+
+test("subscription.deleted before first paid event binds verified checkout",async()=>{
+  const f=fixture("starter","monthly",79000);f.sub.status="canceled";
+  f.event={...f.event,type:"customer.subscription.deleted",data:{object:{id:f.sub.id}}};
+  assert.equal(await (await f.request()).text(),"canceled");
+  assert.equal(f.calls[0].p_session,f.session.id);assert.equal(f.calls[0].p_customer,f.sub.customer);
+});
+test("subscription.deleted from another checkout cannot call cancel RPC",async()=>{
+  const f=fixture("starter","monthly",79000);f.sub.status="canceled";
+  f.event={...f.event,type:"customer.subscription.deleted",data:{object:{id:f.sub.id}}};
+  f.session.customer="cus_other";
+  assert.equal((await f.request()).status,500);assert.equal(f.calls.length,0);
 });

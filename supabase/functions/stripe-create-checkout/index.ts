@@ -60,15 +60,20 @@ Deno.serve(async (req) => {
     if (ownerError) return json({ error: "receipt_unavailable" }, 503);
     if (ownsWorkspace !== true) return json({ error: "receipt_not_found" }, 404);
     // Only invoices already verified and committed by the webhook can become purchases.
-    const { data: firstInvoice, error: invoiceError } = await admin.from("ceo_stripe_paid_invoices")
-      .select("amount_minor").eq("intent_id", intentId).order("paid_through", { ascending: true })
-      .limit(1).maybeSingle();
+    const { data: firstInvoice, error: invoiceError } = await admin.rpc("ceo_stripe_purchase_receipt_v2", { p_intent: intentId });
     if (invoiceError) return json({ error: "receipt_unavailable" }, 503);
     if (!firstInvoice) return json({ status: "pending" });
     if (!isPlan(intent.plan) || !isCycle(intent.cycle) ||
-      firstInvoice.amount_minor !== intent.amount_minor) {
+      firstInvoice.amount_minor !== intent.amount_minor ||
+      !Number.isSafeInteger(firstInvoice.refund_minor) || firstInvoice.refund_minor < 0 ||
+      firstInvoice.refund_minor > intent.amount_minor) {
       return json({ error: "receipt_unavailable" }, 503);
     }
+    // No new gross purchase analytics from a receipt already reversed in whole or part.
+    if (firstInvoice.refund_minor > 0) return json({
+      status: firstInvoice.refund_minor === intent.amount_minor ? "refunded" : "partially_refunded",
+      livemode: config.livemode,
+    });
     return json({
       status: "paid",
       transactionId: "ceo_stripe_" + intent.id,

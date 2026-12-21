@@ -47,13 +47,19 @@ export async function trackStripeCheckoutReturn(signal: AbortSignal) {
     if (localStorage.getItem(usedKey)) { sessionStorage.removeItem(pendingKey); return; }
 
     for (let attempt = 0; attempt < 12 && !signal.aborted; attempt += 1) {
-      const { data, error } = await supabase.functions.invoke<PaidReceipt | { status: 'pending' }>('stripe-create-checkout', {
+      const { data, error } = await supabase.functions.invoke<PaidReceipt | { status: 'pending' } | { status: 'refunded' | 'partially_refunded'; livemode: boolean }>('stripe-create-checkout', {
         body: { action: 'purchase_status', intentId },
         signal,
       });
       if (signal.aborted) return;
       if (error && [401, 403, 404].includes(error.context?.status)) {
         sessionStorage.removeItem(pendingKey);
+        return;
+      }
+      if (!error && (data?.status === 'refunded' || data?.status === 'partially_refunded')) {
+        if (data.livemode === production && sessionStorage.getItem(pendingKey) === intentId) {
+          sessionStorage.removeItem(pendingKey);
+        }
         return;
       }
       if (!error && data?.status === 'paid') {
