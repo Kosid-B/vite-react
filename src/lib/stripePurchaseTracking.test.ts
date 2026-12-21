@@ -64,7 +64,9 @@ it('polls while pending, routes only to the QA queue, then marks the callback on
   expect(invoke).toHaveBeenCalledWith('stripe-create-checkout', {
     body: { action: 'purchase_status', intentId }, signal,
   });
-  const queue = (window as Window & { ceoCheckoutQaData: IArguments[] }).ceoCheckoutQaData;
+  const queue = (window as Window & { ceoCheckoutQaData?: IArguments[] }).ceoCheckoutQaData;
+  expect(queue).toBeDefined();
+  if (!queue) throw new Error('QA command queue not initialized');
   const event = queue.map(args => Array.from(args)).find(args => args[0] === 'event' && args[1] === 'purchase');
   expect(event?.[2]).toMatchObject({ ...stripePurchaseParams(receipt), send_to: 'G-GQQMRMERSC' });
   expect(gtag).not.toHaveBeenCalled();
