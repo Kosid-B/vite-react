@@ -100,6 +100,25 @@ const storage = initial => {
   const map = new Map(Object.entries(initial));
   return { getItem: key => map.get(key) ?? null, setItem: (key, value) => map.set(key, value), removeItem: key => map.delete(key) };
 };
+test('actual consent handler enables production analytics only with all consent on the production host', () => {
+  const cs = source('src/components/CookieConsent.tsx');
+  const choose = compile(cs.slice(cs.indexOf('  function choose('), cs.indexOf('  if (!show) return null;')));
+  for (const [origin, env, choice, disabled] of [
+    [PROD, makeEnv({ VITE_CEO_STRIPE_PREVIEW: 'false' }), 'all', false],
+    [PROD, makeEnv({ VITE_CEO_STRIPE_PREVIEW: 'false' }), 'necessary', true],
+    [CF, makeEnv(), 'all', true],
+    [PROD, makeEnv(), 'all', true],
+    [VERCEL, makeEnv(), 'all', true],
+  ]) {
+    const localStorage = storage({});
+    const window = { location: { origin, hostname: new URL(origin).hostname, reload() {} } };
+    const ctx = { env, window, localStorage, setShow() {}, KEY: 'ceo_ai_cookie_consent',
+      GA_DISABLE: 'ga-disable-G-CHJ99RY1Q1', isAuthorizedStripeQaPreview };
+    runInNewContext(previewCode + '\n' + choose + '\nchoose', ctx)(choice);
+    assert.equal(window['ga-disable-G-CHJ99RY1Q1'], disabled);
+    assert.equal(localStorage.getItem('ceo_ai_cookie_consent'), choice);
+  }
+});
 function browser({ origin = CF, env = makeEnv(), responses = [{ data: receipt, error: null }],
   consent = 'all', scriptMode = 'load', signal: suppliedSignal } = {}) {
   const localStorage = storage({ ceo_ai_cookie_consent: consent });
