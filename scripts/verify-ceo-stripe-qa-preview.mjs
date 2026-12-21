@@ -128,7 +128,7 @@ function browser({ origin = CF, env = makeEnv(), responses = [{ data: receipt, e
   const track = runInNewContext(previewCode + '\n' + compile(source('src/lib/stripePurchaseTracking.ts')) + '\ntrackStripeCheckoutReturn', ctx);
   const events = () => Array.from(window.ceoCheckoutQaData ?? [], args => Array.from(args));
   const purchases = () => events().filter(args => args[0] === 'event' && args[1] === 'purchase');
-  return { track: () => track(signal), events, purchases, localStorage, sessionStorage, productionCalls, invokeCalls, scripts };
+  return { track: () => track(signal), events, purchases, localStorage, sessionStorage, productionCalls, invokeCalls, scripts, rawQueue: () => window.ceoCheckoutQaData ?? [] };
 }
 
 test('actual pending -> paid handler only queues QA tag; callback marks stable receipt', async () => {
@@ -145,6 +145,13 @@ test('actual pending -> paid handler only queues QA tag; callback marks stable r
   event[2].event_callback();
   assert.equal(b.localStorage.getItem(usedKey), '1'); assert.equal(b.sessionStorage.getItem(pendingKey), null);
   b.sessionStorage.setItem(pendingKey, id); await b.track(); assert.equal(b.purchases().length, 1);
+});
+test('QA tag command queue preserves the documented Arguments object shape', async () => {
+  const b = browser();
+  await b.track();
+  assert.equal(b.rawQueue().length, 3);
+  assert.ok(b.rawQueue().every(args => Object.prototype.toString.call(args) === '[object Arguments]'));
+  assert.equal(b.productionCalls.length, 0);
 });
 test('concurrent verified returns queue a single QA purchase before async callback', async () => {
   const b = browser(); await Promise.all([b.track(), b.track()]);
