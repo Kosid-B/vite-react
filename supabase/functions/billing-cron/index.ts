@@ -109,12 +109,33 @@ function addMonths(iso: string, n: number): string {
   return d.toISOString();
 }
 
+// Stripe coverage belongs exclusively to signed provider reconciliation. Do not
+// infer local billing ownership from autoRenew/status/plan (mutable UI state).
+// Keep historical/canceled/refunded Stripe evidence fenced; malformed or missing
+// cache provenance must never turn a Stripe workspace into a local renewal.
+function hasStripeEvidence(sub: Record<string, any>): boolean {
+  if (Object.prototype.hasOwnProperty.call(sub, "stripeSubscriptionId")) return true;
+  return Array.isArray(sub.invoices) && sub.invoices.some((inv: any) =>
+    [inv?.id, inv?.xenditId].some(id => typeof id === "string" && id.startsWith("in_")));
+}
+
+async function hasStripeMapping(admin: ReturnType<typeof createClient>, workspaceId: string): Promise<boolean> {
+  // Pending Checkout can become paid before the cron's cached state is updated.
+  // A mapped history is also ambiguous until a separate billing handoff is proven.
+  const { data, error } = await admin.from("ceo_stripe_checkout_intents").select("id")
+    .eq("workspace_id", workspaceId)
+    .or("state.in.(pending,active),subscription_id.not.is.null,paid_through.not.is.null")
+    .limit(1);
+  if (error || !Array.isArray(data)) throw new Error("stripe_provenance_unavailable");
+  return data.length > 0;
+}
+
 Deno.serve(async (req) => {
   const secret = req.headers.get("x-cron-secret") ?? new URL(req.url).searchParams.get("secret") ?? "";
-  if (CRON_SECRET && secret !== CRON_SECRET) return new Response("forbidden", { status: 403 });
+  if (!CRON_SECRET.trim() || secret !== CRON_SECRET) return new Response("forbidden", { status: 403 });
 
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE);
-  const { data: rows, error } = await admin.from("workspace_state").select("workspace_id, data");
+  const { data: rows, error } = await admin.from("workspace_state").select("workspace_id, data, updated_at");
   if (error) return json({ error: error.message }, 500);
 
   const now = new Date();
@@ -122,31 +143,50 @@ Deno.serve(async (req) => {
   const RETRY_DAYS = 3;
   const ADVANCE_DAYS = 3; // เตือนล่วงหน้าก่อนครบกำหนดกี่วัน (กัน churn จาก 'ลืมต่อ')
   let renewed = 0, pastDue = 0, downgraded = 0, failed = 0, remindedSoon = 0;
+  let stripeSkipped = 0, provenanceBlocked = 0, writeBlocked = 0;
 
   const emailTasks: Promise<void>[] = [];
 
   for (const row of rows ?? []) {
     const state = (row.data ?? {}) as Record<string, any>;
     const sub = state.subscription;
-    if (!sub || sub.plan === "free" || !sub.currentPeriodEnd) continue;
+    if (!sub || typeof sub !== "object" || Array.isArray(sub)) continue;
+    if (hasStripeEvidence(sub)) { stripeSkipped++; continue; }
+    if (sub.plan === "free" || !sub.currentPeriodEnd) continue;
+    try {
+      if (await hasStripeMapping(admin, row.workspace_id)) { stripeSkipped++; continue; }
+    } catch {
+      // Fail closed per workspace; never send local invoices on missing provenance.
+      provenanceBlocked++;
+      continue;
+    }
+    // Only the exact scanned revision may be mutated. A concurrent provider
+    // webhook or other writer can change workspace_state while the cron runs.
+    if (row.updated_at !== null && (typeof row.updated_at !== "string" || !row.updated_at)) {
+      writeBlocked++;
+      continue;
+    }
     let dirty = false;
+    let rowRenewed = 0, rowPastDue = 0, rowDowngraded = 0, rowFailed = 0, rowRemindedSoon = 0;
+    const rowEmailTasks: (() => Promise<void>)[] = [];
 
     // dunning: ใบแจ้งหนี้ pending ที่ค้างเกิน RETRY_DAYS → ทำเครื่องหมายล้มเหลว
     let hadFailure = false;
     for (const inv of sub.invoices ?? []) {
       if (inv.status === "pending" && (now.getTime() - new Date(inv.date).getTime()) > RETRY_DAYS * 86400000) {
-        inv.status = "failed"; failed++; dirty = true; hadFailure = true;
+        inv.status = "failed"; rowFailed++; dirty = true; hadFailure = true;
       }
     }
     if (hadFailure) {
       const wsId = row.workspace_id;
-      emailTasks.push((async () => {
+      const planSnap = sub.plan;
+      rowEmailTasks.push(async () => {
         const userEmail = await getUserEmail(admin, wsId);
         await Promise.all([
-          userEmail ? sendMail(userEmail, `⚠️ การชำระเงินล้มเหลว — CEO AI Thailand`, paymentFailedHtml(sub.plan)) : Promise.resolve(),
-          sendMail(ADMIN_EMAIL, `[CEO AI] Payment Failed — ${sub.plan} — ${wsId.slice(0, 8)}`, adminBillingHtml("payment_failed", wsId, sub.plan, userEmail ?? null)),
+          userEmail ? sendMail(userEmail, `⚠️ การชำระเงินล้มเหลว — CEO AI Thailand`, paymentFailedHtml(planSnap)) : Promise.resolve(),
+          sendMail(ADMIN_EMAIL, `[CEO AI] Payment Failed — ${planSnap} — ${wsId.slice(0, 8)}`, adminBillingHtml("payment_failed", wsId, planSnap, userEmail ?? null)),
         ]);
-      })());
+      });
     }
 
     const end = new Date(sub.currentPeriodEnd);
@@ -161,14 +201,14 @@ Deno.serve(async (req) => {
       const daysLeft = Math.max(1, Math.ceil((-overdueMs) / 86400000));
       const amount = PRICE[sub.plan] ?? 0;
       sub.reminderSentFor = sub.currentPeriodEnd; // กันเตือนซ้ำรายวัน (reset เองเมื่อรอบใหม่ → ค่าต่างจากเดิม)
-      remindedSoon++; dirty = true;
+      rowRemindedSoon++; dirty = true;
 
       const wsId = row.workspace_id;
       const planSnap = sub.plan;
-      emailTasks.push((async () => {
+      rowEmailTasks.push(async () => {
         const userEmail = await getUserEmail(admin, wsId);
         if (userEmail) await sendMail(userEmail, `🔔 ใกล้ครบกำหนดต่ออายุ (อีก ${daysLeft} วัน) — ${planSnap} CEO AI Thailand`, advanceReminderHtml(planSnap, amount, daysLeft));
-      })());
+      });
     }
 
     if (overdueMs >= 0) {
@@ -178,61 +218,83 @@ Deno.serve(async (req) => {
         sub.invoices = [invoice, ...(sub.invoices ?? [])];
         sub.currentPeriodEnd = addMonths(sub.currentPeriodEnd, 1);
         sub.status = "active";
-        renewed++; dirty = true;
+        rowRenewed++; dirty = true;
 
         // ส่ง renewal reminder
         const wsId = row.workspace_id;
         const planSnap = sub.plan;
-        emailTasks.push((async () => {
+        rowEmailTasks.push(async () => {
           const userEmail = await getUserEmail(admin, wsId);
           await Promise.all([
             userEmail ? sendMail(userEmail, `🔔 ครบกำหนดชำระค่าบริการ — ${planSnap} CEO AI Thailand`, renewalReminderHtml(planSnap, amount)) : Promise.resolve(),
             sendMail(ADMIN_EMAIL, `[CEO AI] Renewal Invoice — ${planSnap} — ${wsId.slice(0, 8)}`, adminBillingHtml("renewal_invoice", wsId, planSnap, userEmail ?? null)),
           ]);
-        })());
+        });
       } else if (overdueMs >= GRACE_DAYS * 86400000) {
         const prevPlan = sub.plan;
         sub.plan = "free"; sub.status = "cancelled"; sub.autoRenew = false;
-        downgraded++; dirty = true;
+        rowDowngraded++; dirty = true;
 
         const wsId = row.workspace_id;
-        emailTasks.push((async () => {
+        rowEmailTasks.push(async () => {
           const userEmail = await getUserEmail(admin, wsId);
           await Promise.all([
             userEmail ? sendMail(userEmail, `📦 แพ็กเกจถูกลดระดับเป็น Free — CEO AI Thailand`, downgradedHtml()) : Promise.resolve(),
             sendMail(ADMIN_EMAIL, `[CEO AI] Downgraded to Free — was ${prevPlan} — ${wsId.slice(0, 8)}`, adminBillingHtml("downgraded", wsId, prevPlan, userEmail ?? null)),
           ]);
-        })());
+        });
       } else if (sub.status !== "past_due") {
         // จ่ายเอง (PromptPay ไม่มี auto-charge): ครบกำหนดแล้ว → ตั้ง past_due + เตือนล่วงหน้า
         // ยังไม่ตัดสิทธิ์ทันที — ผ่อนผัน GRACE_DAYS ก่อน downgrade (นโยบาย "เตือน + ผ่อนผัน")
         sub.status = "past_due";
-        pastDue++; dirty = true;
+        rowPastDue++; dirty = true;
 
         const amount = PRICE[sub.plan] ?? 0;
         const wsId = row.workspace_id;
         const planSnap = sub.plan;
-        emailTasks.push((async () => {
+        rowEmailTasks.push(async () => {
           const userEmail = await getUserEmail(admin, wsId);
           await Promise.all([
             userEmail ? sendMail(userEmail, `🔔 ครบกำหนดต่ออายุ — ${planSnap} CEO AI Thailand`, renewalReminderHtml(planSnap, amount)) : Promise.resolve(),
             sendMail(ADMIN_EMAIL, `[CEO AI] Past Due (grace ${GRACE_DAYS}d) — ${planSnap} — ${wsId.slice(0, 8)}`, adminBillingHtml("past_due", wsId, planSnap, userEmail ?? null)),
           ]);
-        })());
+        });
       }
     }
 
     if (dirty) {
       state.subscription = sub;
-      await admin.from("workspace_state")
-        .upsert({ workspace_id: row.workspace_id, data: state, updated_at: now.toISOString() }, { onConflict: "workspace_id" });
+      try {
+        // Recheck after calculating the local changes and before committing them.
+        if (await hasStripeMapping(admin, row.workspace_id)) { stripeSkipped++; continue; }
+      } catch {
+        provenanceBlocked++;
+        continue;
+      }
+      try {
+        const update = admin.from("workspace_state")
+          .update({ data: state, updated_at: new Date().toISOString() }).eq("workspace_id", row.workspace_id);
+        const guardedUpdate = row.updated_at === null
+          ? update.is("updated_at", null) : update.eq("updated_at", row.updated_at);
+        const { data: written, error: writeError } = await guardedUpdate.select("workspace_id").maybeSingle();
+        if (writeError || written?.workspace_id !== row.workspace_id) { writeBlocked++; continue; }
+      } catch {
+        writeBlocked++;
+        continue;
+      }
+      renewed += rowRenewed; pastDue += rowPastDue; downgraded += rowDowngraded;
+      failed += rowFailed; remindedSoon += rowRemindedSoon;
+      // Never send a message for a stale or failed write.
+      emailTasks.push(...rowEmailTasks.map(task => task()));
     }
   }
 
   // ส่งอีเมลทั้งหมด (fire-and-forget หลัง DB update)
   await Promise.allSettled(emailTasks);
 
-  return json({ ok: true, renewed, past_due: pastDue, downgraded, failed, reminded_soon: remindedSoon, scanned: rows?.length ?? 0 }, 200);
+  return json({ ok: provenanceBlocked === 0 && writeBlocked === 0, renewed, past_due: pastDue, downgraded,
+    failed, reminded_soon: remindedSoon, scanned: rows?.length ?? 0, stripe_skipped: stripeSkipped,
+    provenance_blocked: provenanceBlocked, write_blocked: writeBlocked }, 200);
 });
 
 function json(obj: unknown, status = 200): Response {
