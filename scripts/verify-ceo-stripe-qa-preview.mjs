@@ -298,15 +298,16 @@ test('dedicated checkout entrypoint enforces only its own QA origin and rejects 
 const configCode = compile(source('supabase/functions/_shared/ceoStripe.ts')) + '\nconfiguration';
 const dedicatedPrefix = 'CEO_STRIPE_QA_DEDICATED_';
 const standardPrefix = 'CEO_STRIPE_';
+// Deliberately invalid, one-character dummy suffixes. Only the mocked Stripe constructor uses them.
 const standardEnv = {
   CEO_STRIPE_MODE: 'test', CEO_STRIPE_ACCOUNT_ID: 'acct_legacyFixture',
-  CEO_STRIPE_SECRET_KEY: 'rk_test_legacyFixture', CEO_STRIPE_WEBHOOK_SECRET: 'whsec_legacyFixture',
+  CEO_STRIPE_SECRET_KEY: 'rk_test_x', CEO_STRIPE_WEBHOOK_SECRET: 'whsec_x',
   CEO_STRIPE_CHECKOUT_ENABLED: 'true', CEO_STRIPE_WEBHOOK_ENABLED: 'true',
   CEO_STRIPE_VAT_RATE_ID: 'txr_legacyFixture', CEO_STRIPE_PRICE_IDS: '{"starter_monthly":"price_legacyFixture"}',
 };
 const dedicatedEnv = Object.fromEntries(Object.entries({
   MODE: 'test', ACCOUNT_ID: CEO_STRIPE_DEDICATED_QA_ACCOUNT_ID,
-  SECRET_KEY: 'rk_test_dedicatedFixture', WEBHOOK_SECRET: 'whsec_dedicatedFixture',
+  SECRET_KEY: 'rk_test_y', WEBHOOK_SECRET: 'whsec_y',
   CHECKOUT_ENABLED: 'true', WEBHOOK_ENABLED: 'true', VAT_RATE_ID: 'txr_dedicatedFixture',
   PRICE_IDS: '{"starter_monthly":"price_dedicatedFixture"}',
 }).map(([key, value]) => [dedicatedPrefix + key, value]));
@@ -327,14 +328,14 @@ test('dedicated QA configuration uses isolated bindings only, standard profile i
   const qa = createConfig();
   assert.equal(qa.config.account, CEO_STRIPE_DEDICATED_QA_ACCOUNT_ID);
   assert.equal(qa.config.livemode, false);
-  assert.equal(qa.config.stripe.key, 'rk_test_dedicatedFixture');
-  assert.equal(qa.config.signingSecret, 'whsec_dedicatedFixture');
+  assert.equal(qa.config.stripe.key, 'rk_test_y');
+  assert.equal(qa.config.signingSecret, 'whsec_y');
   assert.equal(qa.config.prices.starter_monthly, 'price_dedicatedFixture');
   assert.ok(qa.requested.every(key => key === 'SUPABASE_URL' || key.startsWith(dedicatedPrefix)));
   const legacy = createConfig({ profile: 'standard' });
   assert.equal(legacy.config.account, 'acct_legacyFixture');
-  assert.equal(legacy.config.stripe.key, 'rk_test_legacyFixture');
-  assert.equal(legacy.config.signingSecret, 'whsec_legacyFixture');
+  assert.equal(legacy.config.stripe.key, 'rk_test_x');
+  assert.equal(legacy.config.signingSecret, 'whsec_x');
   assert.equal(stripeAccountConfigured('test', CEO_STRIPE_DEDICATED_QA_ACCOUNT_ID, undefined, undefined), false);
   assert.ok(legacy.requested.every(key => key === 'SUPABASE_URL' ||
     (key.startsWith(standardPrefix) && !key.startsWith(dedicatedPrefix))));
@@ -345,7 +346,7 @@ test('dedicated configuration refuses missing flags, mode/account/secret mismatc
   assert.equal(createConfig({ project: PROD_DB }).config, null);
   for (const [key, value] of [
     ['ACCOUNT_ID', 'acct_legacyFixture'], ['MODE', 'live'],
-    ['SECRET_KEY', 'sk_live_fixture'], ['SECRET_KEY', undefined], ['WEBHOOK_SECRET', undefined],
+    ['SECRET_KEY', 'sk_live_x'], ['SECRET_KEY', undefined], ['WEBHOOK_SECRET', undefined],
     ['WEBHOOK_ENABLED', undefined], ['WEBHOOK_ENABLED', 'false'],
     ['VAT_RATE_ID', undefined], ['PRICE_IDS', '{bad json'], ['CHECKOUT_ENABLED', undefined],
   ]) {
@@ -419,7 +420,7 @@ test('dedicated webhook rejects missing/invalid signature and live/wrong-account
     let handler;
     let reads = 0;
     const stripe = { webhooks: { constructEventAsync: async (_body, sig, secret) => {
-      assert.equal(secret, 'whsec_dedicatedFixture');
+      assert.equal(secret, 'whsec_y');
       if (sig !== 'fixture-valid') throw new Error('mock_signature_rejected');
       return event;
     } } };
@@ -427,7 +428,7 @@ test('dedicated webhook rejects missing/invalid signature and live/wrong-account
       Stripe: { createSubtleCryptoProvider: () => ({}) }, Request, Response,
       configuration: (_purpose, profile) => {
         assert.equal(profile, 'dedicated-qa');
-        return { stripe, signingSecret: 'whsec_dedicatedFixture', livemode: false, account: CEO_STRIPE_DEDICATED_QA_ACCOUNT_ID };
+        return { stripe, signingSecret: 'whsec_y', livemode: false, account: CEO_STRIPE_DEDICATED_QA_ACCOUNT_ID };
       },
       assertAccount: async () => { reads++; }, createClient: () => { reads++; },
       Deno: { serve: fn => { handler = fn; } },
