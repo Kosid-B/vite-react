@@ -8,6 +8,9 @@ import {
   isAuthorizedStripeQaPreview,
   verifiedPreviewOrigin,
 } from '../supabase/functions/_shared/ceoStripePreviewOrigin.ts';
+import {
+  CEO_STRIPE_DEDICATED_QA_ACCOUNT_ID, stripeEnvironmentName, stripeAccountConfigured, stripePurposeEnabled,
+} from '../supabase/functions/_shared/ceoStripeGate.ts';
 
 // Synthetic host strings are format fixtures, not deployment claims/allowlist values.
 const CF = 'https://fixture-r04.fixture-account.workers.dev';
@@ -57,7 +60,7 @@ test('requires explicit flag and exact backend', () => {
 
 const makeEnv = (opts = {}) => ({ VITE_CEO_STRIPE_PREVIEW: 'true', VITE_SUPABASE_URL: QA,
   VITE_CEO_STRIPE_PREVIEW_ORIGIN: CF, VITE_SUPABASE_ANON_KEY: 'synthetic-key', PROD: true, ...opts });
-const makeCtx = (origin = CF, env = makeEnv(), extra = {}) => ({ env, isAuthorizedStripeQaPreview,
+const makeCtx = (origin = CF, env = makeEnv(), extra = {}) => ({ env, isAuthorizedStripeQaPreview, CEO_STRIPE_QA_PROJECT_URL: QA,
   window: { location: { origin, hostname: new URL(origin).hostname } }, URL, ...extra });
 
 test('actual auth helper returns authorized QA origin, not canonical', () => {
@@ -104,8 +107,8 @@ test('actual consent handler enables production analytics only with all consent 
   const cs = source('src/components/CookieConsent.tsx');
   const choose = compile(cs.slice(cs.indexOf('  function choose('), cs.indexOf('  if (!show) return null;')));
   for (const [origin, env, choice, disabled] of [
-    [PROD, makeEnv({ VITE_CEO_STRIPE_PREVIEW: 'false' }), 'all', false],
-    [PROD, makeEnv({ VITE_CEO_STRIPE_PREVIEW: 'false' }), 'necessary', true],
+    [PROD, makeEnv({ VITE_CEO_STRIPE_PREVIEW: 'false', VITE_SUPABASE_URL: PROD_DB }), 'all', false],
+    [PROD, makeEnv({ VITE_CEO_STRIPE_PREVIEW: 'false', VITE_SUPABASE_URL: PROD_DB }), 'necessary', true],
     [CF, makeEnv(), 'all', true],
     [PROD, makeEnv(), 'all', true],
     [VERCEL, makeEnv(), 'all', true],
@@ -113,7 +116,7 @@ test('actual consent handler enables production analytics only with all consent 
     const localStorage = storage({});
     const window = { location: { origin, hostname: new URL(origin).hostname, reload() {} } };
     const ctx = { env, window, localStorage, setShow() {}, KEY: 'ceo_ai_cookie_consent',
-      GA_DISABLE: 'ga-disable-G-CHJ99RY1Q1', isAuthorizedStripeQaPreview };
+      GA_DISABLE: 'ga-disable-G-CHJ99RY1Q1', isAuthorizedStripeQaPreview, CEO_STRIPE_QA_PROJECT_URL: QA };
     runInNewContext(previewCode + '\n' + choose + '\nchoose', ctx)(choice);
     assert.equal(window['ga-disable-G-CHJ99RY1Q1'], disabled);
     assert.equal(localStorage.getItem('ceo_ai_cookie_consent'), choice);
@@ -139,7 +142,7 @@ function browser({ origin = CF, env = makeEnv(), responses = [{ data: receipt, e
       return script;
     } },
   };
-  const ctx = { env, window, document, localStorage, sessionStorage, isAuthorizedStripeQaPreview,
+  const ctx = { env, window, document, localStorage, sessionStorage, isAuthorizedStripeQaPreview, CEO_STRIPE_QA_PROJECT_URL: QA,
     supabase: { functions: { invoke: async (...args) => {
       invokeCalls.push(args); return responses.shift() ?? { data: receipt, error: null };
     } } },
@@ -154,6 +157,7 @@ test('actual pending -> paid handler only queues QA tag; callback marks stable r
   const b = browser({ responses: [{ data: { status: 'pending' }, error: null }, { data: receipt, error: null }] });
   await b.track();
   assert.equal(b.invokeCalls.length, 2); assert.equal(b.scripts.length, 1);
+  assert.ok(b.invokeCalls.every(([name]) => name === 'ceo-stripe-qa-create-checkout'));
   assert.equal(b.scripts[0].src, 'https://www.googletagmanager.com/gtag/js?id=G-GQQMRMERSC&l=ceoCheckoutQaData');
   assert.equal(b.productionCalls.length, 0);
   assert.equal(b.events()[1][1], 'G-GQQMRMERSC');
@@ -210,21 +214,25 @@ for (const [label, response] of [['live receipt on QA', { data: { ...receipt, li
   });
 }
 test('ordinary production host still sends verified Live receipt to production only', async () => {
-  const b = browser({ origin: PROD, env: makeEnv({ VITE_CEO_STRIPE_PREVIEW: 'false' }), responses: [{ data: { ...receipt, livemode: true }, error: null }] });
+  const b = browser({ origin: PROD, env: makeEnv({ VITE_CEO_STRIPE_PREVIEW: 'false', VITE_SUPABASE_URL: PROD_DB }), responses: [{ data: { ...receipt, livemode: true }, error: null }] });
   await b.track(); assert.equal(b.scripts.length, 0); assert.equal(b.productionCalls.length, 1);
   assert.equal(b.productionCalls[0][2].send_to, 'G-CHJ99RY1Q1');
+  assert.equal(b.invokeCalls[0][0], 'stripe-create-checkout');
 });
 test('test receipt on ordinary production host never becomes purchase', async () => {
-  const b = browser({ origin: PROD, env: makeEnv({ VITE_CEO_STRIPE_PREVIEW: 'false' }) }); await b.track();
+  const b = browser({ origin: PROD, env: makeEnv({ VITE_CEO_STRIPE_PREVIEW: 'false', VITE_SUPABASE_URL: PROD_DB }) }); await b.track();
   assert.equal(b.productionCalls.length, 0); assert.equal(b.scripts.length, 0);
 });
 
-const edgeCode = compile(source('supabase/functions/stripe-create-checkout/index.ts'));
-async function edge({ mode = 'test', project = QA, configured = CF, origin, method = 'OPTIONS' } = {}) {
+const checkoutHandlerSource = source('supabase/functions/_shared/ceoStripeCheckoutHandler.ts');
+async function edge({ profile = 'standard', mode = 'test', project = QA, configured = CF, origin, method = 'OPTIONS' } = {}) {
   let handler;
-  const env = { CEO_STRIPE_MODE: mode, SUPABASE_URL: project, CEO_STRIPE_PREVIEW_ORIGIN: configured };
+  const endpoint = profile === 'dedicated-qa' ? 'ceo-stripe-qa-create-checkout' : 'stripe-create-checkout';
+  const edgeCode = compile(checkoutHandlerSource + '\n' + source('supabase/functions/' + endpoint + '/index.ts'));
+  const env = { CEO_STRIPE_MODE: 'test', CEO_STRIPE_PREVIEW_ORIGIN: VERCEL, SUPABASE_URL: project,
+    [stripeEnvironmentName(profile, 'MODE')]: mode, [stripeEnvironmentName(profile, 'PREVIEW_ORIGIN')]: configured };
   runInNewContext(edgeCode, { Deno: { env: { get: key => env[key] }, serve: fn => { handler = fn; } },
-    CEO_STRIPE_QA_PROJECT_URL: QA, verifiedPreviewOrigin, URL, Request, Response });
+    CEO_STRIPE_QA_PROJECT_URL: QA, verifiedPreviewOrigin, stripeEnvironmentName, URL, Request, Response });
   const result = await handler(new Request('https://fixture.invalid', { method, headers: origin ? { Origin: origin } : {} }));
   return { status: result.status, origin: result.headers.get('access-control-allow-origin') };
 }
@@ -255,5 +263,179 @@ test('inline GA/LINE production flag ignores QA build even if served on producti
     runInNewContext(inline.replace('%VITE_CEO_STRIPE_PREVIEW%', flag), context);
     assert.equal(context.productionHost, expected);
     assert.equal(context.window['ga-disable-G-CHJ99RY1Q1'], !expected);
+  }
+});
+
+test('actual frontend selects dedicated QA route only at exact preview and preserves ordinary route', () => {
+  const route = (origin, env) => runInNewContext(previewCode + '\nstripeCheckoutFunctionName()', makeCtx(origin, env));
+  assert.equal(route(CF, makeEnv()), 'ceo-stripe-qa-create-checkout');
+  assert.equal(route(VERCEL, makeEnv()), null);
+  assert.equal(route(PROD, makeEnv()), null);
+  assert.equal(route(CF, makeEnv({ VITE_SUPABASE_URL: PROD_DB })), null);
+  assert.equal(route(CF, makeEnv({ VITE_CEO_STRIPE_PREVIEW: 'false' })), null);
+  for (const url of [QA + '/', ' ' + QA + ' ']) {
+    assert.equal(route(CF, makeEnv({ VITE_CEO_STRIPE_PREVIEW: 'false', VITE_SUPABASE_URL: url })), null);
+  }
+  assert.equal(route(PROD, makeEnv({ VITE_CEO_STRIPE_PREVIEW: 'false', VITE_SUPABASE_URL: PROD_DB })), 'stripe-create-checkout');
+  const bill = source('src/pages/Billing.tsx');
+  assert.equal((bill.match(/supabase\.functions\.invoke\(stripeCheckoutEndpoint,/g) ?? []).length, 3);
+  assert.doesNotMatch(bill, /supabase\.functions\.invoke\('stripe-create-checkout'/);
+});
+
+test('dedicated checkout entrypoint enforces only its own QA origin and rejects live or wrong project', async () => {
+  const profile = 'dedicated-qa';
+  assert.deepEqual(await edge({ profile, origin: CF }), { status: 200, origin: CF });
+  assert.equal((await edge({ profile, origin: VERCEL })).status, 403);
+  assert.equal((await edge({ profile, origin: PROD })).status, 403);
+  assert.equal((await edge({ profile, configured: undefined, origin: VERCEL, mode: 'live' })).status, 503);
+  assert.equal((await edge({ profile, mode: 'live', project: PROD_DB, origin: PROD })).status, 503);
+  assert.equal((await edge({ profile, project: PROD_DB, origin: CF })).status, 503);
+  assert.equal((await edge({ profile, configured: '', origin: VERCEL })).status, 503);
+  assert.equal((await edge({ profile, mode: '', origin: CF })).status, 503);
+  assert.equal((await edge({ profile, origin: CF, method: 'POST' })).status, 401);
+});
+
+const configCode = compile(source('supabase/functions/_shared/ceoStripe.ts')) + '\nconfiguration';
+const dedicatedPrefix = 'CEO_STRIPE_QA_DEDICATED_';
+const standardPrefix = 'CEO_STRIPE_';
+const standardEnv = {
+  CEO_STRIPE_MODE: 'test', CEO_STRIPE_ACCOUNT_ID: 'acct_legacyFixture',
+  CEO_STRIPE_SECRET_KEY: 'rk_test_legacyFixture', CEO_STRIPE_WEBHOOK_SECRET: 'whsec_legacyFixture',
+  CEO_STRIPE_CHECKOUT_ENABLED: 'true', CEO_STRIPE_WEBHOOK_ENABLED: 'true',
+  CEO_STRIPE_VAT_RATE_ID: 'txr_legacyFixture', CEO_STRIPE_PRICE_IDS: '{"starter_monthly":"price_legacyFixture"}',
+};
+const dedicatedEnv = Object.fromEntries(Object.entries({
+  MODE: 'test', ACCOUNT_ID: CEO_STRIPE_DEDICATED_QA_ACCOUNT_ID,
+  SECRET_KEY: 'rk_test_dedicatedFixture', WEBHOOK_SECRET: 'whsec_dedicatedFixture',
+  CHECKOUT_ENABLED: 'true', WEBHOOK_ENABLED: 'true', VAT_RATE_ID: 'txr_dedicatedFixture',
+  PRICE_IDS: '{"starter_monthly":"price_dedicatedFixture"}',
+}).map(([key, value]) => [dedicatedPrefix + key, value]));
+function createConfig({ profile = 'dedicated-qa', purpose = 'checkout', project = QA, isolated = dedicatedEnv } = {}) {
+  const requested = [];
+  const env = { ...standardEnv, ...isolated, SUPABASE_URL: project };
+  class Stripe {
+    constructor(key, options) { this.key = key; this.options = options; }
+  }
+  const configuration = runInNewContext(configCode, {
+    Deno: { env: { get: key => { requested.push(key); return env[key]; } } },
+    stripeEnvironmentName, stripeAccountConfigured, stripePurposeEnabled, Stripe,
+  });
+  return { config: configuration(purpose, profile), requested };
+}
+
+test('dedicated QA configuration uses isolated bindings only, standard profile is unchanged', () => {
+  const qa = createConfig();
+  assert.equal(qa.config.account, CEO_STRIPE_DEDICATED_QA_ACCOUNT_ID);
+  assert.equal(qa.config.livemode, false);
+  assert.equal(qa.config.stripe.key, 'rk_test_dedicatedFixture');
+  assert.equal(qa.config.signingSecret, 'whsec_dedicatedFixture');
+  assert.equal(qa.config.prices.starter_monthly, 'price_dedicatedFixture');
+  assert.ok(qa.requested.every(key => key === 'SUPABASE_URL' || key.startsWith(dedicatedPrefix)));
+  const legacy = createConfig({ profile: 'standard' });
+  assert.equal(legacy.config.account, 'acct_legacyFixture');
+  assert.equal(legacy.config.stripe.key, 'rk_test_legacyFixture');
+  assert.equal(legacy.config.signingSecret, 'whsec_legacyFixture');
+  assert.equal(stripeAccountConfigured('test', CEO_STRIPE_DEDICATED_QA_ACCOUNT_ID, undefined, undefined), false);
+  assert.ok(legacy.requested.every(key => key === 'SUPABASE_URL' ||
+    (key.startsWith(standardPrefix) && !key.startsWith(dedicatedPrefix))));
+});
+
+test('dedicated configuration refuses missing flags, mode/account/secret mismatches, and never falls back', () => {
+  assert.equal(createConfig({ isolated: {} }).config, null);
+  assert.equal(createConfig({ project: PROD_DB }).config, null);
+  for (const [key, value] of [
+    ['ACCOUNT_ID', 'acct_legacyFixture'], ['MODE', 'live'],
+    ['SECRET_KEY', 'sk_live_fixture'], ['SECRET_KEY', undefined], ['WEBHOOK_SECRET', undefined],
+    ['WEBHOOK_ENABLED', undefined], ['WEBHOOK_ENABLED', 'false'],
+    ['VAT_RATE_ID', undefined], ['PRICE_IDS', '{bad json'], ['CHECKOUT_ENABLED', undefined],
+  ]) {
+    const isolated = { ...dedicatedEnv, [dedicatedPrefix + key]: value };
+    assert.equal(createConfig({ isolated }).config, null, key);
+  }
+  const checkoutOff = { ...dedicatedEnv, [dedicatedPrefix + 'CHECKOUT_ENABLED']: 'false' };
+  assert.equal(createConfig({ isolated: checkoutOff }).config, null);
+  assert.ok(createConfig({ isolated: checkoutOff, purpose: 'webhook' }).config);
+});
+
+test('both webhook entrypoints select their explicit configuration profile before signature or provider reads', async () => {
+  for (const [endpoint, expected] of [
+    ['ceo-stripe-webhook', 'standard'], ['ceo-stripe-qa-webhook', 'dedicated-qa'],
+  ]) {
+    let handler;
+    const calls = [];
+    const code = compile(source('supabase/functions/_shared/ceoStripeWebhookHandler.ts') + '\n' +
+      source('supabase/functions/' + endpoint + '/index.ts'));
+    runInNewContext(code, {
+      Stripe: { createSubtleCryptoProvider: () => ({}) }, Request, Response,
+      configuration: (purpose, profile) => { calls.push([purpose, profile]); return null; },
+      Deno: { serve: fn => { handler = fn; } },
+    });
+    const response = await handler(new Request('https://fixture.invalid', { method: 'POST' }));
+    assert.equal(response.status, 503);
+    assert.deepEqual(calls, [['webhook', expected]]);
+  }
+});
+
+test('QA routes are explicitly excluded from Production deploy and use isolated JWT settings', () => {
+  const workflow = source('.github/workflows/supabase-functions-deploy.yml');
+  assert.match(workflow, /ceo-stripe-qa-create-checkout\|ceo-stripe-qa-webhook\)[\s\S]*?continue ;;/);
+  const config = source('supabase/config.toml');
+  assert.match(config, /\[functions\.ceo-stripe-qa-create-checkout\]\nverify_jwt = true/);
+  assert.match(config, /\[functions\.ceo-stripe-qa-webhook\]\nverify_jwt = false/);
+});
+
+test('actual analytics.track suppresses QA begin_checkout in every generic sink, even if default gtag exists', () => {
+  const run = (origin, env) => {
+    const calls = [];
+    const sink = name => (...args) => { calls.push([name, ...args]); };
+    const ctx = makeCtx(origin, env, {
+      window: { location: { origin, hostname: new URL(origin).hostname }, gtag: sink('ga') },
+      sendAmplitude: sink('amplitude'), sendOsEvent: sink('marketing'), osEventFor: () => 'checkout',
+      sendBehaviorAuto: sink('behavior'),
+    });
+    const track = runInNewContext(previewCode + '\n' + compile(source('src/lib/analytics.ts')) + '\ntrack', ctx);
+    track('begin_checkout', { value: 1490, currency: 'THB' });
+    return calls;
+  };
+  assert.equal(run(CF, makeEnv()).length, 0);
+  assert.equal(run(PROD, makeEnv()).length, 0);
+  assert.equal(run(CF, makeEnv({ VITE_SUPABASE_URL: PROD_DB })).length, 0);
+  assert.equal(run(CF, makeEnv({ VITE_CEO_STRIPE_PREVIEW: 'false' })).length, 0);
+  const production = run(PROD, makeEnv({ VITE_CEO_STRIPE_PREVIEW: 'false', VITE_SUPABASE_URL: PROD_DB }));
+  assert.equal(production.length, 4);
+  assert.equal(production[0][0], 'ga');
+  assert.equal(production[0][2], 'begin_checkout');
+});
+
+test('dedicated webhook rejects missing/invalid signature and live/wrong-account events before provider read', async () => {
+  const code = compile(source('supabase/functions/_shared/ceoStripeWebhookHandler.ts') + '\n' +
+    source('supabase/functions/ceo-stripe-qa-webhook/index.ts'));
+  for (const [signature, event, expected] of [
+    ['', {}, 401],
+    ['invalid', {}, 401],
+    ['fixture-valid', { livemode: true, api_version: '2025-02-24.acacia' }, 400],
+    ['fixture-valid', { livemode: false, api_version: '2025-02-24.acacia', account: 'acct_legacyFixture' }, 400],
+  ]) {
+    let handler;
+    let reads = 0;
+    const stripe = { webhooks: { constructEventAsync: async (_body, sig, secret) => {
+      assert.equal(secret, 'whsec_dedicatedFixture');
+      if (sig !== 'fixture-valid') throw new Error('mock_signature_rejected');
+      return event;
+    } } };
+    runInNewContext(code, {
+      Stripe: { createSubtleCryptoProvider: () => ({}) }, Request, Response,
+      configuration: (_purpose, profile) => {
+        assert.equal(profile, 'dedicated-qa');
+        return { stripe, signingSecret: 'whsec_dedicatedFixture', livemode: false, account: CEO_STRIPE_DEDICATED_QA_ACCOUNT_ID };
+      },
+      assertAccount: async () => { reads++; }, createClient: () => { reads++; },
+      Deno: { serve: fn => { handler = fn; } },
+    });
+    const response = await handler(new Request('https://fixture.invalid', {
+      method: 'POST', body: 'fixture', headers: { 'stripe-signature': signature },
+    }));
+    assert.equal(response.status, expected);
+    assert.equal(reads, 0);
   }
 });

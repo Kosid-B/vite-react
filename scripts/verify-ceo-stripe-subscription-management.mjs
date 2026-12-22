@@ -5,8 +5,10 @@ import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CEO_STRIPE_QA_PROJECT_URL, verifiedPreviewOrigin } from '../supabase/functions/_shared/ceoStripePreviewOrigin.ts';
-const src = readFileSync(new URL('../supabase/functions/stripe-create-checkout/index.ts',import.meta.url),'utf8');
-const code = stripTypeScriptTypes(src.replace(/^import .*;\r?$/gm,''));
+import { stripeEnvironmentName } from '../supabase/functions/_shared/ceoStripeGate.ts';
+const src = readFileSync(new URL('../supabase/functions/_shared/ceoStripeCheckoutHandler.ts',import.meta.url),'utf8')
+  + '\n' + readFileSync(new URL('../supabase/functions/stripe-create-checkout/index.ts',import.meta.url),'utf8');
+const code = stripTypeScriptTypes(src.replace(/^import .*;\r?$/gm,'').replace(/^export /gm,''));
 const helper = stripTypeScriptTypes(readFileSync(new URL('../src/lib/stripeSubscriptionManagement.ts',import.meta.url),'utf8').replace(/^export /gm,''));
 const methods = runInNewContext(helper + '\n;({parseStripeManagement,mayStartStripeCheckout})');
 const workspace = '11111111-1111-4111-8111-111111111111';
@@ -38,7 +40,7 @@ async function call(opts={}) {
       update:async(s,args,options)=>{updates.push([s,JSON.parse(JSON.stringify(args)),JSON.parse(JSON.stringify(options))]);
         if(updateError)throw new Error('mock provider refusal');if(readback)row={...row,cancel_at_period_end:true};return row;}}}};
   runInNewContext(code,{Deno:{env:{get:(key)=>key==='CEO_STRIPE_OWNER_CANCELLATION_ENABLED'?(gate?'true':'false'):key==='CEO_STRIPE_MODE'?'test':key==='SUPABASE_URL'?CEO_STRIPE_QA_PROJECT_URL:key==='CEO_STRIPE_PREVIEW_ORIGIN'?'https://fixture-r04.vercel.app':'fixture'},serve:fn=>handler=fn},
-    Request,Response,URL,Date,CEO_STRIPE_QA_PROJECT_URL,verifiedPreviewOrigin,console:{error:()=>{}},uuid:v=>v===workspace,isPlan:v=>v==='starter',isCycle:v=>v==='monthly',
+    Request,Response,URL,Date,CEO_STRIPE_QA_PROJECT_URL,verifiedPreviewOrigin,stripeEnvironmentName,console:{error:()=>{}},uuid:v=>v===workspace,isPlan:v=>v==='starter',isCycle:v=>v==='monthly',
     objectId:v=>typeof v==='string'?v:v?.id??'',PROJECT:'ceo-ai-thailand',configuration:()=>configAvailable?config:null,
     assertAccount:async(_config,purpose)=>{assert.equal(purpose,'webhook');accountReads++;},createClient:(_url,_key,args)=>args?client:admin});
   const headers=auth?{Authorization:'Bearer fixture'}:{};

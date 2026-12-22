@@ -1,7 +1,16 @@
-import { isAuthorizedStripeQaPreview } from '../../supabase/functions/_shared/ceoStripePreviewOrigin';
+import { CEO_STRIPE_QA_PROJECT_URL, isAuthorizedStripeQaPreview } from '../../supabase/functions/_shared/ceoStripePreviewOrigin';
 
 export function isStripeQaBuild(): boolean {
   return import.meta.env.VITE_CEO_STRIPE_PREVIEW === 'true';
+}
+
+export function isStripeQaBackend(): boolean {
+  try {
+    const url = import.meta.env.VITE_SUPABASE_URL?.trim();
+    return Boolean(url && new URL(url).origin === CEO_STRIPE_QA_PROJECT_URL);
+  } catch {
+    return false;
+  }
 }
 
 export function isStripeQaPreview(): boolean {
@@ -13,7 +22,13 @@ export function isStripeQaPreview(): boolean {
   });
 }
 
+// Keep the browser on its own merchant endpoint. An invalid QA build must never fall back.
+export function stripeCheckoutFunctionName(): string | null {
+  if (isStripeQaBuild() || isStripeQaBackend()) return isStripeQaPreview() ? 'ceo-stripe-qa-create-checkout' : null;
+  return 'stripe-create-checkout';
+}
+
 export function isStripeProductionHost(): boolean {
-  return !isStripeQaBuild() && typeof window !== 'undefined' &&
+  return !isStripeQaBuild() && !isStripeQaBackend() && typeof window !== 'undefined' &&
     ['ceoaithailand.org', 'www.ceoaithailand.org'].includes(window.location.hostname);
 }

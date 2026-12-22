@@ -4,7 +4,11 @@ import { stripePurchaseParams, trackStripeCheckoutReturn } from './stripePurchas
 
 const { invoke, preview, production } = vi.hoisted(() => ({ invoke: vi.fn(), preview: vi.fn(), production: vi.fn() }));
 vi.mock('./supabase', () => ({ supabase: { functions: { invoke } } }));
-vi.mock('./qaStripePreview', () => ({ isStripeQaPreview: preview, isStripeProductionHost: production }));
+vi.mock('./qaStripePreview', () => ({
+  isStripeQaPreview: preview, isStripeProductionHost: production,
+  stripeCheckoutFunctionName: () => preview() ? 'ceo-stripe-qa-create-checkout' :
+    production() ? 'stripe-create-checkout' : null,
+}));
 
 const intentId = '952e225d-13a3-48eb-a43b-61c31867eb56';
 const receipt = {
@@ -61,7 +65,7 @@ it('polls while pending, routes only to the QA queue, then marks the callback on
   script?.dispatchEvent(new Event('load'));
   await result;
   expect(invoke).toHaveBeenCalledTimes(2);
-  expect(invoke).toHaveBeenCalledWith('stripe-create-checkout', {
+  expect(invoke).toHaveBeenCalledWith('ceo-stripe-qa-create-checkout', {
     body: { action: 'purchase_status', intentId }, signal,
   });
   const queue = (window as Window & { ceoCheckoutQaData?: IArguments[] }).ceoCheckoutQaData;

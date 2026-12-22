@@ -1,6 +1,6 @@
 import { ANNUAL_MONTHS_CHARGED, CEO_MONTHLY_PRICE_THB } from "./ceoPlanPricing.ts";
 import Stripe from "https://esm.sh/stripe@17.7.0?target=deno";
-import { stripeAccountConfigured, stripePurposeEnabled, type StripePurpose } from "./ceoStripeGate.ts";
+import { stripeAccountConfigured, stripePurposeEnabled, stripeEnvironmentName, type StripeProfile, type StripePurpose } from "./ceoStripeGate.ts";
 
 export const PROJECT = "ceo-ai-thailand";
 export type Plan = keyof typeof CEO_MONTHLY_PRICE_THB;
@@ -29,28 +29,29 @@ export interface Intent {
   customer_id: string | null;
 }
 
-export function configuration(purpose: StripePurpose) {
-  const secret = Deno.env.get("CEO_STRIPE_SECRET_KEY") ?? "";
-  const signingSecret = Deno.env.get("CEO_STRIPE_WEBHOOK_SECRET") ?? "";
-  const account = Deno.env.get("CEO_STRIPE_ACCOUNT_ID") ?? "";
-  const mode = Deno.env.get("CEO_STRIPE_MODE");
-  const taxRate = Deno.env.get("CEO_STRIPE_VAT_RATE_ID") ?? "";
+export function configuration(purpose: StripePurpose, profile: StripeProfile = "standard") {
+  const env = (name: string) => Deno.env.get(stripeEnvironmentName(profile, name));
+  const secret = env("SECRET_KEY") ?? "";
+  const signingSecret = env("WEBHOOK_SECRET") ?? "";
+  const account = env("ACCOUNT_ID") ?? "";
+  const mode = env("MODE");
+  const taxRate = env("VAT_RATE_ID") ?? "";
   if (!stripePurposeEnabled(purpose, {
-    checkout: Deno.env.get("CEO_STRIPE_CHECKOUT_ENABLED"),
-    webhook: Deno.env.get("CEO_STRIPE_WEBHOOK_ENABLED"),
+    checkout: env("CHECKOUT_ENABLED"),
+    webhook: env("WEBHOOK_ENABLED"),
   }) ||
     (mode !== "test" && mode !== "live") || !new RegExp("^(sk|rk)_" + mode + "_").test(secret) ||
     !signingSecret.startsWith("whsec_") || !stripeAccountConfigured(
       mode, account,
-      Deno.env.get("CEO_STRIPE_DEDICATED_LIVE_ACCOUNT_ID"),
-      Deno.env.get("CEO_STRIPE_SHARED_LIVE_ACCOUNT_ID"),
+      env("DEDICATED_LIVE_ACCOUNT_ID"),
+      env("SHARED_LIVE_ACCOUNT_ID"), profile,
     ) || !taxRate.startsWith("txr_")) return null;
   // QA must never use live mode, even if project secrets are incorrectly copied.
   const projectUrl = Deno.env.get("SUPABASE_URL");
   if (mode === "live" ? projectUrl !== "https://waigsnxhrlwtiotspaim.supabase.co" :
     projectUrl !== "https://tdeuyycqbbktacmxgktn.supabase.co") return null;
   let prices: Record<string, string>;
-  try { prices = JSON.parse(Deno.env.get("CEO_STRIPE_PRICE_IDS") ?? "{}"); } catch { return null; }
+  try { prices = JSON.parse(env("PRICE_IDS") ?? "{}"); } catch { return null; }
   if (!prices || typeof prices !== "object") return null;
   return {
     account, livemode: mode === "live", signingSecret, taxRate, prices,

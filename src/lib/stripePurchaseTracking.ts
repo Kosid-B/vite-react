@@ -1,5 +1,5 @@
 import { supabase } from './supabase';
-import { isStripeProductionHost, isStripeQaPreview } from './qaStripePreview';
+import { isStripeProductionHost, isStripeQaPreview, stripeCheckoutFunctionName } from './qaStripePreview';
 
 const pendingKey = 'ceo_stripe_checkout_receipt';
 const measurementId = 'G-CHJ99RY1Q1';
@@ -89,12 +89,13 @@ export async function trackStripeCheckoutReturn(signal: AbortSignal) {
     if (!intentId || !/^[\da-f-]{36}$/i.test(intentId)) return;
     const production = isStripeProductionHost();
     const preview = isStripeQaPreview();
-    if (!preview && !production) return;
+    const endpoint = stripeCheckoutFunctionName();
+    if (!endpoint || (!preview && !production)) return;
     const usedKey = `ceo_stripe_purchase_${intentId}`;
     if (localStorage.getItem(usedKey)) { sessionStorage.removeItem(pendingKey); return; }
 
     for (let attempt = 0; attempt < 12 && !signal.aborted; attempt += 1) {
-      const { data, error } = await supabase.functions.invoke<PaidReceipt | { status: 'pending' } | { status: 'refunded' | 'partially_refunded'; livemode: boolean }>('stripe-create-checkout', {
+      const { data, error } = await supabase.functions.invoke<PaidReceipt | { status: 'pending' } | { status: 'refunded' | 'partially_refunded'; livemode: boolean }>(endpoint, {
         body: { action: 'purchase_status', intentId },
         signal,
       });

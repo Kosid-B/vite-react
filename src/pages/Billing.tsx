@@ -18,6 +18,7 @@ import { submitPaymentSlip, listMyPayments, verifySlip, slipReasonText, submitTo
 import { track } from '../lib/analytics';
 import ExpertEdge from '../components/ExpertEdge';
 import { parseStripeManagement, mayStartStripeCheckout, type StripeManagementStatus } from '../lib/stripeSubscriptionManagement';
+import { isStripeQaPreview, stripeCheckoutFunctionName } from '../lib/qaStripePreview';
 
 function addDays(iso: string, n: number): string {
   const d = new Date(iso);
@@ -129,9 +130,8 @@ const YEARLY_PRICE: Record<PlanId, number> = {
   growth: annualPrice('growth'), scale: annualPrice('scale'),
 };
 
-const stripeCheckoutEnabled = PAYMENT.stripeLive ||
-  (import.meta.env.VITE_CEO_STRIPE_PREVIEW === 'true' &&
-    import.meta.env.VITE_SUPABASE_URL === 'https://tdeuyycqbbktacmxgktn.supabase.co');
+const stripeCheckoutEndpoint = stripeCheckoutFunctionName();
+const stripeCheckoutEnabled = Boolean(stripeCheckoutEndpoint) && (PAYMENT.stripeLive || isStripeQaPreview());
 
 export default function Billing({ data, onUpdate, wsId }: Props) {
   // PLG: usage meter + referral link
@@ -168,12 +168,12 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
   // An unverified or unresolved Stripe reservation is never treated as a manual subscription.
   const billingSelectionBlocked = isSupabaseEnabled && management.status !== 'none';
   useEffect(() => {
-    if (!isSupabaseEnabled || !supabase || !wsId) return;
+    if (!isSupabaseEnabled || !supabase || !wsId || !stripeCheckoutEndpoint) return;
     let disposed = false;
     setManagementRead({ workspace: wsId, result: { status: 'loading' } });
     setManagementError(null);
     setCheckoutSelection(false);
-    supabase.functions.invoke('stripe-create-checkout', { body: { action: 'subscription_status', workspaceId: wsId } })
+    supabase.functions.invoke(stripeCheckoutEndpoint, { body: { action: 'subscription_status', workspaceId: wsId } })
       .then(({data: value, error}) => {
         if (!disposed) setManagementRead({ workspace: wsId, result: error ? { status: 'unavailable' } : parseStripeManagement(value) });
       }).catch(() => {
@@ -183,13 +183,13 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
   }, [wsId, managementRefresh, sub.plan, sub.status, sub.currentPeriodEnd]);
 
   async function cancelStripeAtPeriodEnd() {
-    if (!supabase || !wsId || management.status !== 'stripe' || !management.canCancel || managementBusy) return;
+    if (!supabase || !wsId || !stripeCheckoutEndpoint || management.status !== 'stripe' || !management.canCancel || managementBusy) return;
     if (!window.confirm('ยืนยันหยุดการต่ออายุ Stripe เมื่อสิ้นรอบปัจจุบัน? ไม่ใช่การคืนเงิน และไม่ตัดสิทธิ์ทันที')) return;
     const workspace = wsId;
     setManagementBusy(true);
     setManagementError(null);
     try {
-      const { data: value, error } = await supabase.functions.invoke('stripe-create-checkout', {
+      const { data: value, error } = await supabase.functions.invoke(stripeCheckoutEndpoint, {
         body: { action: 'cancel_at_period_end', workspaceId: workspace, confirm: true },
       });
       const result = parseStripeManagement(value);
@@ -362,13 +362,13 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
 
   /** จ่ายผ่าน Stripe (Checkout subscription — ตัดเงินอัตโนมัติทุกงวด) — production เท่านั้น */
   async function payWithStripe(plan: PlanId = selected, billingCycle: 'monthly' | 'yearly' = cycle) {
-    if (!supabase || !wsId || !stripeCheckoutEnabled || !mayStartStripeCheckout(management, plan, billingCycle) || plan === 'free') return;
+    if (!supabase || !wsId || !stripeCheckoutEndpoint || !stripeCheckoutEnabled || !mayStartStripeCheckout(management, plan, billingCycle) || plan === 'free') return;
     setPayBusy(true);
     setPayErr(null);
     const amount = billingCycle === 'yearly' ? YEARLY_PRICE[plan] : (PLANS.find(p => p.id === plan)?.price ?? 0);
     track('begin_checkout', { plan, cycle: billingCycle, value: amount, currency: 'THB', method: 'stripe' });
     try {
-      const { data: res, error } = await supabase.functions.invoke('stripe-create-checkout', {
+      const { data: res, error } = await supabase.functions.invoke(stripeCheckoutEndpoint, {
         body: { plan, cycle: billingCycle, workspaceId: wsId },
       });
       if (error || !res?.checkout_url) throw new Error(res?.error ?? error?.message ?? 'สร้างหน้าชำระเงินไม่สำเร็จ');

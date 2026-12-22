@@ -3,8 +3,10 @@ import {stripTypeScriptTypes} from "node:module";
 import {runInNewContext} from "node:vm";
 import assert from "node:assert/strict";
 import {test} from "node:test";
-const src=readFileSync(new URL("../supabase/functions/stripe-create-checkout/index.ts",import.meta.url),"utf8");
-const code=stripTypeScriptTypes(src.replace(/^import .*;\r?$/gm,""));
+import {stripeEnvironmentName} from "../supabase/functions/_shared/ceoStripeGate.ts";
+const src=readFileSync(new URL("../supabase/functions/_shared/ceoStripeCheckoutHandler.ts",import.meta.url),"utf8")
+  + "\n" + readFileSync(new URL("../supabase/functions/stripe-create-checkout/index.ts",import.meta.url),"utf8");
+const code=stripTypeScriptTypes(src.replace(/^import .*;\r?$/gm,"").replace(/^export /gm,""));
 const id="11111111-1111-4111-8111-111111111111";
 async function receipt(value,{owner=true,known=true,error=false}={}){
   let handler;let called=0;
@@ -16,7 +18,7 @@ async function receipt(value,{owner=true,known=true,error=false}={}){
     return {data:value,error:error?{code:"fixture_failure"}:null};
   }};
   runInNewContext(code,{Deno:{env:{get:()=>"fixture"},serve:fn=>handler=fn},
-    Response,Request,URL,console:{error:()=>{}},uuid:v=>v===id,
+    Response,Request,URL,stripeEnvironmentName,console:{error:()=>{}},uuid:v=>v===id,
     isPlan:v=>v==="starter",isCycle:v=>v==="monthly",configuration:()=>({account:"acct_fixture",livemode:false}),
     createClient:(_url,_key,args)=>args?user:admin});
   const res=await handler(new Request("https://fixture.invalid",{method:"POST",headers:{Authorization:"Bearer fixture"},body:JSON.stringify({action:"purchase_status",intentId:id})}));

@@ -13,6 +13,7 @@ import { sendAmplitude } from './amplitude';
 import { sendOsEvent } from './marketingOs';
 import { osEventFor } from './eventFormat';
 import { sendBehaviorAuto } from './behaviorOs';
+import { isStripeQaBuild, isStripeQaBackend } from './qaStripePreview';
 
 declare global {
   interface Window { gtag?: (...args: unknown[]) => void }
@@ -28,6 +29,8 @@ const GA_RESERVED = new Set([
 ]);
 
 export function track(event: string, params: Record<string, string | number> = {}) {
+  // QA purchase reporting uses its isolated, consent-gated tag. No generic sink or begin_checkout from QA.
+  if (isStripeQaBuild() || isStripeQaBackend()) return;
   try {
     let safe: Record<string, string | number> = params;
     for (const k in params) {

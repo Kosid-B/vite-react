@@ -6,9 +6,11 @@ import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const source = readFileSync(process.env.CEO_WEBHOOK_SOURCE ??
-  new URL("../supabase/functions/ceo-stripe-webhook/index.ts", import.meta.url), "utf8");
-const code = stripTypeScriptTypes(source.replace(/^import .*;\r?$/gm, ""));
+const source = process.env.CEO_WEBHOOK_SOURCE
+  ? readFileSync(process.env.CEO_WEBHOOK_SOURCE, "utf8")
+  : readFileSync(new URL("../supabase/functions/_shared/ceoStripeWebhookHandler.ts", import.meta.url), "utf8")
+    + "\n" + readFileSync(new URL("../supabase/functions/ceo-stripe-webhook/index.ts", import.meta.url), "utf8");
+const code = stripTypeScriptTypes(source.replace(/^import .*;\r?$/gm, "").replace(/^export /gm, ""));
 const project = "ceo-ai-thailand";
 const intentId = "11111111-1111-4111-8111-111111111111";
 const workspace = "22222222-2222-4222-8222-222222222222";
