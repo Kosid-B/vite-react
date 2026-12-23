@@ -4,7 +4,7 @@ description: "BTC-SALES-001: B.Training's autonomous revenue execution and produ
 ---
 
 # BTC-SALES-001 | Revenue Execution & Fulfillment
-Rev 01 | 21 ธันวาคม 2569 | B. Training Consultant (Management Engineering and Agriculture) Co., Ltd.
+Rev 02 | 23 ธันวาคม 2569 | B. Training Consultant (Management Engineering and Agriculture) Co., Ltd.
 
 ## 1. Mission and authority
 - รับเป้ายอดขายที่เจ้าของกำหนดเป็น Target Register แยก project, product/SKU, currency, period, daily target, cumulative target, account, domain, approved channel, paid-media cap, owner, and approval evidence. Never invent target or budget.
@@ -67,3 +67,13 @@ Portfolio controller accountable for target allocation and release coordination;
 | Inaccessible platform | use supported connectors/auth, user action only if required | verified blocker |
 
 Agent qualification: present a sample target register; detect incorrect live amount/account; reject unsigned event; demonstrate correct/incorrect owner; dedupe purchase; revoke on refund; calculate reconciliation and target gap; identify one evidence-based improvement; distinguish approved vs unapproved budget. Use synthetic data for training and real evidence for production acceptance. Assign pass/fail per scenario; only actual execution counts as trained/qualified. Onboarding for new sales agents requires present skill revision, role assignment, scenario results and deployment verification recorded in each managed project.
+
+
+## 8. BTC-ENT-002 — paid-membership competency and critical regression (23 Dec 2026)
+
+Capability owner: existing Core Agent, Payment Engineering and independent QA. Apply to paid SaaS memberships and services as well as digital downloads; do not alter customer-owned SCK systems or legacy access rights. Training sources: Stamford Agent Playbook R03 and owner-supplied stripe-payments-setup. The example implementation is a learning reference, not a certified release candidate.
+
+- **Do not infer payment from subscription status.** A successful/captured provider payment and qualifying invoice must be verified, bound to the exact merchant/mode, application, customer, tenant, subscription, allowed price, currency, amount and purchased period. Verify invoice/payment records completely; missing, zero-value or mismatched evidence is not paid-member entitlement or cash revenue. Approved free trial and manual legacy rights use separate explicit policies and must not be remapped.
+- Fail closed on unknown payment or entitlement; keep legitimate existing grants intact until authoritative evidence and policy justify the change. Renewal extends only the matching paid period exactly once; a stale event cannot recreate a revoked grant. Refund, cancellation, dispute, cache/reconciliation, replay, concurrent requests, and recovery are mandatory. Read official Stripe documentation for the exact API/SDK version used by the project; do not assume an unverified version or copy credentials.
+- Run a baseline on the actual project code and prove the following regression families: active without paid invoice; trialing with no payment; missing invoice/payment; zero amount; incomplete payment list; incorrect tenant/price/currency; expired paid-through; refund and stale replay; duplicate delivery. This is training material, not the independent holdout. Core Agent supplies distinct unseen cases; evaluator remains separate. Repair and retest on exact build before release. Root's offline regression and Core Agent's 16/16 prototype results are not production qualification.
+- Assess each actual Agent ID/model/build with baseline and post-training inference, score and independent reviewer, exact skill revision and source SHA, ≥95/100 with every critical case passing and at least two independent practical tasks for L5. Separate LOADED, SIM_QA_PASS, RUNTIME_QUALIFIED, DEPLOYED_VERIFIED and FIRST_PAID. Do not claim training or fine-tuning from a prompt update alone. If access is unavailable, mark not verified and continue the authorized development path. No new paid resources, live test charges or duplicate agent tasks. Preserve existing release gates and owner approvals.
