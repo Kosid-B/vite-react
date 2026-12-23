@@ -19,6 +19,16 @@ async function getIntent(admin: Admin, metadata: Stripe.Metadata | null): Promis
   return intent;
 }
 
+// Stripe delivers account-scoped events on a shared merchant. Route signed invoice
+// snapshots by CEO metadata or the exact CEO price allowlist before provider readback.
+// Full subscription/intent/amount proof remains mandatory below.
+function sharedInvoiceMatchesProject(invoice: Stripe.Invoice, prices: Record<string, string>): boolean {
+  const project = invoice.subscription_details?.metadata?.project;
+  if (project) return project === PROJECT;
+  const allowed = Object.values(prices);
+  return invoice.lines?.data.some(line => allowed.includes(line.price?.id ?? "")) ?? false;
+}
+
 export const ceoStripeWebhookHandler = (profile: StripeProfile) => async (req: Request) => {
   if (req.method !== "POST") return new Response("method_not_allowed", { status: 405 });
   const config = configuration("webhook", profile);
@@ -34,6 +44,15 @@ export const ceoStripeWebhookHandler = (profile: StripeProfile) => async (req: R
   if (event.api_version !== expectedEventVersion || event.livemode !== config.livemode ||
     (event.account && event.account !== config.account))
     return new Response("wrong_account_or_mode", { status: 400 });
+  if (config.sharedMerchant) {
+    if (event.type === "invoice.paid" && !sharedInvoiceMatchesProject(event.data.object, config.prices))
+      return new Response("ignored", { status: 200 });
+    if ((event.type === "customer.subscription.deleted" || event.type === "checkout.session.expired") &&
+      event.data.object.metadata?.project !== PROJECT) return new Response("ignored", { status: 200 });
+    if ((event.type === "refund.created" || event.type === "refund.updated") &&
+      event.data.object.metadata?.project && event.data.object.metadata.project !== PROJECT)
+      return new Response("ignored", { status: 200 });
+  }
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   let stage = "account";
   try {
@@ -109,6 +128,10 @@ export const ceoStripeWebhookHandler = (profile: StripeProfile) => async (req: R
     } else {
       return new Response("ignored", { status: 200 });
     }
+    // A refund can precede invoice.paid and lack metadata. Read its charge/invoice
+    // linkage, then stop here for unrelated invoices before subscription or DB reads.
+    if (config.sharedMerchant && !sharedInvoiceMatchesProject(invoice, config.prices))
+      return new Response("ignored", { status: 200 });
     const subscriptionId = objectId(invoice.subscription);
     if (!subscriptionId) return new Response("ignored", { status: 200 });
     const sub = await config.stripe.subscriptions.retrieve(subscriptionId);

@@ -1,6 +1,6 @@
 import { ANNUAL_MONTHS_CHARGED, CEO_MONTHLY_PRICE_THB } from "./ceoPlanPricing.ts";
 import Stripe from "https://esm.sh/stripe@17.7.0?target=deno";
-import { stripeAccountConfigured, stripePurposeEnabled, stripeEnvironmentName, type StripeProfile, type StripePurpose } from "./ceoStripeGate.ts";
+import { companyLivePriceMapMatches, CEO_STRIPE_COMPANY_LIVE_ACCOUNT_ID, stripeAccountConfigured, stripePurposeEnabled, stripeEnvironmentName, type StripeProfile, type StripePurpose } from "./ceoStripeGate.ts";
 
 export const PROJECT = "ceo-ai-thailand";
 export type Plan = keyof typeof CEO_MONTHLY_PRICE_THB;
@@ -44,7 +44,7 @@ export function configuration(purpose: StripePurpose, profile: StripeProfile = "
     !signingSecret.startsWith("whsec_") || !stripeAccountConfigured(
       mode, account,
       env("DEDICATED_LIVE_ACCOUNT_ID"),
-      env("SHARED_LIVE_ACCOUNT_ID"), profile,
+      env("SHARED_LIVE_ACCOUNT_ID"), profile, env("COMPANY_LIVE_CEO_APPROVED"),
     ) || !taxRate.startsWith("txr_")) return null;
   // QA must never use live mode, even if project secrets are incorrectly copied.
   const projectUrl = Deno.env.get("SUPABASE_URL");
@@ -53,8 +53,10 @@ export function configuration(purpose: StripePurpose, profile: StripeProfile = "
   let prices: Record<string, string>;
   try { prices = JSON.parse(env("PRICE_IDS") ?? "{}"); } catch { return null; }
   if (!prices || typeof prices !== "object") return null;
+  const sharedMerchant = mode === "live" && account === CEO_STRIPE_COMPANY_LIVE_ACCOUNT_ID;
+  if (sharedMerchant && (env("COMPANY_LIVE_CEO_APPROVED") !== "true" || !companyLivePriceMapMatches(prices))) return null;
   return {
-    account, livemode: mode === "live", signingSecret, taxRate, prices,
+    account, livemode: mode === "live", sharedMerchant, signingSecret, taxRate, prices,
     stripe: new Stripe(secret, { apiVersion: "2025-01-27.acacia" }),
   };
 }
@@ -77,6 +79,7 @@ export async function assertPrice(config: NonNullable<ReturnType<typeof configur
     price.recurring?.interval !== (cycle === "yearly" ? "year" : "month") || price.recurring.interval_count !== 1 ||
     typeof product === "string" || ("deleted" in product && product.deleted) ||
     !("metadata" in product) || product.metadata.project !== PROJECT || !product.active ||
+    (config.sharedMerchant && product.id !== "prod_ceo_ai_thailand_" + plan) ||
     !tax.active || tax.livemode !== config.livemode || !tax.inclusive || tax.percentage !== 7) {
     throw new Error("catalog_mismatch");
   }

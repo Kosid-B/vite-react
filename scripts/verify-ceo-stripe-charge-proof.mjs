@@ -46,6 +46,7 @@ function fixture(plan, cycle, amount) {
   const session = { id: intent.session_id, metadata, client_reference_id: intent.id, livemode: false,
     mode: "subscription", invoice: invoice.id, status: "complete", payment_status: "paid", subscription: sub.id, customer: sub.customer };
   const state = { invoice, payment, charge, sub, intent, session, periods, calls: [], applied: new Set(), refunds: [], refundPages: null,
+    sharedMerchant: false, providerReads: [], dbReads: 0,
     event: { id: "evt_fixture", type: "invoice.paid", api_version: "2025-02-24.acacia",
       livemode: false, data: { object: invoice } } };
   let handler;
@@ -54,19 +55,20 @@ function fixture(plan, cycle, amount) {
       if (sig !== "fixture-signature") throw new Error("bad_signature");
       return state.event;
     } },
-    subscriptions: { retrieve: async () => state.sub },
-    invoices: { retrieve: async () => state.invoice },
+    subscriptions: { retrieve: async () => { state.providerReads.push("subscription"); return state.sub; } },
+    invoices: { retrieve: async () => { state.providerReads.push("invoice"); return state.invoice; } },
     refunds: {
-      retrieve: async (id) => state.refunds.find(r => r.id === id),
+      retrieve: async (id) => { state.providerReads.push("refund"); return state.refunds.find(r => r.id === id); },
       list: async ({starting_after}) => state.refundPages
         ? state.refundPages[starting_after ?? "first"] : {data: state.refunds, has_more: false},
     },
     paymentIntents: { retrieve: async () => state.payment },
-    charges: { retrieve: async () => state.charge },
+    charges: { retrieve: async () => { state.providerReads.push("charge"); return state.charge; } },
     checkout: { sessions: { retrieve: async () => state.session } },
   };
   const admin = {
     from: (table) => {
+      state.dbReads++;
       assert.equal(table, "ceo_stripe_checkout_intents");
       const q = { select: () => q, eq: () => q, single: async () => ({ data: state.intent, error: null }) };
       return q;
@@ -89,8 +91,9 @@ function fixture(plan, cycle, amount) {
     console: { error: () => {} }, PROJECT: project,
     objectId, uuid: (v) => v === intentId,
     Stripe: { createSubtleCryptoProvider: () => ({}) },
-    configuration: () => ({ stripe, signingSecret: "fixture", account: intent.account_id, livemode: false }),
-    assertAccount: async () => {},
+    configuration: () => ({ stripe, signingSecret: "fixture", account: intent.account_id, livemode: intent.livemode,
+      sharedMerchant: state.sharedMerchant, prices: { [plan + "_" + cycle]: price } }),
+    assertAccount: async () => { state.providerReads.push("account"); },
     createClient: () => admin,
     Deno: { env: { get: () => "fixture" }, serve: (fn) => { handler = fn; } },
     fetch: () => { throw new Error("network_forbidden"); },
@@ -99,6 +102,60 @@ function fixture(plan, cycle, amount) {
     { method: "POST", body: "fixture", headers: { "stripe-signature": sig } }));
   return state;
 }
+
+function companyFixture() {
+  const f = fixture("growth", "yearly", 1490000);
+  f.sharedMerchant = true;
+  for (const obj of [f.intent, f.sub, f.invoice, f.payment, f.charge, f.session, f.event]) obj.livemode = true;
+  f.event.api_version = "2025-01-27.acacia";
+  return f;
+}
+
+test("company Live: unrelated invoice snapshot ignored before provider or DB reads", async () => {
+  const f = companyFixture();
+  f.event.data.object = { id: "in_other", lines: { data: [{ price: { id: "price_other" } }] } };
+  const response = await f.request();
+  assert.equal(await response.text(), "ignored");
+  assert.equal(f.providerReads.length, 0);
+  assert.equal(f.dbReads, 0);
+  assert.equal(f.calls.length, 0);
+});
+
+test("company Live: another project's subscription metadata wins over a CEO-looking price", async () => {
+  const f = companyFixture();
+  f.invoice.subscription_details = { metadata: { project: "other-project" } };
+  const response = await f.request();
+  assert.equal(await response.text(), "ignored");
+  assert.equal(f.providerReads.length, 0);
+  assert.equal(f.dbReads, 0);
+});
+
+test("company Live: CEO invoice price and verified provider/intent allow reconciliation", async () => {
+  const f = companyFixture();
+  const response = await f.request();
+  assert.equal(await response.text(), "applied");
+  assert.equal(f.calls.length, 1);
+});
+
+test("company Live: spoofed CEO metadata cannot grant a different price", async () => {
+  const f = companyFixture();
+  f.invoice.subscription_details = { metadata: { project } };
+  f.invoice.lines.data[0].price.id = "price_other";
+  const response = await f.request();
+  assert.equal(response.status, 500);
+  assert.equal(f.calls.length, 0);
+});
+
+test("company Live: unrelated cancellation and refund metadata ignored without readback", async () => {
+  for (const type of ["customer.subscription.deleted", "checkout.session.expired", "refund.created", "refund.updated"]) {
+    const f = companyFixture();
+    f.event.type = type;
+    f.event.data.object = { id: "other_fixture", metadata: { project: "other-project" } };
+    assert.equal(await (await f.request()).text(), "ignored");
+    assert.equal(f.providerReads.length, 0);
+    assert.equal(f.dbReads, 0);
+  }
+});
 
 function advanceRenewal(f) {
   f.invoice.id = "in_renewal"; f.charge.invoice = f.invoice.id;
@@ -220,6 +277,26 @@ function setRefunds(f, refunds) {
 function refundEvent(f, id) {
   f.event = {...f.event, type: "refund.updated", data: {object: {id}}};
 }
+test("company Live: refund without project metadata stops at unrelated invoice", async () => {
+  const f = companyFixture();
+  f.invoice.subscription_details = { metadata: { project: "other-project" } };
+  setRefunds(f, [refund(f, "re_other", 10000)]);
+  refundEvent(f, "re_other");
+  const response = await f.request();
+  assert.equal(await response.text(), "ignored");
+  assert.deepEqual(f.providerReads, ["account", "refund", "charge", "invoice"]);
+  assert.equal(f.dbReads, 0);
+  assert.equal(f.calls.length, 0);
+});
+test("company Live: refund before paid invoice reconciles the exact CEO charge", async () => {
+  const f = companyFixture();
+  setRefunds(f, [refund(f, "re_ceo", 1490000)]);
+  refundEvent(f, "re_ceo");
+  const response = await f.request();
+  assert.equal(await response.text(), "refunded");
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].p_refunds[0].amount, 1490000);
+});
 test("full refund before first invoice: one atomic RPC, full refund passed, no activation outcome", async () => {
   const f = fixture("starter", "monthly", 79000);
   setRefunds(f,[refund(f,"re_full",79000)]); refundEvent(f,"re_full");
