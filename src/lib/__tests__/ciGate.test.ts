@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 /**
@@ -10,8 +10,9 @@ import { resolve } from 'node:path';
  * แต่ **ไม่เคยรัน `npm run lint` เลยสักครั้ง** ทั้งที่ CI รันเป็นขั้นที่ 2
  * ⇒ ตรงกับ skill `shipped-not-written`: "เครื่องมือที่ตรวจ = ตัวที่ใช้จริงไหม"
  *
- * เทสต์นี้อ่าน ci.yml **ตัวจริง** แล้วบังคับว่าทุกขั้น `npm run <x>` ในนั้น
- * ต้องอยู่ใน `npm run ci` ของ package.json ด้วย
+ * เทสต์นี้อ่าน ci.yml **ตัวจริง** แล้วบังคับว่า **ทุกคำสั่ง** ที่ CI รัน
+ * ต้องอยู่ใน `npm run ci` ของ package.json ด้วย (ไม่ใช่เฉพาะขั้นที่ขึ้นต้นด้วย `npm run`
+ * — ข้อจำกัดเดิมที่ทำให้ขั้น `node --test` ของ PR #505 เดินผ่าน · ledger #126)
  * ⇒ ใครเพิ่มขั้นใหม่เข้า CI แล้วไม่ใส่ใน `npm run ci` = เทสต์แดงทันที
  *   (ไม่ใช่ "รอให้ CI แดงแล้วค่อยรู้" ซึ่งเป็นสิ่งที่ทำให้พลาดรอบนี้)
  */
@@ -73,13 +74,30 @@ describe('MAINLINE — ทุก workflow ต้องชี้ branch เดี
     }
   });
 
-  it('ด่านความปลอดภัยสแกนทั้ง mainline และ main (สแกนไม่ได้ปล่อยของ ⇒ สแกนมากกว่าดีกว่า)', () => {
+  /** 🔁 **แก้ 24 ธ.ค. 2569 — ข้อนี้เคยบังคับให้มี `main` อยู่ใน trigger** (ledger #126)
+   *  เหตุผลเดิม ("สแกนไม่ได้ปล่อยของ ⇒ สแกนมากกว่าดีกว่า") ฟังดูถูก แต่ **วัดแล้วว่าไม่เกิดขึ้นจริง**:
+   *  GitHub อ่าน workflow จาก branch ที่เกิดเหตุการณ์ · `main` มี workflow ไฟล์เดียวคือ `deploy.yml`
+   *  ⇒ run ล่าสุดของ security-scan บน branch `main` = **1 ธ.ค. 2569** ทั้งที่ main ขยับเมื่อ 15 ธ.ค.
+   *  ⇒ บรรทัดนั้นไม่ได้สแกนอะไรเลย มันแค่ทำให้เราคิดว่าสแกนอยู่ — อันตรายกว่าไม่มี
+   *  ตอนนี้ข้อนี้บังคับสิ่งที่ **ทำได้จริง**: สแกน mainline ทุก push + สแกนทุก PR */
+  it('ด่านความปลอดภัยสแกน mainline ทุก push และสแกนทุก PR', () => {
     const code = yamlCode(readWf('security-scan.yml'));
-    expect(code).toMatch(new RegExp(`branches:\\s*\\[main,\\s*${MAINLINE.replace(/\//g, '\\/')}\\]`));
+    expect(code).toMatch(new RegExp(`branches:\\s*\\[${MAINLINE.replace(/\//g, '\\/')}\\]`));
     expect(code).toMatch(/pull_request:/);
   });
 
-  it('GitHub Pages (legacy) ต้องไม่ auto-deploy — สั่งเองเท่านั้น', () => {
+  /** 🔴 ผลข้างเคียงที่ต้องพูดให้ตรง ไม่ใช่ซ่อน: PR ที่ยิงเข้า `main` **ไม่ถูกสแกนโดยเรา**
+   *  เพราะ merge ref อิง `main` ซึ่งไม่มีไฟล์นี้ (วัดจริงจาก PR #503/#504 ที่มีแต่ GitGuardian)
+   *  ⇒ ความคุ้มกันที่เหลือบน `main` = GitHub App เท่านั้น ไม่ใช่ workflow ของเรา */
+  it('เอกสารในไฟล์ต้องบอกข้อจำกัดนี้ไว้ (ledger #41 — ประโยคต้องอยู่ในไฟล์ ไม่ใช่แค่ในเทสต์)', () => {
+    expect(readWf('security-scan.yml')).toContain('ไฟล์เดียวคือ `deploy.yml`');
+  });
+
+  /** 🔁 **ชื่อข้อนี้เคยเป็น "Pages ต้องไม่ auto-deploy" ซึ่งอ่านว่าเป็นจริงทั้งรีโป — ผิด** (ledger #126)
+   *  ไฟล์ **ฉบับบน mainline** ไม่ auto-deploy จริง · แต่ `main` ถือสำเนาของตัวเองที่ยังมี
+   *  `push: branches: [main]` ⇒ Pages **ยัง publish สายโค้ดอื่น** (รันจริง 15 ธ.ค. 2569 · success)
+   *  ⇒ ด่านในรีโปคุมได้แค่ฉบับบน mainline · ฉบับบน `main` อยู่นอกมือเรา (เจ้าของเท่านั้นที่แก้ได้) */
+  it('ฉบับบน mainline ของ GitHub Pages (legacy) ต้องไม่ auto-deploy — สั่งเองเท่านั้น', () => {
     const code = yamlCode(readWf('deploy.yml'));
     expect(code).not.toMatch(/push:/);
     expect(code).toMatch(/workflow_dispatch:/);
@@ -99,6 +117,57 @@ function stripComments(yml: string): string {
   return yml.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
 }
 
+/** ดึง **คำสั่งเชลล์ทุกตัว** ที่ workflow สั่งจริง — ไม่ใช่เฉพาะที่ขึ้นต้นด้วย `npm run`
+ *
+ * 🔴 ledger #126 — ด่านเดิมอ่านด้วย /npm run (\w+)/ อย่างเดียว ⇒ ขั้นที่สั่ง
+ *    `node --test …` · `npx …` · `bash …` · `python …` **เดินผ่านฟรี**
+ *    ทั้งที่ `npm run ci` ไม่ได้รันมันเลย ⇒ "เขียวในเครื่อง" ไม่เท่ากับ "เขียวบน CI" อีกต่อไป
+ *    ซึ่งคือความผิด #36 ตัวเดิมเป๊ะ แค่เข้ามาทางประตูที่ด่านไม่ได้เฝ้า
+ *    พบจริงจาก PR #505 ที่เพิ่ม 7 สคริปต์ `node --test` เข้า ci.yml แล้วด่านยังเขียว 24/24
+ *
+ * รองรับทั้ง `run: <cmd>` บรรทัดเดียว และ `run: |` ที่เป็นบล็อกหลายบรรทัด
+ * (รวมบรรทัดที่ต่อด้วย `\` เข้าด้วยกันก่อน ไม่งั้นอาร์กิวเมนต์จะถูกนับเป็นคำสั่งแยก)
+ */
+function runCommandsIn(yml: string): string[] {
+  const lines = stripComments(yml).split('\n');
+  const cmds: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^(\s*)-?\s*run:\s*(.*)$/.exec(lines[i]);
+    if (!m) continue;
+    const indent = m[1].length;
+    let body = m[2];
+    if (/^[|>][-+]?$/.test(body.trim())) {
+      body = '';
+      for (let j = i + 1; j < lines.length; j++) {
+        if (lines[j].trim() === '') continue;
+        if ((/^\s*/.exec(lines[j]) as RegExpExecArray)[0].length <= indent) break;
+        body += lines[j].trim() + '\n';
+        i = j;
+      }
+    }
+    for (const part of body.replace(/\\\s*\n\s*/g, ' ').split(/\n|&&|;|\|\|/)) {
+      const c = part.trim();
+      if (c) cmds.push(c);
+    }
+  }
+  return cmds;
+}
+
+/** คำสั่งที่ยอมให้อยู่ใน ci.yml โดยไม่ต้องอยู่ใน `npm run ci` — ต้องมีเหตุผลกำกับทีละตัว
+ *  ⚠️ ห้ามเติมด้วยเหตุผลว่า "CI แดง" — แดงคือคำตอบที่ถูกแล้ว ถ้าขั้นนั้นรันในเครื่องไม่ได้ */
+const CI_SETUP_ALLOW: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^npm (ci|install)\b/, 'ขั้นติดตั้ง dependency — ต้องทำก่อน `npm run ci` อยู่แล้วโดยธรรมชาติ'],
+];
+
+/** คำสั่งใน workflow ที่ `npm run ci` ไม่ได้รัน (คืนรายการ ไม่ใช่ true/false — ให้บอกชื่อได้) */
+function uncoveredCommands(yml: string, ciScript: string): string[] {
+  return runCommandsIn(yml).filter((c) => {
+    if (CI_SETUP_ALLOW.some(([re]) => re.test(c))) return false;
+    const m = /^npm run ([a-z][\w:-]*)/.exec(c);
+    return !(m && ciScript.includes(`npm run ${m[1]}`));
+  });
+}
+
 /** ดึงชื่อ script ทุกตัวที่ CI สั่งด้วย `npm run <name>` */
 function npmRunStepsIn(yml: string): string[] {
   const out: string[] = [];
@@ -115,6 +184,68 @@ describe('ci gate — เครื่องมือที่ตรวจใน�
     const ciScript = pkg.scripts.ci ?? '';
     const missing = npmRunStepsIn(stripComments(ciYml)).filter((s) => !ciScript.includes(`npm run ${s}`));
     expect(missing, `ขั้นที่ CI รันแต่ \`npm run ci\` ไม่ได้รัน: ${missing.join(', ')}`).toEqual([]);
+  });
+
+  /** 🔴 ด่านตัวจริงของข้อนี้ — ข้างบนดูเฉพาะขั้น `npm run`, ข้อนี้ดู **ทุกคำสั่ง**
+   *  ⚠️ ขอบเขตที่พูดให้ตรง: ข้อนี้บังคับ **ci.yml เท่านั้น** (workflow ที่เป็น "ด่าน")
+   *     workflow ที่ deploy ยังเฝ้าด้วยกฎ `npm run` เดิม เพราะมันมีคำสั่งที่รันในเครื่องไม่ได้จริง
+   *     (`npx wrangler deploy` · `supabase functions deploy`) ⇒ ห้ามอ่านข้อนี้ว่าคุ้มทุก workflow */
+  it('🔴 ทุก "คำสั่ง" ที่ ci.yml รัน ต้องอยู่ใน `npm run ci` — ไม่ใช่เฉพาะขั้นที่ขึ้นต้นด้วย npm run', () => {
+    const uncovered = uncoveredCommands(ciYml, pkg.scripts.ci ?? '');
+    expect(
+      uncovered,
+      `CI รันคำสั่งที่ \`npm run ci\` ไม่ได้รัน ⇒ เขียวในเครื่องไม่ได้แปลว่าเขียวบน CI: ${uncovered.join(' | ')}`,
+    ).toEqual([]);
+  });
+
+  /** กันเทสต์ข้างบน "ผ่านเพราะหาคำสั่งไม่เจอ" — ตัวดึงคำสั่งต้องทำงานจริง */
+  it('ตัวดึงคำสั่งต้องเห็นขั้นจริงใน ci.yml (กันผ่านเพราะ extract ได้ศูนย์)', () => {
+    const cmds = runCommandsIn(ciYml);
+    expect(cmds.length, 'ดึงคำสั่งจาก ci.yml ไม่ได้เลย = ด่านนี้ไม่ได้ตรวจอะไร').toBeGreaterThanOrEqual(4);
+    expect(cmds).toContain('npm run lint');
+    expect(cmds).toContain('npm run test:run');
+  });
+
+  /** พิสูจน์ว่าด่านจับของจริงได้ ไม่ใช่แค่เขียวกับไฟล์วันนี้ — ใช้รูปร่างขั้นจาก PR #505 ตัวจริง */
+  it('🔴 ขั้นที่ไม่ใช่ npm (node/npx/bash/python) ต้องถูกจับ — ยืนยันด้วยของสังเคราะห์', () => {
+    const ciScript = 'npm run lint && npm run build && npm run test:run';
+    const withNode = [
+      'jobs:',
+      '  build-test:',
+      '    steps:',
+      '      - name: Install dependencies',
+      '        run: npm ci',
+      '      - name: Lint',
+      '        run: npm run lint',
+      '      - name: CEO Stripe offline regression',
+      '        run: |',
+      '          node --test \\',
+      '            scripts/verify-ceo-stripe-charge-proof.mjs \\',
+      '            scripts/verify-ceo-refund-access.mjs',
+      '',
+    ].join('\n');
+    const found = uncoveredCommands(withNode, ciScript);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain('node --test');
+    expect(found[0]).toContain('verify-ceo-refund-access.mjs');
+
+    // `npm ci` (ติดตั้ง) ต้องไม่ถูกนับว่าขาด · `npm run lint` ที่ครอบแล้วก็ต้องไม่ถูกนับ
+    expect(found.join(' ')).not.toContain('npm ci');
+    expect(found.join(' ')).not.toContain('npm run lint');
+  });
+
+  /** 🔴 คอมเมนต์ต้องซื้อด่านนี้ไม่ได้ — เขียนอธิบายว่า "รัน node --test" ไม่ทำให้ผ่านหรือแดง */
+  it('คอมเมนต์ที่พูดถึงคำสั่ง ต้องไม่ถูกนับเป็นขั้นจริง', () => {
+    const onlyComment = [
+      'jobs:',
+      '  build-test:',
+      '    steps:',
+      '      # เคยคิดจะเพิ่ม run: node --test scripts/foo.mjs ตรงนี้',
+      '      - name: Lint',
+      '        run: npm run lint',
+      '',
+    ].join('\n');
+    expect(uncoveredCommands(onlyComment, 'npm run lint')).toEqual([]);
   });
 
   /** 🔴 ledger #114 — ต้องมีทางสั่ง CI รันเองกับ head ที่ต้องการ
@@ -138,6 +269,71 @@ describe('ci gate — เครื่องมือที่ตรวจใน�
 
   it('`npm run ci` ต่อด้วย && ไม่ใช่ท่อ — ท่อทำให้ exit code เป็นของคำสั่งท้ายสุด (ledger #33)', () => {
     expect(pkg.scripts.ci).not.toContain('|');
+  });
+});
+
+/** รายชื่อไฟล์ workflow ทั้งหมด (อ่านจากโฟลเดอร์จริง ไม่ใช่รายการที่เราพิมพ์ไว้) */
+const WORKFLOW_DIR = resolve(root, '.github/workflows');
+const WORKFLOWS = readdirSync(WORKFLOW_DIR)
+  .filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'))
+  .map((f) => [f, readFileSync(resolve(WORKFLOW_DIR, f), 'utf8')] as const);
+
+/** ดึง branch ที่ workflow ประกาศใน `branches:` (ตัดคอมเมนต์ก่อน) */
+function triggerBranches(yml: string): string[] {
+  const out: string[] = [];
+  for (const m of stripComments(yml).matchAll(/^\s*branches:\s*\[([^\]]*)\]/gm)) {
+    for (const b of m[1].split(',')) {
+      const t = b.trim().replace(/^['"]|['"]$/g, '');
+      if (t) out.push(t);
+    }
+  }
+  return out;
+}
+
+/** 🔴 ledger #126 — ความผิดเชิงกลไกที่แพงที่สุดของรอบนี้
+ *
+ *  GitHub อ่านไฟล์ workflow **จาก branch ที่เกิดเหตุการณ์** ไม่ใช่จาก default branch
+ *  ⇒ แก้ไฟล์ workflow บน release branch **ไม่มีผลกับ `main` เลย** ไม่ว่าจะเขียนอะไรใน trigger
+ *  และ `main` ของรีโปนี้ถูกทับด้วยสายโค้ดอื่น ซึ่งถือ workflow **ไฟล์เดียวคือ `deploy.yml`**
+ *  (วัด 24 ธ.ค. 2569: `contents/.github/workflows?ref=main` คืนชื่อเดียว)
+ *
+ *  ที่เกิดจริง 2 เรื่องพร้อมกัน:
+ *   ① เขียนใน security-scan.yml ว่า "เพิ่ม `main` ⇒ สแกน `main` ต่อไป" — run ล่าสุดบน main = 1 ธ.ค.
+ *   ② เขียนใน deploy.yml ว่า "Pages จะค้างที่ build 8 ธ.ค." — จริง ๆ รันอีกครั้ง 15 ธ.ค. จากสำเนาบน main
+ *  ⇒ ด่านนี้ห้ามประกาศ `main` ใน trigger ของรีโปนี้ เพราะมัน **อ่านแล้วเข้าใจผิด ไม่ใช่ทำงาน**
+ */
+describe('workflow trigger ต้องไม่โฆษณาสิ่งที่ทำไม่ได้ (ledger #126)', () => {
+  it('อ่านไฟล์ workflow เจอจริง (กันผ่านเพราะหาโฟลเดอร์ไม่เจอ)', () => {
+    expect(WORKFLOWS.length).toBeGreaterThanOrEqual(5);
+    expect(WORKFLOWS.map(([n]) => n)).toContain('ci.yml');
+    expect(WORKFLOWS.map(([n]) => n)).toContain('security-scan.yml');
+  });
+
+  it('🔴 ห้าม workflow ไหนประกาศ branch `main` ใน trigger — ไฟล์ไม่ได้อยู่บน main จึงไม่เคยทำงาน', () => {
+    const offenders = WORKFLOWS.filter(([, y]) => triggerBranches(y).includes('main')).map(([n]) => n);
+    expect(
+      offenders,
+      `ประกาศ \`main\` ไว้แต่ไฟล์ไม่ได้อยู่บน \`main\` ⇒ ไม่มีผล แต่ทำให้รอบหน้าเชื่อว่ามีผล: ${offenders.join(', ')}`,
+    ).toEqual([]);
+  });
+
+  it('ตัวดึง branch ต้องทำงานจริง และคอมเมนต์ต้องซื้อด่านนี้ไม่ได้', () => {
+    expect(triggerBranches('on:\n  push:\n    branches: [main, release/x]\n')).toEqual(['main', 'release/x']);
+    expect(triggerBranches('  # push:\n  #   branches: [main]\n')).toEqual([]);
+    // release branch จริงต้องยังถูกประกาศอยู่ — กันการ "แก้ให้เขียว" ด้วยการลบ trigger ทิ้ง
+    const ciBranches = triggerBranches(ciYml);
+    expect(ciBranches.some((b) => b.startsWith('release/'))).toBe(true);
+  });
+
+  /** ledger #41 — ประโยคที่อธิบายว่า "ทำไมถึงห้าม" ต้องอยู่ในไฟล์ต่อไป
+   *  ไม่งั้นรอบหน้าจะเห็นแค่ trigger ที่ไม่มี main แล้วใส่กลับเข้ามาด้วยความหวังดี */
+  it('เหตุผลต้องยังอยู่ในไฟล์ ไม่ใช่อยู่แต่ในเทสต์', () => {
+    const sec = WORKFLOWS.find(([n]) => n === 'security-scan.yml')?.[1] ?? '';
+    expect(sec).toContain('branch ที่เกิดเหตุการณ์');
+    expect(sec).toContain('ledger #126');
+    const dep = WORKFLOWS.find(([n]) => n === 'deploy.yml')?.[1] ?? '';
+    expect(dep).toContain('15 ธ.ค.');
+    expect(dep).toContain('สำเนา');
   });
 });
 

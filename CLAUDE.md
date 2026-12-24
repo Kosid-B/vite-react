@@ -457,6 +457,26 @@ CEO AI Thailand (ผลิตภัณฑ์ · Growth & Technology Engine) — 
    🔴 สาเหตุที่ GitGuardian บอกว่า diff ใหญ่ **ตรวจจากเซสชันไม่ได้** — เป็นได้ทั้งขนาด diff เทียบ default branch
       ที่ถูกทับ หรือโควตา API ขององค์กร ⇒ เขียนว่า **ตรวจไม่ได้** ห้ามเดาเหตุ
    กลไก: `ciGate.test.ts` อ่าน **`ci.yml` และ `cloudflare-deploy.yml` ตัวจริง** ⇒ ขั้นใหม่ที่ไม่อยู่ใน `npm run ci` = แดงทันที
+   🔁 **แก้ 24 ธ.ค. 69 — ประโยคบนนี้เคยเป็นจริงแค่ครึ่งเดียว** (ledger #126) ด่านอ่านแค่ `/npm run (\w+)/`
+      ⇒ ขั้นที่สั่ง **`node --test` · `npx` · `bash` · `python` เดินผ่านฟรี** · พิสูจน์ด้วยของจริง: PR #505
+      เพิ่ม 7 สคริปต์ `node --test` เข้า `ci.yml` แล้วด่านยังเขียว **24/24** ⇒ ตอนนี้อ่าน **คำสั่งจริงทุกตัว**
+      (รวม `run: |` หลายบรรทัด + บรรทัดที่ต่อด้วย `\`) · allowlist มีแค่ `npm ci/install`
+      ⚠️ คุม **`ci.yml` เท่านั้น** — workflow ที่ deploy ยังใช้กฎ `npm run` เดิม เพราะมี `npx wrangler deploy`
+         ที่รันในเครื่องไม่ได้จริง ⇒ **ห้ามอ่านว่าคุ้มทุก workflow**
+
+🌿 **🔴 workflow มีผลเฉพาะกับ branch ที่ไฟล์นั้นอยู่ — แก้บน release branch ไม่กระทบ `main`** (วัด 24 ธ.ค. 69 · ledger #126)
+   GitHub อ่านไฟล์ workflow **จาก branch ที่เกิดเหตุการณ์** ไม่ใช่จาก default branch
+   🟢 **`main` มี workflow ไฟล์เดียวคือ `deploy.yml`** (`contents/.github/workflows?ref=main` คืนชื่อเดียว)
+   ⇒ สองประโยคที่เคยเขียนไว้ในรีโปนี้ **เป็นเท็จทั้งคู่ และแก้แล้ว**:
+     · *"เพิ่ม `main` ใน `security-scan.yml` ⇒ สแกน `main` ต่อไป"* — run ล่าสุดบน branch `main` = **1 ธ.ค. 69**
+       ทั้งที่ main ขยับ 15 ธ.ค. · `main` HEAD มี check-run แค่ `deploy`+`build` ⇒ **ถอด `main` ออกแล้ว**
+     · *"Pages จะค้างอยู่ที่ build ของ 8 ธ.ค."* — `main` ถือ **สำเนา `deploy.yml` ของตัวเอง** ที่ยังมี `push: [main]`
+       ⇒ Pages **รันอีกครั้ง 15 ธ.ค. 69 (success)** · หยุดได้ที่ `main` เท่านั้น ซึ่งเซสชันนี้แตะไม่ได้
+   🔴 **ผลที่ต้องรู้ก่อน merge อะไรเข้า `main`**: PR ที่ base เป็น `main` **ไม่มี `build-test` และไม่มี gitleaks/audit**
+      (merge ref อิง `main` ซึ่งไม่มีไฟล์) ⇒ เหลือแต่ **GitGuardian** ที่เป็น GitHub App · วัดจริงจาก **#503/#504**
+   🔴 **และ PR ที่ base เป็น branch กลางของ stack ก็ไม่มี `build-test`** (`ci.yml` ผูกกับ base = mainline เท่านั้น)
+      วัดจริงจาก **#499/#500** ⇒ stack ที่ซ้อนกันต้องมีตัวใดตัวหนึ่งชี้ mainline ถึงจะถูกตรวจ
+   กลไก: `ciGate.test.ts` ห้าม workflow ไหนประกาศ `main` ใน trigger + บังคับให้เหตุผลอยู่ในไฟล์ workflow จริง
 🔒 **`cloudflare-deploy.yml` มีขั้น `lint` แล้ว (22 ส.ค. 2569 · ห้ามลบ)** — เดิมรันแค่ `build` ⇒ ของที่ lint ไม่ผ่านขึ้น production ได้
    นั่นคือเหตุผลที่ CI แดง 54 รอบโดย**ไม่มีอาการอะไรให้สังเกต** (deploy ยังเขียวตลอด = CI ที่แดงไม่ได้กั้นอะไรเลย)
    ⚠️ ผลข้างเคียงที่ยอมรับแล้ว: lint แดง = deploy ไม่ออก แม้ตอนแก้ของเสียด่วน — **ทางออกคือแก้ lint ให้ผ่าน ไม่ใช่ลบขั้นนี้**
