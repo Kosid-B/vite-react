@@ -9,6 +9,7 @@ import {
 
 import { resolveShortLinkWithSource, shortLinkTarget } from './lib/shortLinks';
 import { calcPageHtml } from './lib/calcPage';
+import { liveness, type ProbeResult } from './lib/dbLiveness';
 
 export { CeoAiAgent } from './agent/CeoAiAgent';
 
@@ -148,7 +149,82 @@ function injectVerification(res: Response, token?: string): Response {
     .transform(res);
 }
 
+/* ───────────────────────────────────────────────────────────────────────────
+ * ด่านเฝ้า "ฐานยังรับเขียนอยู่ไหม" (ledger #126)
+ *
+ * 🔴 ทำไมต้องอยู่ใน Worker: ตอนฐานถูก pause **Worker ยังทำงานปกติ**
+ *    (วัดแล้ว 24 ธ.ค.: ceoaithailand.org ตอบ 200 ตลอดช่วง 33 ชม. ที่ฐานตาย)
+ *    ⇒ มันคือที่เดียวที่เฝ้าฐานได้โดยไม่ล้มพร้อมกับฐาน
+ *
+ * ⚠️ `/api/health` ที่มีอยู่เดิมตอบ `{ok:true}` เฉย ๆ — **ไม่ได้แตะฐานเลย**
+ *    ดูเหมือนด่านสุขภาพแต่ไม่ได้พิสูจน์อะไรเรื่องฐาน (จึงต้องมี /api/health/db แยก)
+ * ─────────────────────────────────────────────────────────────────────────── */
+async function probeDb(env: Env): Promise<ProbeResult> {
+  if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) {
+    return { kind: 'none', ok: null, detail: 'Worker ไม่มี SUPABASE_URL หรือ SUPABASE_ANON_KEY' };
+  }
+  const h = {
+    apikey: env.SUPABASE_ANON_KEY,
+    Authorization: `Bearer ${env.SUPABASE_ANON_KEY}`,
+    'content-type': 'application/json',
+  };
+
+  // ① พยายาม "เขียนจริง" ก่อน — เป็นคำตอบเดียวที่ตรงคำถาม
+  try {
+    const res = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/probe_db_write`, {
+      method: 'POST', headers: h, body: '{}',
+    });
+    if (res.ok) {
+      // rpc คืน timestamp ของการเขียนครั้งนี้ — ใช้เป็น "เขียนสำเร็จล่าสุด" ได้เลย
+      let at: string | undefined;
+      try { const v = await res.json(); if (typeof v === 'string') at = v; } catch { /* ไม่ได้ก็ไม่เป็นไร */ }
+      return { kind: 'write', ok: true, status: res.status, at };
+    }
+    // 404 = ยังไม่มี rpc (migration ยังไม่ลง) ⇒ ถอยไป probe แบบอ่าน
+    // 🔴 สถานะอื่นทั้งหมดคือ "ยิงถึงแล้วแต่เขียนไม่ได้" ⇒ ต้องแดง ห้ามถอย
+    if (res.status !== 404) {
+      return { kind: 'write', ok: false, status: res.status, detail: `HTTP ${res.status}` };
+    }
+  } catch (e) {
+    return { kind: 'write', ok: false, detail: String(e) };
+  }
+
+  // ② ถอยไป "อ่านอย่างเดียว" — จับการ pause ได้ (ตอน pause การอ่านก็ล้ม)
+  //    🔴 แต่พิสูจน์เรื่องการเขียนไม่ได้ · dbLiveness จะตีเป็น 🟡 ไม่ใช่ 🟢
+  try {
+    const res = await fetch(`${env.SUPABASE_URL}/rest/v1/storefronts?select=slug&limit=1`, { headers: h });
+    return res.ok
+      ? { kind: 'read', ok: true, status: res.status }
+      : { kind: 'read', ok: false, status: res.status, detail: `HTTP ${res.status}` };
+  } catch (e) {
+    return { kind: 'read', ok: false, detail: String(e) };
+  }
+}
+
 export default {
+  /* ───────────────────────────────────────────────────────────────────────
+   * cron — เต้นให้ฐานทุก 30 นาที (ledger #126)
+   *
+   * 🔑 นี่คือหัวใจของกลไกนี้ ไม่ใช่ endpoint ด้านบน:
+   *    ผู้เข้าชมจริง ~6 คน/วัน ⇒ "ไม่มีแถวใหม่ 5 ชั่วโมง" เป็นเรื่องปกติ
+   *    ⇒ ความเงียบจึงไม่เคยเป็นหลักฐานอะไรเลย
+   *    การเต้นสม่ำเสมอทำให้ **ความเงียบกลายเป็นหลักฐาน**:
+   *    `liveness_probe.last_write_at` เก่ากว่า ~35 นาที = เขียนไม่ได้ ไม่ใช่ไม่มีคนมา
+   *
+   * ⚠️ สิ่งที่ cron นี้ **ยังทำไม่ได้**: ส่งเสียงเตือนออกไปข้างนอก
+   *    (Worker ไม่มีคีย์อีเมล · console.error ลง Workers Logs ซึ่งเก็บไม่กี่วันและไม่มีใครเฝ้า)
+   *    ⇒ ห้ามเรียกสิ่งนี้ว่า "ระบบแจ้งเตือน" — มันคือ **เครื่องบันทึกชีพจร**
+   * ─────────────────────────────────────────────────────────────────────── */
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil((async () => {
+      const probe = await probeDb(env);
+      const l = liveness({ probe, now: new Date().toISOString(), lastOkAt: probe.at ?? null });
+      if (l.verdict !== 'writing' && l.verdict !== 'answering') {
+        console.error('[db-liveness]', l.light, l.verdict, l.says, JSON.stringify(probe));
+      }
+    })());
+  },
+
   async fetch(request: Request, env: Env): Promise<Response> {
     // จุดเดียวที่แทรกโทเคนยืนยัน Search Console — ครอบทุกเส้นทางที่คืน HTML โดยไม่ต้องแก้ทีละที่
     return injectVerification(await handle(request, env), env.GOOGLE_SITE_VERIFICATION);
@@ -213,9 +289,27 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return Response.json({ ok: true });
     }
 
-    // Health check
+    // Health check — 🔴 ตัวนี้ไม่ได้แตะฐานเลย ดูด้านล่างสำหรับด่านของฐาน
     if (url.pathname === '/api/health') {
-      return Response.json({ ok: true, ts: Date.now() });
+      return Response.json({ ok: true, ts: Date.now(), note: 'worker only — ไม่ได้ตรวจฐาน ดู /api/health/db' });
+    }
+
+    // ด่านเฝ้าฐาน (ledger #126) — ตอบว่า "ฐานยังรับเขียนอยู่ไหม" ณ วินาทีที่ถาม
+    // 🔴 เปิดสาธารณะโดยตั้งใจ: ไม่มีข้อมูลผู้ใช้ในคำตอบ มีแต่สถานะของระบบ
+    //    และต้องอ่านได้ตอนล็อกอินเข้าแอปไม่ได้ (ซึ่งคือตอนที่ฐานล่มพอดี)
+    if (url.pathname === '/api/health/db') {
+      const probe = await probeDb(env);
+      const l = liveness({ probe, now: new Date().toISOString(), lastOkAt: probe.at ?? null });
+      return Response.json(
+        {
+          verdict: l.verdict, light: l.light, probe: l.kind, says: l.says,
+          lastWriteAt: probe.at ?? null, staleSeconds: l.staleSeconds,
+          doesNotProve: l.doesNotProve, ts: Date.now(),
+        },
+        // 🔴 ห้าม cache — ด่านที่ตอบค่าเก่าคือด่านที่โกหก
+        { status: l.verdict === 'writing' || l.verdict === 'answering' ? 200 : 503,
+          headers: { 'cache-control': 'no-store' } },
+      );
     }
 
     // รับ error จากฝั่ง client (ErrorBoundary + global handlers) → เก็บ 2 ที่
