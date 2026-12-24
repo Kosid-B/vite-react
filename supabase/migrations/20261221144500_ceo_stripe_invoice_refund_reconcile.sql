@@ -23,6 +23,7 @@ declare
   v_current boolean; v_full boolean; v_cancel boolean;
   v_data jsonb; v_sub jsonb; v_invoices jsonb; v_invoice_json jsonb;
   v_plan text; v_plan_updated timestamptz; v_expected_updated timestamptz; v_scoped boolean; v_owner uuid;
+  v_plan_out text; v_status_out text; v_period_out timestamptz; v_carry_status boolean := false;
 begin
   if p_account is null or p_live is null or p_session is null or p_session !~ '^cs_' or
      p_subscription is null or p_subscription !~ '^sub_' or p_customer is null or p_customer !~ '^cus_' or
@@ -159,35 +160,59 @@ begin
   else
     v_invoices := jsonb_build_array(v_invoice_json) || v_invoices;
   end if;
-  v_sub := v_sub || jsonb_build_object('invoices',v_invoices);
-
+  -- Decide the authoritative values first; the document is rebuilt below, not merged onto the
+  -- member's JSON.
   if v_cancel or (v_current and v_full) then
     -- Refund removes paid rights immediately; cancellation is distinct and does not imply refund.
-    v_sub := v_sub || jsonb_build_object('plan','free',
-      'status',case when v_cancel then 'cancelled' else 'refunded' end,
-      'stripeSubscriptionId',p_subscription,'billingCycle',v_intent.cycle,
-      'trialEndDate',null,'currentPeriodEnd',greatest(v_intent.paid_through,p_period_end));
-    if v_cancel then v_sub := v_sub || jsonb_build_object('autoRenew',false); end if;
+    v_plan_out := 'free';
+    v_status_out := case when v_cancel then 'cancelled' else 'refunded' end;
+    v_period_out := greatest(v_intent.paid_through,p_period_end);
     insert into public.workspace_plan(workspace_id,plan,updated_at) values(v_workspace,'free',now())
       on conflict(workspace_id) do update set plan=excluded.plan,updated_at=excluded.updated_at;
     update public.ceo_stripe_checkout_intents set entitlement_updated_at=now() where id=p_intent;
   elsif v_current and v_new and not v_cancel and p_period_end>now() then
-    v_sub := v_sub || jsonb_build_object('plan',v_intent.plan,'status','active',
-      'billingCycle',v_intent.cycle,'trialEndDate',null,'currentPeriodEnd',p_period_end,
-      'stripeSubscriptionId',p_subscription);
+    v_plan_out := v_intent.plan;
+    v_status_out := 'active';
+    v_period_out := p_period_end;
     insert into public.workspace_plan(workspace_id,plan,updated_at) values(v_workspace,v_intent.plan,now())
       on conflict(workspace_id) do update set plan=excluded.plan,updated_at=excluded.updated_at;
     update public.ceo_stripe_checkout_intents set entitlement_updated_at=now() where id=p_intent;
   else
-    -- Invoice-only write: restore the plan from the trusted mirror before persisting.
-    -- workspace_state.data is member-writable through ws_save_state (security definer, granted to
-    -- authenticated), and a member's own write does not fire trg_sync_workspace_plan because that
-    -- trigger only acts for service_role. Persisting v_sub unchanged here would re-write the
-    -- member-supplied subscription.plan as service_role, and the trigger would then copy it into
-    -- workspace_plan -- granting server-side quota that was never paid for. Neither entitlement
-    -- branch ran, so the plan must not change: take it from workspace_plan, not from the JSON.
-    v_sub := v_sub || jsonb_build_object('plan',coalesce(v_plan,'free'));
+    -- Invoice-only write: no entitlement changed, so the plan comes from the trusted mirror and the
+    -- display fields this function does not own in this path are carried over, type-checked.
+    v_plan_out := coalesce(v_plan,'free');
+    v_carry_status := true;
   end if;
+
+  -- Rebuild the subscription document from an explicit key list instead of merging onto the
+  -- member's JSON. workspace_state is writable by any member two ways -- rpc ws_save_state (0040)
+  -- and the `wst_all` row policy (0005_admin.sql), which allows a direct UPDATE through PostgREST
+  -- with no shape check -- so merging let member content override billing fields, inject unknown
+  -- keys, and (by deleting a key or storing a non-object) abort the transaction that was about to
+  -- revoke access. Building from a fixed key list removes all three at once.
+  --
+  -- Exactly three keys are carried over, each type-checked, and only because this function does not
+  -- own them: `invoices` (the history it appends to), `promptpayId` (merchant config the app sets)
+  -- and `reminderSentFor` (billing-cron's duplicate-reminder guard -- dropping it would re-send
+  -- mail). `plan` is always authoritative, so nothing a member writes can reach workspace_plan
+  -- through trg_sync_workspace_plan -- which is how a member used to be granted server-side quota
+  -- for a plan that was never paid for. `stripeSubscriptionId` is now written on every path, including
+  -- the invoice-only one, which also keeps billing-cron's hasStripeEvidence() fence closed for this
+  -- workspace. `autoRenew` is false by design: Stripe renews, the cron must never renew locally.
+  v_sub := jsonb_build_object(
+    'plan', v_plan_out,
+    'status', case when v_carry_status then coalesce(v_sub->>'status','active') else v_status_out end,
+    'billingCycle', v_intent.cycle,
+    'trialEndDate', null,
+    'currentPeriodEnd', case when v_carry_status then v_sub->'currentPeriodEnd'
+                             else to_jsonb(v_period_out) end,
+    'stripeSubscriptionId', p_subscription,
+    'autoRenew', false,
+    'invoices', v_invoices,
+    'promptpayId', coalesce(v_sub->>'promptpayId',''),
+    'reminderSentFor', coalesce(v_sub->'reminderSentFor','null'::jsonb)
+  );
+
   update public.workspace_state set data=jsonb_set(coalesce(v_data,'{}'::jsonb),'{subscription}',v_sub),updated_at=now()
     where workspace_id=v_workspace;
   -- Keep entitlement provenance in step with every write we make here.
@@ -233,6 +258,7 @@ create function public.ceo_stripe_cancel_subscription_v2(p_intent uuid,p_account
   p_session text,p_subscription text,p_customer text)
 returns text language plpgsql set search_path='' as $$
 declare v_intent public.ceo_stripe_checkout_intents; v_workspace uuid; v_state jsonb; v_owner uuid; v_plan text; v_plan_updated timestamptz; v_expected_updated timestamptz;
+  v_sub jsonb;
 begin
   if p_account is null or p_live is null or p_session is null or p_subscription is null or
      p_customer is null or p_session !~ '^cs_' or p_subscription !~ '^sub_' or p_customer !~ '^cus_' then
@@ -256,6 +282,7 @@ begin
   select data into v_state from public.workspace_state where workspace_id=v_workspace for update;
   -- Same normalization as the reconciler: see the note there for why TYPE, not just NULL.
   if jsonb_typeof(v_state) is distinct from 'object' then v_state := '{}'::jsonb; end if;
+  v_sub := case when jsonb_typeof(v_state->'subscription')='object' then v_state->'subscription' else '{}'::jsonb end;
   select plan,updated_at into v_plan,v_plan_updated from public.workspace_plan where workspace_id=v_workspace for update;
   v_expected_updated := v_intent.entitlement_updated_at;
   if v_expected_updated is null and v_intent.paid_through is not null then
@@ -274,9 +301,22 @@ begin
     -- (0002_workspaces.sql), and the resulting exception rolled the whole cancellation back: the
     -- webhook returned 500 forever and the paid entitlement stayed. Removing the key must not be a
     -- way to refuse revocation, so both the document and the object default to '{}'.
-    update public.workspace_state set data=jsonb_set(coalesce(v_state,'{}'::jsonb),'{subscription}',
-        (case when jsonb_typeof(v_state->'subscription')='object' then v_state->'subscription' else '{}'::jsonb end)
-          || jsonb_build_object('plan','free','status','cancelled','autoRenew',false)),updated_at=now()
+    -- Rebuilt from an explicit key list, like the reconciler: see the note there. Cancellation owns
+    -- plan/status/autoRenew/stripeSubscriptionId/billingCycle; the rest is carried, type-checked,
+    -- because this function does not own it (history, the period Stripe already paid for, the
+    -- merchant id the app sets, and billing-cron's duplicate-reminder guard).
+    update public.workspace_state set data=jsonb_set(v_state,'{subscription}',jsonb_build_object(
+        'plan','free',
+        'status','cancelled',
+        'autoRenew',false,
+        'stripeSubscriptionId',p_subscription,
+        'billingCycle',v_intent.cycle,
+        'trialEndDate',null,
+        'currentPeriodEnd',v_sub->'currentPeriodEnd',
+        'invoices',case when jsonb_typeof(v_sub->'invoices')='array' then v_sub->'invoices' else '[]'::jsonb end,
+        'promptpayId',coalesce(v_sub->>'promptpayId',''),
+        'reminderSentFor',coalesce(v_sub->'reminderSentFor','null'::jsonb)
+      )),updated_at=now()
       where workspace_id=v_workspace;
     update public.workspace_plan set plan='free',updated_at=now() where workspace_id=v_workspace;
     update public.ceo_stripe_checkout_intents set entitlement_updated_at=now() where id=p_intent;

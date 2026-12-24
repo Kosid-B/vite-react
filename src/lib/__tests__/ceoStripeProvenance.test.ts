@@ -153,12 +153,15 @@ describe('ceo_stripe_reconcile_invoice_v2 — ทุกการเขียน�
 
 /** ตำแหน่งของ "การคืนค่าแพ็กจาก mirror ที่เชื่อถือได้" ในเส้นทางบันทึกใบแจ้งหนี้อย่างเดียว */
 function trustedPlanRestore(body: string) {
-  const code = sqlCode(body);
+  const code = sqlCode(body).replace(/\s+/g, ' ');
   const write = code.search(/update\s+public\.workspace_state\s+set\s+data\s*=/i);
-  const restore = code.search(
-    /else[\s\S]{0,400}?v_sub\s*:=\s*v_sub\s*\|\|\s*jsonb_build_object\(\s*'plan'\s*,\s*coalesce\(\s*v_plan/i,
-  );
-  return { write, restore };
+  // 🔁 รูปเดิมคือ `else … v_sub := v_sub || jsonb_build_object('plan',coalesce(v_plan…))`
+  //    ตอนนี้แข็งกว่านั้น: เส้นทางบันทึกใบแจ้งหนี้อย่างเดียวตั้ง `v_plan_out` จาก mirror
+  //    แล้วเอกสารถูก **ประกอบขึ้นใหม่** จากรายการคีย์ที่ประกาศชัด โดย `plan` มาจาก `v_plan_out`
+  //    ⇒ ตรึงค่าคงที่ใหม่แทนรูปเดิม ไม่ใช่ยกเลิกด่าน
+  const restore = code.search(/else[\s\S]{0,400}?v_plan_out\s*:=\s*coalesce\(\s*v_plan/i);
+  const built = code.search(/jsonb_build_object\(\s*'plan'\s*,\s*v_plan_out/i);
+  return { write, restore, built };
 }
 
 /** 🔴 **ช่องยกระดับสิทธิ์** — Codex เจอเป็น P1 ข้อที่สองบน PR #505 · ยืนยันเองครบสายแล้ว
@@ -188,15 +191,17 @@ describe('🔴 เส้นทางบันทึกใบแจ้งหน�
     expect(code).toMatch(/set data = excluded\.data/i);
   });
 
-  it('🔴 ต้องมี `else` ที่คืนค่า plan จาก v_plan ก่อนเขียน workspace_state', () => {
-    const { write, restore } = trustedPlanRestore(body);
+  it('🔴 เส้นทางบันทึกใบแจ้งหนี้อย่างเดียว ต้องเอา plan มาจาก mirror และประกอบเอกสารใหม่', () => {
+    const { write, restore, built } = trustedPlanRestore(body);
     expect(write).toBeGreaterThan(-1);
     expect(
       restore,
-      'ไม่เจอการคืนค่า plan จาก mirror ⇒ สมาชิกตั้ง subscription.plan เองแล้วรอ service_role ' +
-        'เขียนทับซ้ำ จะได้โควตาแพ็กที่ไม่ได้จ่ายเงิน (P1 · PR #505)',
+      'ไม่เจอการตั้ง v_plan_out จาก mirror ในเส้นทางที่ไม่มีการเปลี่ยนสิทธิ์ ⇒ สมาชิกตั้ง ' +
+        'subscription.plan เองแล้วรอ service_role เขียนทับซ้ำ จะได้โควตาแพ็กที่ไม่ได้จ่ายเงิน (P1 · PR #505)',
     ).toBeGreaterThan(-1);
-    expect(restore, 'การคืนค่าต้องอยู่ "ก่อน" การเขียน').toBeLessThan(write);
+    expect(built, 'เอกสารต้องถูกประกอบใหม่โดย plan มาจาก v_plan_out').toBeGreaterThan(-1);
+    expect(restore, 'ต้องตัดสินค่าก่อนประกอบเอกสาร').toBeLessThan(built);
+    expect(built, 'ต้องประกอบเอกสารก่อนเขียน').toBeLessThan(write);
   });
 
   it('เหตุผลต้องอยู่ในไฟล์ SQL จริง ไม่ใช่แค่ในเทสต์ (ledger #41)', () => {
@@ -359,6 +364,45 @@ describe('เส้นแบ่งแหล่งความจริงขอ�
    *  ⇒ การยกเลิก/คืนเงินไม่เกิดขึ้นเลย · webhook คืน 500 ไปเรื่อย ๆ · แพ็กที่จ่ายเงินยังอยู่
    *  ⇒ **การลบคีย์กลายเป็นวิธีปฏิเสธการถอนสิทธิ์** ซึ่งร้ายกว่าการแก้ค่า เพราะด่านอ่านค่าไม่ทันด้วยซ้ำ
    *  ⇒ ทุกการอ่าน JSON ที่สมาชิกคุมได้ ต้อง **normalize ก่อนใช้** ไม่ใช่แค่ "ไม่เชื่อเพื่อการตัดสิน" */
+  /** 🔴 **หัวใจของ "ทางถูก" (เจ้าของสั่ง 24 ธ.ค. 2569)**
+   *  แทนที่จะปะทีละรูปแบบ: ฝั่งเรียกเก็บเงิน **ประกอบเอกสาร `subscription` ขึ้นใหม่** จากรายการคีย์
+   *  ที่ประกาศชัด แทนการ `||` ทับ JSON ของสมาชิก
+   *  ⇒ ปิดทั้งสามกลไกพร้อมกัน: ค่าของสมาชิกทับฟิลด์เรียกเก็บเงินไม่ได้ · ยัดคีย์แปลกเข้ามาไม่ได้ ·
+   *    และ "ลบคีย์/เก็บ `[]`" ทำให้ transaction ล้มไม่ได้ เพราะไม่มีการอ่านโครงเดิมมาต่อ
+   *  ⚠️ คีย์ที่ยังพามา **3 ตัวเท่านั้น และแต่ละตัวถูกกรองชนิด** เพราะฟังก์ชันนี้ไม่ได้เป็นเจ้าของ:
+   *     `invoices` (ประวัติที่มันต่อท้ายเอง) · `promptpayId` (ค่าร้านค้าที่แอปตั้ง) ·
+   *     `reminderSentFor` (ด่านกันเตือนซ้ำของ billing-cron — ลบทิ้งแล้วอีเมลจะถูกส่งซ้ำ)
+   *  🟢 ผลพลอยได้: `stripeSubscriptionId` ถูกเขียน **ทุกเส้นทาง** รวมเส้นทางบันทึกใบแจ้งหนี้อย่างเดียว
+   *     ⇒ `hasStripeEvidence()` ของ billing-cron ปิดฉลากไว้ถาวร ⇒ cron ไม่มีวันต่ออายุให้เองซ้อน */
+  it('🔴 ห้าม merge ทับ JSON ของสมาชิก — ต้องประกอบเอกสารจากรายการคีย์ที่ประกาศชัด', () => {
+    const code = sqlCode(reconcileSql).replace(/\s+/g, ' ');
+    const merges: string[] = [];
+    for (const m of code.matchAll(/v_sub\s*:=\s*v_sub\s*\|\|/gi)) merges.push(m[0]);
+    for (const m of code.matchAll(/->'subscription'\s*\)?\s*\|\|/gi)) merges.push(m[0]);
+    for (const m of code.matchAll(/jsonb_set\([^,]+,\s*'\{subscription\}'\s*,\s*v_sub\s*\|\|/gi)) merges.push(m[0]);
+    expect(
+      merges,
+      'ยังมีการ || ทับ JSON ของสมาชิก ⇒ ค่าของเขาทับฟิลด์เรียกเก็บเงินได้ · ยัดคีย์แปลกได้ · ' +
+        `และลบคีย์/เก็บ [] ทำให้ transaction ล้มได้: ${merges.join(' | ')}`,
+    ).toEqual([]);
+
+    // ต้องมีการประกอบใหม่จริง ทั้งสองฟังก์ชัน (กันผ่านเพราะไม่มีการเขียนเลย)
+    for (const fn of ['ceo_stripe_reconcile_invoice_v2', 'ceo_stripe_cancel_subscription_v2'] as const) {
+      const body = sqlCode(functionBody(reconcileSql, fn)).replace(/\s+/g, ' ');
+      expect(body, `${fn} ต้องประกอบเอกสาร subscription ขึ้นใหม่`).toMatch(
+        /jsonb_build_object\(\s*'plan'\s*,/i,
+      );
+      expect(body, `${fn} ต้องเขียน stripeSubscriptionId ทุกเส้นทาง (ปิดฉลากให้ billing-cron)`).toMatch(
+        /'stripeSubscriptionId'\s*,\s*p_subscription/i,
+      );
+      expect(body, `${fn} ต้องตั้ง autoRenew เอง ไม่รับจากสมาชิก`).toMatch(/'autoRenew'\s*,\s*false/i);
+    }
+
+    // คีย์ที่พามาต้องเป็น 3 ตัวนี้เท่านั้น และมีเหตุผลกำกับในไฟล์ (ledger #41)
+    expect(reconcileSql).toContain('billing-cron');
+    expect(reconcileSql).toContain('explicit key list');
+  });
+
   it('🔴 ทุกการอ่าน workspace_state ต้อง normalize **ตามชนิด** ก่อนใช้ (ไม่ใช่แค่กัน NULL)', () => {
     const code = sqlCode(reconcileSql).replace(/\s+/g, ' ');
     // ทุกครั้งที่อ่าน data ลงตัวแปร ต้องมีการ normalize ตามชนิดตามมาติด ๆ
@@ -439,34 +483,40 @@ describe('ด่านนี้จับของจริงได้ ไม่
     from public.workspace_plan wp
     where c.id=p_intent and wp.workspace_id=v_workspace;`;
 
-  it('🔴 รูปร่างที่ไม่มี `else` คืนค่าแพ็ก ต้องไม่ผ่าน (ช่องยกระดับสิทธิ์)', () => {
+  it('🔴 รูปร่างที่ไม่มี `else` ตั้ง v_plan_out ต้องไม่ผ่าน (ช่องยกระดับสิทธิ์)', () => {
+    const BUILD = "  v_sub := jsonb_build_object('plan', v_plan_out, 'status', v_status_out);";
     const noElse = `begin
   if v_cancel then
-    v_sub := v_sub || jsonb_build_object('plan','free');
+    v_plan_out := 'free';
   end if;
+${BUILD}
 ${WRITE}
 `;
     expect(trustedPlanRestore(noElse).restore).toBe(-1);
+
     const withElse = `begin
   if v_cancel then
-    v_sub := v_sub || jsonb_build_object('plan','free');
+    v_plan_out := 'free';
   else
-    v_sub := v_sub || jsonb_build_object('plan',coalesce(v_plan,'free'));
+    v_plan_out := coalesce(v_plan,'free');
   end if;
+${BUILD}
 ${WRITE}
 `;
     const shape = trustedPlanRestore(withElse);
     expect(shape.restore).toBeGreaterThan(-1);
-    expect(shape.restore).toBeLessThan(shape.write);
+    expect(shape.built).toBeGreaterThan(shape.restore);
+    expect(shape.write).toBeGreaterThan(shape.built);
   });
 
-  it('🔴 คืนค่าจาก JSON เดิมแทน mirror ไม่นับ — นั่นคือค่าที่สมาชิกแก้เอง', () => {
+  it('🔴 เอา plan จาก JSON เดิมแทน mirror ไม่นับ — นั่นคือค่าที่สมาชิกแก้เอง', () => {
     const fake = `begin
   if v_cancel then
-    v_sub := v_sub || jsonb_build_object('plan','free');
+    v_plan_out := 'free';
   else
-    v_sub := v_sub || jsonb_build_object('plan',v_sub->>'plan');
+    v_plan_out := v_sub->>'plan';
   end if;
+  v_sub := jsonb_build_object('plan', v_plan_out);
 ${WRITE}
 `;
     expect(trustedPlanRestore(fake).restore).toBe(-1);
