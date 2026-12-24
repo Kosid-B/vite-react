@@ -88,6 +88,18 @@ describe('สิ่งที่อยู่เหนือขอบจอต้�
     }
   });
 
+  it('ป้าย "ไม่ต้องสมัคร" ต้องยังอยู่ และอยู่ใต้ปุ่ม', () => {
+    /* 🔴 ห้ามแก้เรื่องขอบจอด้วยการ "ตัดของที่คลายกังวลทิ้ง"
+     *   คำว่า ไม่ต้องสมัคร คือเหตุผลที่คนยอมกรอกตั้งแต่แรก (PLG: ให้ก่อน ขอทีหลัง)
+     *   ⇒ ย้ายลงได้ ตัดทิ้งไม่ได้ */
+    render(<ProductQuickCheck onGetStarted={() => {}} />);
+    expect(screen.getAllByText(/ไม่ต้องสมัคร/).length, 'ป้ายนี้ห้ามหายจากหน้า').toBeGreaterThan(0);
+    const btn = SRC.indexOf('ดูกำไรจริงของผม');
+    const badge = SRC.indexOf('className="pqc-badge"');
+    expect(badge, 'ยังต้องมีป้ายนี้ในซอร์ส').toBeGreaterThan(-1);
+    expect(badge, 'ป้ายเหนือฟอร์ม = ดันช่องกรอกตกใต้ขอบจอ (วัดจริงบน production 390×664)').toBeGreaterThan(btn);
+  });
+
   it('ย่อหน้าอธิบายต้องอยู่ใต้ปุ่ม ไม่ใช่เหนือฟอร์ม', () => {
     const btn = SRC.indexOf('ดูกำไรจริงของผม');
     const lead = SRC.indexOf('className="pqc-lead"');

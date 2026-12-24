@@ -266,8 +266,16 @@ describe('เครื่องคำนวณ — ช่องกรอกแ�
   });
 
   it('ต้องมี @media ที่บีบหัวเครื่องคำนวณบนมือถือจริง', () => {
-    const i = css.indexOf('.pqc-card { padding: 16px');
-    expect(i, 'ไม่มีค่าบีบของ .pqc-card บนมือถือ').toBeGreaterThan(-1);
+    /* ⚠️ ผูกกับ "เพดาน" ไม่ใช่ตัวเลขเป๊ะ (แก้ ธ.ค. 2569)
+     *   เดิมเขียน indexOf('.pqc-card { padding: 16px') ⇒ บีบให้แน่นกว่าเดิมก็แดง
+     *   ทั้งที่เจตนาของด่านคือ "ต้องมีค่าบีบ และห้ามใหญ่เกินเพดานที่วัดมา"
+     *   🔴 ไม่ได้ลดเกณฑ์ — ยังจับการ **เพิ่ม** padding กลับขึ้นไปได้เหมือนเดิม
+     *      (เพดาน 16px คือค่าที่วัดมาแล้วว่าพอดีจอ · ของตอนนี้ 12px = แน่นกว่า) */
+    const m = /\.pqc-card \{ padding: (\d+)px/.exec(css);
+    expect(m, 'ไม่มีค่าบีบของ .pqc-card บนมือถือ').not.toBeNull();
+    const pad = Number(m![1]);
+    expect(pad, `padding ของการ์ดบนมือถือ ${pad}px — เกินเพดานที่วัดมาว่าพอดีจอ`).toBeLessThanOrEqual(16);
+    const i = css.indexOf(m![0]);
     expect(css.slice(0, i).lastIndexOf('@media (max-width: 480px)'), 'ค่าบีบต้องอยู่ในบล็อกมือถือ').toBeGreaterThan(-1);
   });
 });

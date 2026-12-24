@@ -185,9 +185,6 @@ export default function ProductQuickCheck({ onGetStarted }: { onGetStarted: () =
           สีที่ยังอยู่ inline คือค่าที่มาจากโทเคนธีม (C.*) ซึ่งเปลี่ยนตามธีมจริง */}
       <div className="pqc-card" style={{ border: `1px solid ${C.border}`, background: C.panel }}>
         <div className="pqc-intro">
-          <div className="pqc-badge" style={{ border: `1px solid ${C.cyan}`, color: C.cyan }}>
-            ⚡ ตอบทันที · ไม่ต้องสมัคร · ไม่ต้องรอ AI
-          </div>
           <h2 className="pqc-h2" style={{ color: C.ink }}>
             สินค้าของคุณ กำไรจริงเท่าไหร่?
           </h2>
@@ -236,6 +233,15 @@ export default function ProductQuickCheck({ onGetStarted }: { onGetStarted: () =
 
         {/* 🔴 ย่อหน้ารองอยู่ "ใต้" ฟอร์ม (ธ.ค. 2569) — บนมือถือทุกพิกเซลเหนือขอบจอถูกใช้
             ไปกับช่องกรอก ไม่ใช่คำอธิบาย · วัดจริงแล้วช่องแรกเคยตกใต้ขอบจอ 3 ใน 4 ความกว้าง */}
+        {/* 🔴 ป้ายคลายกังวลอยู่ "ใต้" ฟอร์ม (ธ.ค. 2569) — วัดบน production แล้วพบว่าที่ 390×664
+            ช่องกรอกแรกยังตกใต้ขอบจอ 19px เพราะ hero ที่ความกว้างนี้สูง 424px (ที่ 375 สูง 361)
+            ตรวจซ้ำ 4 รอบทั้ง ab-A/ab-B ได้ 683 เท่ากันทุกครั้ง ⇒ ไม่ใช่ความแปรปรวนของ A/B
+            ⇒ ย้ายป้ายลงมา ไม่ได้ตัดทิ้ง · ป้ายนี้คือสิ่งที่บอกว่า "ไม่ต้องสมัคร" ซึ่งห้ามหาย */}
+        <div style={{ textAlign: 'center' }}>
+          <div className="pqc-badge" style={{ border: `1px solid ${C.cyan}`, color: C.cyan, marginTop: 12, marginBottom: 0 }}>
+            ⚡ ตอบทันที · ไม่ต้องสมัคร · ไม่ต้องรอ AI
+          </div>
+        </div>
         <p className="pqc-lead" style={{ color: C.sub, marginTop: 10, textAlign: 'center' }}>
           {touched
             ? 'คำนวณจากตัวเลขของคุณเอง ไม่ใช่ตัวเลขที่เราเดาให้'
