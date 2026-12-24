@@ -105,8 +105,17 @@ begin
   insert into public.workspace_state(workspace_id,data) values(v_workspace,'{}'::jsonb)
     on conflict(workspace_id) do nothing;
   select data into v_data from public.workspace_state where workspace_id=v_workspace for update;
+  -- Normalize member-controlled JSON by TYPE, not just for SQL NULL. workspace_state is writable by
+  -- any member two ways -- rpc ws_save_state (0040) and the `wst_all` row policy (0005_admin.sql),
+  -- which allows a direct UPDATE through PostgREST with no shape check at all. A member can store
+  -- `[]` or a bare scalar, which survives coalesce; jsonb_set then raises (a path element on a
+  -- scalar, or a non-integer index on an array) and the exception rolls the whole transaction back,
+  -- so cancellation and full-refund revocation never apply while the webhook keeps returning 500.
+  -- Storing a malformed document must not be a way to refuse revocation.
+  if jsonb_typeof(v_data) is distinct from 'object' then v_data := '{}'::jsonb; end if;
   select plan,updated_at into v_plan,v_plan_updated from public.workspace_plan where workspace_id=v_workspace for update;
   v_sub := coalesce(v_data->'subscription','{}'::jsonb);
+  if jsonb_typeof(v_sub) is distinct from 'object' then v_sub := '{}'::jsonb; end if;
   -- Entitlement ownership comes from the server-side intent, never from workspace_state JSON.
   -- A member can clear or replace subscription.stripeSubscriptionId through ws_save_state
   -- (0040_ws_save_compare_and_set.sql) without touching workspace_plan or its provenance. Reading
@@ -245,6 +254,8 @@ begin
   select owner_id into v_owner from public.workspaces where id=v_workspace for update;
   if v_owner is distinct from v_intent.owner_id then return 'canceled'; end if;
   select data into v_state from public.workspace_state where workspace_id=v_workspace for update;
+  -- Same normalization as the reconciler: see the note there for why TYPE, not just NULL.
+  if jsonb_typeof(v_state) is distinct from 'object' then v_state := '{}'::jsonb; end if;
   select plan,updated_at into v_plan,v_plan_updated from public.workspace_plan where workspace_id=v_workspace for update;
   v_expected_updated := v_intent.entitlement_updated_at;
   if v_expected_updated is null and v_intent.paid_through is not null then
@@ -264,7 +275,7 @@ begin
     -- webhook returned 500 forever and the paid entitlement stayed. Removing the key must not be a
     -- way to refuse revocation, so both the document and the object default to '{}'.
     update public.workspace_state set data=jsonb_set(coalesce(v_state,'{}'::jsonb),'{subscription}',
-        coalesce(v_state->'subscription','{}'::jsonb)
+        (case when jsonb_typeof(v_state->'subscription')='object' then v_state->'subscription' else '{}'::jsonb end)
           || jsonb_build_object('plan','free','status','cancelled','autoRenew',false)),updated_at=now()
       where workspace_id=v_workspace;
     update public.workspace_plan set plan='free',updated_at=now() where workspace_id=v_workspace;

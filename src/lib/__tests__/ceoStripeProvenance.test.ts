@@ -359,20 +359,29 @@ describe('เส้นแบ่งแหล่งความจริงขอ�
    *  ⇒ การยกเลิก/คืนเงินไม่เกิดขึ้นเลย · webhook คืน 500 ไปเรื่อย ๆ · แพ็กที่จ่ายเงินยังอยู่
    *  ⇒ **การลบคีย์กลายเป็นวิธีปฏิเสธการถอนสิทธิ์** ซึ่งร้ายกว่าการแก้ค่า เพราะด่านอ่านค่าไม่ทันด้วยซ้ำ
    *  ⇒ ทุกการอ่าน JSON ที่สมาชิกคุมได้ ต้อง **normalize ก่อนใช้** ไม่ใช่แค่ "ไม่เชื่อเพื่อการตัดสิน" */
-  it('🔴 ทุกการเขียน workspace_state ต้อง normalize JSON ของสมาชิกก่อน (ลบคีย์ต้องไม่ยับยั้งการถอนสิทธิ์)', () => {
+  it('🔴 ทุกการอ่าน workspace_state ต้อง normalize **ตามชนิด** ก่อนใช้ (ไม่ใช่แค่กัน NULL)', () => {
     const code = sqlCode(reconcileSql).replace(/\s+/g, ' ');
-    const bare: string[] = [];
-    // อาร์กิวเมนต์แรกของ jsonb_set ต้องเป็น coalesce(...)
-    for (const m of code.matchAll(/jsonb_set\(\s*([a-z_]+)\s*,/gi)) bare.push(`jsonb_set(${m[1]}`);
-    // และ object ที่เอาไป `||` ต้องเป็น coalesce(...) ไม่ใช่ `v_x->'subscription'` เปล่า ๆ
-    for (const m of code.matchAll(/\(\s*([a-z_]+)->'subscription'\s*\)\s*\|\|/gi)) bare.push(`(${m[1]}->'subscription') ||`);
+    // ทุกครั้งที่อ่าน data ลงตัวแปร ต้องมีการ normalize ตามชนิดตามมาติด ๆ
+    const reads = [...code.matchAll(/select data into ([a-z_]+) from public\.workspace_state[^;]*;/gi)];
+    expect(reads.length, 'ไม่เจอการอ่าน workspace_state เลย — โครงเปลี่ยนไป ให้ทบทวนด่านนี้').toBeGreaterThanOrEqual(2);
+    const missing = reads
+      .filter((m) => {
+        const after = code.slice(m.index! + m[0].length, m.index! + m[0].length + 400);
+        return !new RegExp(`jsonb_typeof\\(${m[1]}\\) is distinct from 'object'`, 'i').test(after);
+      })
+      .map((m) => m[1]);
     expect(
-      bare,
-      'อ่าน JSON ของสมาชิกโดยไม่ normalize ⇒ ลบคีย์ทิ้งแล้ว NULL แพร่ ⇒ ชน not null ⇒ ' +
-        `ทั้ง transaction ย้อนกลับ ⇒ ถอนสิทธิ์ไม่สำเร็จ (P1 · PR #505): ${bare.join(' | ')}`,
+      missing,
+      'อ่าน JSON ของสมาชิกแล้วไม่ normalize ตามชนิด ⇒ เก็บ `[]`/scalar ไว้ (ซึ่ง coalesce ไม่กรอง) ' +
+        `⇒ jsonb_set โยน exception ⇒ ทั้ง transaction ย้อนกลับ ⇒ ถอนสิทธิ์ไม่สำเร็จ: ${missing.join(', ')}`,
     ).toEqual([]);
-    // กันผ่านเพราะหาไม่เจอ: ต้องมี jsonb_set ที่ coalesce แล้วอยู่จริง
-    expect((code.match(/jsonb_set\(coalesce\(/gi) ?? []).length).toBeGreaterThanOrEqual(2);
+    // object ชั้นในก็ต้องถูกกรองชนิดเช่นกัน
+    expect(code, 'v_sub ต้องถูกกรองชนิดก่อนใช้').toMatch(/jsonb_typeof\(v_sub\) is distinct from 'object'/i);
+    expect(code, 'object ที่เอาไป || ต้องถูกกรองชนิด').toMatch(
+      /case when jsonb_typeof\(v_state->'subscription'\)='object' then v_state->'subscription' else '\{\}'::jsonb end/i,
+    );
+    // 🔴 ห้ามเหลือรูป "coalesce อย่างเดียว" กับ object ที่เอาไป || — coalesce ไม่กรองชนิด
+    expect(code).not.toMatch(/coalesce\([a-z_]+->'subscription','\{\}'::jsonb\)\s*\|\|/i);
   });
 
   it('🔴 v1 ที่ยังมีบั๊กเดิม ต้องถูกถอนออก ไม่ใช่ปล่อยไว้เฉย ๆ', () => {
