@@ -107,13 +107,24 @@ begin
   select data into v_data from public.workspace_state where workspace_id=v_workspace for update;
   select plan,updated_at into v_plan,v_plan_updated from public.workspace_plan where workspace_id=v_workspace for update;
   v_sub := coalesce(v_data->'subscription','{}'::jsonb);
-  v_scoped := v_sub->>'stripeSubscriptionId'=p_subscription;
+  -- Entitlement ownership comes from the server-side intent, never from workspace_state JSON.
+  -- A member can clear or replace subscription.stripeSubscriptionId through ws_save_state
+  -- (0040_ws_save_compare_and_set.sql) without touching workspace_plan or its provenance. Reading
+  -- ownership from that JSON let a cleared value make this guard return 'recorded', so a full-refund
+  -- or cancellation webhook recorded the refund but left the paid entitlement in place -- a member
+  -- could veto their own revocation. v_intent is the row as it stood before the update above, and
+  -- the mapping guard at the top of this function already rejects a p_subscription that disagrees
+  -- with a non-null v_intent.subscription_id, so this equality is trusted: it means a previous
+  -- invoice already activated this intent for this subscription.
+  v_scoped := v_intent.subscription_id = p_subscription;
   -- Only the first/current new payment may take over a free workspace; never a past canceled intent.
+  -- "Held by someone else" is likewise read from the intents table, not from the mutable JSON.
   if not coalesce(v_scoped,false) and not (
      v_new and v_current and not v_cancel and coalesce(v_plan,'free')='free' and
-     (v_sub->>'stripeSubscriptionId' is null or not exists(
+     not exists(
        select 1 from public.ceo_stripe_checkout_intents
-       where workspace_id=v_workspace and subscription_id=v_sub->>'stripeSubscriptionId' and state='active'))
+       where workspace_id=v_workspace and state='active'
+         and id<>p_intent and subscription_id is distinct from p_subscription)
      ) then return 'recorded'; end if;
   if coalesce(v_plan,'free') not in ('free',v_intent.plan) then return 'recorded'; end if;
   -- A same-plan grant from another billing channel must not be overwritten/revoked.
@@ -241,7 +252,10 @@ begin
       where intent_id=p_intent and paid_through=v_intent.paid_through
       order by recorded_at desc,invoice_id limit 1;
   end if;
-  if v_state->'subscription'->>'stripeSubscriptionId'=p_subscription and coalesce(v_plan,'free') in ('free',v_intent.plan)
+  -- Same rule as the reconciler: ownership comes from the intent, not from member-writable JSON.
+  -- Gating the downgrade on v_state->'subscription'->>'stripeSubscriptionId' let a member clear that
+  -- field through ws_save_state and keep a paid plan while this function still returned 'canceled'.
+  if v_intent.subscription_id = p_subscription and coalesce(v_plan,'free') in ('free',v_intent.plan)
     and (coalesce(v_plan,'free')='free' or (v_expected_updated is not null and v_plan_updated=v_expected_updated)) then
     update public.workspace_state set data=jsonb_set(v_state,'{subscription}',
         (v_state->'subscription') || jsonb_build_object('plan','free','status','cancelled','autoRenew',false)),updated_at=now()

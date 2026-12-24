@@ -205,6 +205,73 @@ describe('🔴 เส้นทางบันทึกใบแจ้งหน�
   });
 });
 
+/** การ "ตัดสินความเป็นเจ้าของสิทธิ์" ที่อ่านจาก JSON ซึ่งสมาชิกแก้ได้ — ต้องไม่มีเหลืออยู่เลย
+ *  จับเฉพาะการ **เปรียบเทียบ** · การ *เขียน* ค่า `stripeSubscriptionId` ลง JSON ยังทำได้ตามปกติ */
+function ownershipFromMutableJson(sql: string): string[] {
+  const code = sqlCode(sql).replace(/\s+/g, ' ');
+  const hits: string[] = [];
+  for (const m of code.matchAll(/->>\s*'stripeSubscriptionId'\s*=\s*p_subscription/gi)) hits.push(m[0]);
+  for (const m of code.matchAll(/subscription_id\s*=\s*v_sub\s*->>\s*'stripeSubscriptionId'/gi)) hits.push(m[0]);
+  return hits;
+}
+
+/** 🔴 **ช่องหลบการถอนสิทธิ์** — Codex เจอเป็น P1 ข้อที่สี่บน PR #505 · ยืนยันเองแล้ว
+ *
+ *  สมาชิกล้างหรือเปลี่ยน `subscription.stripeSubscriptionId` ผ่าน `ws_save_state` ได้
+ *  โดยไม่แตะ `workspace_plan` และไม่แตะ provenance ⇒ ดูเหมือนไม่มีอะไรเกิดขึ้น
+ *  🔴 แล้วพอ webhook **คืนเงินเต็มจำนวน** หรือ **ยกเลิก** เข้ามา:
+ *   · ตัวคืนเงิน: `v_scoped` เป็น false ⇒ คืน `'recorded'` ก่อนถึง branch ถอนสิทธิ์
+ *     ⇒ **บันทึกการคืนเงินแล้ว แต่แพ็กที่จ่ายเงินยังอยู่** = คืนเงินแล้วยังได้ใช้ต่อ
+ *   · ตัวยกเลิก: ด่านลดแพ็กอ่านค่าเดียวกัน ⇒ คืน `'canceled'` โดย **ไม่ได้ลดแพ็กจริง**
+ *  ⇒ ผู้ใช้ "ยับยั้งการถอนสิทธิ์ของตัวเอง" ได้
+ *
+ *  🟢 แหล่งที่เชื่อถือได้มีอยู่แล้วแต่ไม่ได้ใช้: `v_intent` เป็น snapshot **ก่อน** การอัปเดต
+ *     และด่าน mapping ที่หัวฟังก์ชันปฏิเสธ `p_subscription` ที่ขัดกับ `v_intent.subscription_id`
+ *     ที่ไม่เป็น null อยู่แล้ว ⇒ `v_intent.subscription_id = p_subscription` แปลว่า
+ *     "มีใบแจ้งหนี้ก่อนหน้าเปิดใช้ intent นี้กับ subscription นี้ไปแล้ว" ซึ่งสมาชิกแก้ไม่ได้
+ */
+describe('🔴 ความเป็นเจ้าของสิทธิ์ ต้องมาจาก intent ฝั่งเซิร์ฟเวอร์ ไม่ใช่ JSON ที่สมาชิกแก้ได้', () => {
+  it('ไม่มีการตัดสินความเป็นเจ้าของจาก `stripeSubscriptionId` ใน JSON เหลืออยู่', () => {
+    const hits = ownershipFromMutableJson(reconcileSql);
+    expect(
+      hits,
+      'เทียบ stripeSubscriptionId จาก workspace_state เพื่อตัดสินสิทธิ์ ⇒ สมาชิกล้างค่าแล้ว ' +
+        'ยับยั้งการคืนเงิน/ยกเลิกของตัวเองได้ (P1 · PR #505)',
+    ).toEqual([]);
+  });
+
+  it('ตัวคืนเงินอ่านความเป็นเจ้าของจาก v_intent.subscription_id', () => {
+    const code = sqlCode(functionBody(reconcileSql, 'ceo_stripe_reconcile_invoice_v2')).replace(/\s+/g, ' ');
+    expect(code).toMatch(/v_scoped\s*:=\s*v_intent\.subscription_id\s*=\s*p_subscription/i);
+    // ด่าน "มีเจ้าอื่นถืออยู่ไหม" ต้องอ่านจากตาราง intents ไม่ใช่จาก JSON
+    expect(code).toMatch(/from public\.ceo_stripe_checkout_intents where workspace_id=v_workspace and state='active' and id<>p_intent/i);
+  });
+
+  it('ตัวยกเลิกก็ต้องอ่านจาก v_intent.subscription_id เช่นกัน', () => {
+    const code = sqlCode(functionBody(reconcileSql, 'ceo_stripe_cancel_subscription_v2')).replace(/\s+/g, ' ');
+    expect(code.length, 'หาเนื้อ ceo_stripe_cancel_subscription_v2 ไม่เจอ').toBeGreaterThan(200);
+    expect(code).toMatch(/if v_intent\.subscription_id = p_subscription and/i);
+  });
+
+  it('การ "เขียน" stripeSubscriptionId ลง JSON ยังต้องทำได้ (ด่านนี้ห้ามเฉพาะการเทียบ)', () => {
+    expect(sqlCode(reconcileSql)).toMatch(/'stripeSubscriptionId',p_subscription/);
+    expect(ownershipFromMutableJson("v_sub := jsonb_build_object('stripeSubscriptionId',p_subscription);")).toEqual([]);
+  });
+
+  it('🔴 รูปร่างเดิมต้องถูกจับได้ (ยืนยันว่าด่านไม่ได้เขียวลอย ๆ)', () => {
+    expect(ownershipFromMutableJson("v_scoped := v_sub->>'stripeSubscriptionId'=p_subscription;")).toHaveLength(1);
+    expect(ownershipFromMutableJson("if v_state->'subscription'->>'stripeSubscriptionId'=p_subscription then")).toHaveLength(1);
+    expect(ownershipFromMutableJson("where subscription_id=v_sub->>'stripeSubscriptionId' and state='active'")).toHaveLength(1);
+    // คอมเมนต์ต้องซื้อด่านไม่ได้
+    expect(ownershipFromMutableJson("-- v_scoped := v_sub->>'stripeSubscriptionId'=p_subscription")).toEqual([]);
+  });
+
+  it('เหตุผลต้องอยู่ในไฟล์ SQL จริง (ledger #41)', () => {
+    expect(reconcileSql).toContain('veto their own revocation');
+    expect(reconcileSql).toContain('never from workspace_state JSON');
+  });
+});
+
 describe('ด่านนี้จับของจริงได้ ไม่ใช่เขียวเพราะไฟล์วันนี้', () => {
   const guard = (sqlBody: string) => {
     const { write, sync } = provenanceShape(sqlBody);
