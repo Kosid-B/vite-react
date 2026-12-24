@@ -352,6 +352,29 @@ describe('เส้นแบ่งแหล่งความจริงขอ�
     },
   );
 
+  /** 🔴 **กฎข้อที่ ④ — ที่การทบทวนรอบนี้เพิ่งได้มา**
+   *  สมาชิกไม่ได้แก้ได้แค่ "ค่า" — เขา **ลบทั้งคีย์** ได้ด้วย (`ws_save_state` เขียน `data` ทั้งก้อน)
+   *  และ `||` กับ `jsonb_set` ของ Postgres เป็น strict ⇒ คีย์ที่หายกลายเป็น SQL NULL แล้วแพร่ออกมา
+   *  ⇒ `workspace_state.data` เป็น `not null` (0002) ⇒ เกิด exception ⇒ **ทั้ง transaction ย้อนกลับ**
+   *  ⇒ การยกเลิก/คืนเงินไม่เกิดขึ้นเลย · webhook คืน 500 ไปเรื่อย ๆ · แพ็กที่จ่ายเงินยังอยู่
+   *  ⇒ **การลบคีย์กลายเป็นวิธีปฏิเสธการถอนสิทธิ์** ซึ่งร้ายกว่าการแก้ค่า เพราะด่านอ่านค่าไม่ทันด้วยซ้ำ
+   *  ⇒ ทุกการอ่าน JSON ที่สมาชิกคุมได้ ต้อง **normalize ก่อนใช้** ไม่ใช่แค่ "ไม่เชื่อเพื่อการตัดสิน" */
+  it('🔴 ทุกการเขียน workspace_state ต้อง normalize JSON ของสมาชิกก่อน (ลบคีย์ต้องไม่ยับยั้งการถอนสิทธิ์)', () => {
+    const code = sqlCode(reconcileSql).replace(/\s+/g, ' ');
+    const bare: string[] = [];
+    // อาร์กิวเมนต์แรกของ jsonb_set ต้องเป็น coalesce(...)
+    for (const m of code.matchAll(/jsonb_set\(\s*([a-z_]+)\s*,/gi)) bare.push(`jsonb_set(${m[1]}`);
+    // และ object ที่เอาไป `||` ต้องเป็น coalesce(...) ไม่ใช่ `v_x->'subscription'` เปล่า ๆ
+    for (const m of code.matchAll(/\(\s*([a-z_]+)->'subscription'\s*\)\s*\|\|/gi)) bare.push(`(${m[1]}->'subscription') ||`);
+    expect(
+      bare,
+      'อ่าน JSON ของสมาชิกโดยไม่ normalize ⇒ ลบคีย์ทิ้งแล้ว NULL แพร่ ⇒ ชน not null ⇒ ' +
+        `ทั้ง transaction ย้อนกลับ ⇒ ถอนสิทธิ์ไม่สำเร็จ (P1 · PR #505): ${bare.join(' | ')}`,
+    ).toEqual([]);
+    // กันผ่านเพราะหาไม่เจอ: ต้องมี jsonb_set ที่ coalesce แล้วอยู่จริง
+    expect((code.match(/jsonb_set\(coalesce\(/gi) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+
   it('🔴 v1 ที่ยังมีบั๊กเดิม ต้องถูกถอนออก ไม่ใช่ปล่อยไว้เฉย ๆ', () => {
     const retire = readdirSync(MIG_DIR)
       .filter((f) => f.endsWith('.sql'))

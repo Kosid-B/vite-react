@@ -257,8 +257,15 @@ begin
   -- field through ws_save_state and keep a paid plan while this function still returned 'canceled'.
   if v_intent.subscription_id = p_subscription and coalesce(v_plan,'free') in ('free',v_intent.plan)
     and (coalesce(v_plan,'free')='free' or (v_expected_updated is not null and v_plan_updated=v_expected_updated)) then
-    update public.workspace_state set data=jsonb_set(v_state,'{subscription}',
-        (v_state->'subscription') || jsonb_build_object('plan','free','status','cancelled','autoRenew',false)),updated_at=now()
+    -- Normalize member-controlled JSON before merging: a member can delete the whole `subscription`
+    -- key through ws_save_state, not just change a value. jsonb concatenation and jsonb_set are
+    -- strict, so a missing key made this write evaluate to NULL, workspace_state.data is NOT NULL
+    -- (0002_workspaces.sql), and the resulting exception rolled the whole cancellation back: the
+    -- webhook returned 500 forever and the paid entitlement stayed. Removing the key must not be a
+    -- way to refuse revocation, so both the document and the object default to '{}'.
+    update public.workspace_state set data=jsonb_set(coalesce(v_state,'{}'::jsonb),'{subscription}',
+        coalesce(v_state->'subscription','{}'::jsonb)
+          || jsonb_build_object('plan','free','status','cancelled','autoRenew',false)),updated_at=now()
       where workspace_id=v_workspace;
     update public.workspace_plan set plan='free',updated_at=now() where workspace_id=v_workspace;
     update public.ceo_stripe_checkout_intents set entitlement_updated_at=now() where id=p_intent;
