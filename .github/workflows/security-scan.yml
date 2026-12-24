@@ -4,7 +4,7 @@ name: Security Scan
 # ป้องกันคีย์ลับหลุดเข้า repo (root cause ของ R1) + ตรวจช่องโหว่ dependency ที่ ship จริงอัตโนมัติ
 on:
   # 🔁 **แก้ 24 ธ.ค. 2569 — เคยเขียนที่นี่ว่า "เพิ่ม `main` เพื่อให้สแกน `main` ต่อไป" = ผิด**
-  #    (ledger #126) GitHub อ่านไฟล์ workflow **จาก branch ที่เกิดเหตุการณ์** ไม่ใช่จาก default branch
+  #    (ledger #127) GitHub อ่านไฟล์ workflow **จาก branch ที่เกิดเหตุการณ์** ไม่ใช่จาก default branch
   #    และ `main` ของรีโปนี้ถูกทับด้วยสายโค้ดอื่น ซึ่งมี workflow **ไฟล์เดียวคือ `deploy.yml`**
   #    ⇒ ใส่ `main` ตรงนี้ **ไม่มีผลอะไรเลย** · วัดแล้ว: run ล่าสุดบน branch `main` = 1 ธ.ค. 2569
   #    และ `main` HEAD (`10e35a99` · 15 ธ.ค.) มี check-run แค่ `deploy` + `build` ไม่มี gitleaks/audit

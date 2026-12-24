@@ -457,14 +457,14 @@ CEO AI Thailand (ผลิตภัณฑ์ · Growth & Technology Engine) — 
    🔴 สาเหตุที่ GitGuardian บอกว่า diff ใหญ่ **ตรวจจากเซสชันไม่ได้** — เป็นได้ทั้งขนาด diff เทียบ default branch
       ที่ถูกทับ หรือโควตา API ขององค์กร ⇒ เขียนว่า **ตรวจไม่ได้** ห้ามเดาเหตุ
    กลไก: `ciGate.test.ts` อ่าน **`ci.yml` และ `cloudflare-deploy.yml` ตัวจริง** ⇒ ขั้นใหม่ที่ไม่อยู่ใน `npm run ci` = แดงทันที
-   🔁 **แก้ 24 ธ.ค. 69 — ประโยคบนนี้เคยเป็นจริงแค่ครึ่งเดียว** (ledger #126) ด่านอ่านแค่ `/npm run (\w+)/`
+   🔁 **แก้ 24 ธ.ค. 69 — ประโยคบนนี้เคยเป็นจริงแค่ครึ่งเดียว** (ledger #127) ด่านอ่านแค่ `/npm run (\w+)/`
       ⇒ ขั้นที่สั่ง **`node --test` · `npx` · `bash` · `python` เดินผ่านฟรี** · พิสูจน์ด้วยของจริง: PR #505
       เพิ่ม 7 สคริปต์ `node --test` เข้า `ci.yml` แล้วด่านยังเขียว **24/24** ⇒ ตอนนี้อ่าน **คำสั่งจริงทุกตัว**
       (รวม `run: |` หลายบรรทัด + บรรทัดที่ต่อด้วย `\`) · allowlist มีแค่ `npm ci/install`
       ⚠️ คุม **`ci.yml` เท่านั้น** — workflow ที่ deploy ยังใช้กฎ `npm run` เดิม เพราะมี `npx wrangler deploy`
          ที่รันในเครื่องไม่ได้จริง ⇒ **ห้ามอ่านว่าคุ้มทุก workflow**
 
-🌿 **🔴 workflow มีผลเฉพาะกับ branch ที่ไฟล์นั้นอยู่ — แก้บน release branch ไม่กระทบ `main`** (วัด 24 ธ.ค. 69 · ledger #126)
+🌿 **🔴 workflow มีผลเฉพาะกับ branch ที่ไฟล์นั้นอยู่ — แก้บน release branch ไม่กระทบ `main`** (วัด 24 ธ.ค. 69 · ledger #127)
    GitHub อ่านไฟล์ workflow **จาก branch ที่เกิดเหตุการณ์** ไม่ใช่จาก default branch
    🟢 **`main` มี workflow ไฟล์เดียวคือ `deploy.yml`** (`contents/.github/workflows?ref=main` คืนชื่อเดียว)
    ⇒ สองประโยคที่เคยเขียนไว้ในรีโปนี้ **เป็นเท็จทั้งคู่ และแก้แล้ว**:

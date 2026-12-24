@@ -12,7 +12,7 @@ import { resolve } from 'node:path';
  *
  * เทสต์นี้อ่าน ci.yml **ตัวจริง** แล้วบังคับว่า **ทุกคำสั่ง** ที่ CI รัน
  * ต้องอยู่ใน `npm run ci` ของ package.json ด้วย (ไม่ใช่เฉพาะขั้นที่ขึ้นต้นด้วย `npm run`
- * — ข้อจำกัดเดิมที่ทำให้ขั้น `node --test` ของ PR #505 เดินผ่าน · ledger #126)
+ * — ข้อจำกัดเดิมที่ทำให้ขั้น `node --test` ของ PR #505 เดินผ่าน · ledger #127)
  * ⇒ ใครเพิ่มขั้นใหม่เข้า CI แล้วไม่ใส่ใน `npm run ci` = เทสต์แดงทันที
  *   (ไม่ใช่ "รอให้ CI แดงแล้วค่อยรู้" ซึ่งเป็นสิ่งที่ทำให้พลาดรอบนี้)
  */
@@ -74,7 +74,7 @@ describe('MAINLINE — ทุก workflow ต้องชี้ branch เดี
     }
   });
 
-  /** 🔁 **แก้ 24 ธ.ค. 2569 — ข้อนี้เคยบังคับให้มี `main` อยู่ใน trigger** (ledger #126)
+  /** 🔁 **แก้ 24 ธ.ค. 2569 — ข้อนี้เคยบังคับให้มี `main` อยู่ใน trigger** (ledger #127)
    *  เหตุผลเดิม ("สแกนไม่ได้ปล่อยของ ⇒ สแกนมากกว่าดีกว่า") ฟังดูถูก แต่ **วัดแล้วว่าไม่เกิดขึ้นจริง**:
    *  GitHub อ่าน workflow จาก branch ที่เกิดเหตุการณ์ · `main` มี workflow ไฟล์เดียวคือ `deploy.yml`
    *  ⇒ run ล่าสุดของ security-scan บน branch `main` = **1 ธ.ค. 2569** ทั้งที่ main ขยับเมื่อ 15 ธ.ค.
@@ -93,7 +93,7 @@ describe('MAINLINE — ทุก workflow ต้องชี้ branch เดี
     expect(readWf('security-scan.yml')).toContain('ไฟล์เดียวคือ `deploy.yml`');
   });
 
-  /** 🔁 **ชื่อข้อนี้เคยเป็น "Pages ต้องไม่ auto-deploy" ซึ่งอ่านว่าเป็นจริงทั้งรีโป — ผิด** (ledger #126)
+  /** 🔁 **ชื่อข้อนี้เคยเป็น "Pages ต้องไม่ auto-deploy" ซึ่งอ่านว่าเป็นจริงทั้งรีโป — ผิด** (ledger #127)
    *  ไฟล์ **ฉบับบน mainline** ไม่ auto-deploy จริง · แต่ `main` ถือสำเนาของตัวเองที่ยังมี
    *  `push: branches: [main]` ⇒ Pages **ยัง publish สายโค้ดอื่น** (รันจริง 15 ธ.ค. 2569 · success)
    *  ⇒ ด่านในรีโปคุมได้แค่ฉบับบน mainline · ฉบับบน `main` อยู่นอกมือเรา (เจ้าของเท่านั้นที่แก้ได้) */
@@ -119,7 +119,7 @@ function stripComments(yml: string): string {
 
 /** ดึง **คำสั่งเชลล์ทุกตัว** ที่ workflow สั่งจริง — ไม่ใช่เฉพาะที่ขึ้นต้นด้วย `npm run`
  *
- * 🔴 ledger #126 — ด่านเดิมอ่านด้วย /npm run (\w+)/ อย่างเดียว ⇒ ขั้นที่สั่ง
+ * 🔴 ledger #127 — ด่านเดิมอ่านด้วย /npm run (\w+)/ อย่างเดียว ⇒ ขั้นที่สั่ง
  *    `node --test …` · `npx …` · `bash …` · `python …` **เดินผ่านฟรี**
  *    ทั้งที่ `npm run ci` ไม่ได้รันมันเลย ⇒ "เขียวในเครื่อง" ไม่เท่ากับ "เขียวบน CI" อีกต่อไป
  *    ซึ่งคือความผิด #36 ตัวเดิมเป๊ะ แค่เข้ามาทางประตูที่ด่านไม่ได้เฝ้า
@@ -132,18 +132,29 @@ function runCommandsIn(yml: string): string[] {
   const lines = stripComments(yml).split('\n');
   const cmds: string[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const m = /^(\s*)-?\s*run:\s*(.*)$/.exec(lines[i]);
+    // 🔴 จับ "ทุกอย่างก่อนคำว่า run:" เป็นคอลัมน์ของคีย์ — ไม่ใช่แค่ช่องว่างหน้าบรรทัด
+    //    เพราะ `- run: |` ทำให้คอลัมน์จริงอยู่หลังขีด ⇒ ถ้าใช้ช่องว่างหน้าบรรทัด
+    //    คีย์พี่น้องอย่าง `shell: bash` / `working-directory:` จะถูกกลืนเข้ามาเป็นคำสั่ง
+    //    (Codex จับได้บน PR #510: คืน ["npm run lint", "shell: bash"])
+    const m = /^(\s*(?:-\s+)?)run:\s*(.*)$/.exec(lines[i]);
     if (!m) continue;
-    const indent = m[1].length;
+    const keyCol = m[1].length;
     let body = m[2];
-    if (/^[|>][-+]?$/.test(body.trim())) {
-      body = '';
+    const scalar = /^([|>])([-+]?)$/.exec(body.trim());
+    if (scalar) {
+      const folded = scalar[1] === '>';
+      const block: string[] = [];
       for (let j = i + 1; j < lines.length; j++) {
-        if (lines[j].trim() === '') continue;
-        if ((/^\s*/.exec(lines[j]) as RegExpExecArray)[0].length <= indent) break;
-        body += lines[j].trim() + '\n';
+        if (lines[j].trim() === '') { block.push(''); i = j; continue; }
+        if ((/^\s*/.exec(lines[j]) as RegExpExecArray)[0].length <= keyCol) break;
+        block.push(lines[j].trim());
         i = j;
       }
+      // 🔴 `|` = ขึ้นบรรทัดใหม่จริง (คนละคำสั่ง) · `>` = YAML **พับ** บรรทัดเป็นช่องว่าง
+      //    (บรรทัดว่างคั่น = ขึ้นย่อหน้าใหม่ = คนละคำสั่ง) — เคยทำเป็น `|` ทั้งคู่ ⇒ ฟ้องผิด
+      body = folded
+        ? block.join('\n').split(/\n\s*\n/).map((par) => par.split('\n').join(' ')).join('\n')
+        : block.join('\n');
     }
     for (const part of body.replace(/\\\s*\n\s*/g, ' ').split(/\n|&&|;|\|\|/)) {
       const c = part.trim();
@@ -246,6 +257,39 @@ describe('ci gate — เครื่องมือที่ตรวจใน�
     expect(found.join(' ')).not.toContain('npm run lint');
   });
 
+  /** 🔴 Codex จับได้อีกสองข้อบน PR นี้ — ทั้งคู่เป็น **false positive** ของตัวดึงคำสั่ง
+   *  ตัวดึงที่ฟ้องของที่ไม่ผิด อันตรายพอกับตัวที่ปล่อยของผิด: มันสอนให้คนถัดไป
+   *  "แก้ให้เขียว" ด้วยการเลี่ยงด่าน แทนที่จะแก้ของจริง */
+  it('🔴 `- run: |` ต้องไม่กลืนคีย์พี่น้อง (shell / working-directory) มาเป็นคำสั่ง', () => {
+    const yml = ['jobs:', '  build-test:', '    steps:',
+      '      - run: |', '          npm run lint', '        shell: bash', ''].join('\n');
+    expect(runCommandsIn(yml)).toEqual(['npm run lint']);
+    expect(uncoveredCommands(yml, 'npm run lint')).toEqual([]);
+
+    const wd = ['jobs:', '  build-test:', '    steps:',
+      '      - run: |', '          npm run lint', '        working-directory: ./app', ''].join('\n');
+    expect(runCommandsIn(wd)).toEqual(['npm run lint']);
+  });
+
+  it('🔴 `run: >-` ต้องพับบรรทัดตามกติกา YAML ไม่ใช่แยกเป็นคนละคำสั่ง', () => {
+    const raw = 'node --test scripts/verify-ceo-stripe-charge-proof.mjs';
+    const yml = ['jobs:', '  build-test:', '    steps:', '      - name: Billing', '        run: >-',
+      '          node --test', '          scripts/verify-ceo-stripe-charge-proof.mjs', ''].join('\n');
+    expect(runCommandsIn(yml)).toEqual([raw]);
+    expect(uncoveredCommands(yml, `npm run lint && ${raw}`)).toEqual([]);
+
+    // บรรทัดว่างใน folded scalar = ขึ้นย่อหน้าใหม่ = คนละคำสั่ง
+    const two = ['jobs:', '  build-test:', '    steps:', '      - run: >-',
+      '          npm run lint', '', '          npm run build', ''].join('\n');
+    expect(runCommandsIn(two)).toEqual(['npm run lint', 'npm run build']);
+  });
+
+  it('`|` ยังต้องแยกบรรทัดเป็นคนละคำสั่งเหมือนเดิม (ไม่ได้พับทุกอย่าง)', () => {
+    const yml = ['jobs:', '  build-test:', '    steps:', '      - run: |',
+      '          npm run lint', '          npm run build', ''].join('\n');
+    expect(runCommandsIn(yml)).toEqual(['npm run lint', 'npm run build']);
+  });
+
   /** 🔴 Codex จับได้บน PR นี้เอง — ทำซ้ำตามที่มันบอกเป๊ะ
    *  ถ้าคำสั่งดิบตัวเดียวกันอยู่ทั้งใน ci.yml และใน script `ci` แปลว่า local = CI จริง
    *  ⇒ ต้องผ่าน · ไม่งั้นด่านบังคับให้ห่อเป็น npm script โดยที่ข้อความแจ้งก็ผิดความจริงด้วย */
@@ -317,7 +361,7 @@ function triggerBranches(yml: string): string[] {
   return out;
 }
 
-/** 🔴 ledger #126 — ความผิดเชิงกลไกที่แพงที่สุดของรอบนี้
+/** 🔴 ledger #127 — ความผิดเชิงกลไกที่แพงที่สุดของรอบนี้
  *
  *  GitHub อ่านไฟล์ workflow **จาก branch ที่เกิดเหตุการณ์** ไม่ใช่จาก default branch
  *  ⇒ แก้ไฟล์ workflow บน release branch **ไม่มีผลกับ `main` เลย** ไม่ว่าจะเขียนอะไรใน trigger
@@ -329,7 +373,7 @@ function triggerBranches(yml: string): string[] {
  *   ② เขียนใน deploy.yml ว่า "Pages จะค้างที่ build 8 ธ.ค." — จริง ๆ รันอีกครั้ง 15 ธ.ค. จากสำเนาบน main
  *  ⇒ ด่านนี้ห้ามประกาศ `main` ใน trigger ของรีโปนี้ เพราะมัน **อ่านแล้วเข้าใจผิด ไม่ใช่ทำงาน**
  */
-describe('workflow trigger ต้องไม่โฆษณาสิ่งที่ทำไม่ได้ (ledger #126)', () => {
+describe('workflow trigger ต้องไม่โฆษณาสิ่งที่ทำไม่ได้ (ledger #127)', () => {
   it('อ่านไฟล์ workflow เจอจริง (กันผ่านเพราะหาโฟลเดอร์ไม่เจอ)', () => {
     expect(WORKFLOWS.length).toBeGreaterThanOrEqual(5);
     expect(WORKFLOWS.map(([n]) => n)).toContain('ci.yml');
@@ -357,7 +401,7 @@ describe('workflow trigger ต้องไม่โฆษณาสิ่งท�
   it('เหตุผลต้องยังอยู่ในไฟล์ ไม่ใช่อยู่แต่ในเทสต์', () => {
     const sec = WORKFLOWS.find(([n]) => n === 'security-scan.yml')?.[1] ?? '';
     expect(sec).toContain('branch ที่เกิดเหตุการณ์');
-    expect(sec).toContain('ledger #126');
+    expect(sec).toContain('ledger #127');
     const dep = WORKFLOWS.find(([n]) => n === 'deploy.yml')?.[1] ?? '';
     expect(dep).toContain('15 ธ.ค.');
     expect(dep).toContain('สำเนา');
