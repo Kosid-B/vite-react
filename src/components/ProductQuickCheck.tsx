@@ -54,6 +54,13 @@ export default function ProductQuickCheck({ onGetStarted }: { onGetStarted: () =
   const [fixed, setFixed] = useState(DEMO.fixed);
   const [shown, setShown] = useState(true);   // เห็นผลตั้งแต่วินาทีแรก
   const [touched, setTouched] = useState(false); // false = ยังเป็นตัวอย่าง ห้ามนับเป็นข้อมูลจริง
+  /* 🔴 แยกจาก `touched` โดยเจตนา (ธ.ค. 2569 · Codex จับได้ใน PR #507)
+   *   `touched` เป็น true ทันทีที่แตะช่องไหนก็ได้ — รวม dropdown "ธุรกิจแบบไหน" และชื่อสินค้า
+   *   แต่ `canSubmit` ก็เป็น true อยู่แล้วตั้งแต่เรนเดอร์แรก เพราะ DEMO = ราคา 50 ทุน 30
+   *   ⇒ แค่เปลี่ยน dropdown แล้วรอ = บันทึก **ตัวเลขตัวอย่างของเรา** ขึ้น DB เป็นข้อมูลของเขา
+   *   ⇒ `quickcheck_agg` (การกระจายตามประเภทธุรกิจ · มัธยฐาน · นับ verdict) จะเพี้ยนทั้งแผง
+   *   นี่คือความผิดข้อ 11 เป๊ะ ๆ: ข้อมูลที่ดูเหมือนจริงแต่ไม่จริง อันตรายกว่าไม่มีข้อมูล */
+  const [numTouched, setNumTouched] = useState(false);
   const [topics, setTopics] = useState<TopicId[]>([]);
 
   /** ผู้ใช้แตะช่องไหนก็ตาม = เลิกเป็นตัวอย่าง เริ่มนับเป็นข้อมูลจริง */
@@ -67,10 +74,20 @@ export default function ProductQuickCheck({ onGetStarted }: { onGetStarted: () =
     };
   }
 
+  /** ช่องที่เป็น "ตัวเลขของเขาเอง" — มีแค่ช่องพวกนี้ที่ทำให้บันทึกขึ้น DB ได้ */
+  function touchNum(set: (v: string) => void) {
+    const t = touch(set);
+    return (v: string) => { setNumTouched(true); t(v); };
+  }
+
   /** ส่งขึ้นแผงแอดมิน (นิรนาม · ไม่มีชื่อสินค้า) — เงียบเสมอ ห้ามทำหน้าเว็บพัง */
   function report(nextTopics: readonly TopicId[], cta: boolean) {
     if (!isSupabaseEnabled || !supabase) return;   // local/preview → ข้าม
-    if (!touched) return;   // ยังเป็นตัวเลขตัวอย่างของเรา ไม่ใช่ของผู้ใช้ → ไม่นับ
+    if (!touched) return;
+    /* 🔴 ประตูเดียว: ตัวเลขยังเป็นของเรา = ห้ามเขียนลงตาราง ไม่ว่ามาจากทางไหน
+     *   ปิดทั้งทางใหม่ (บันทึกอัตโนมัติ) และทางเดิม (กดหัวข้อ/กดสมัครโดยไม่แก้ตัวเลข)
+     *   ⇒ เส้นแบ่งความสะอาดของข้อมูลอยู่ที่เดียว ไม่ใช่สองที่ (พลาดที่เดียวก็เปื้อน) */
+    if (!numTouched) return;   // ยังเป็นตัวเลขตัวอย่างของเรา ไม่ใช่ของผู้ใช้ → ไม่นับ
     try {
       const payload = quickTrackPayload(currentFunnelSession(), input, nextTopics, cta);
       /* 🔴 ห้ามกลืน error เงียบ ๆ (ธ.ค. 2569)
@@ -138,10 +155,10 @@ export default function ProductQuickCheck({ onGetStarted }: { onGetStarted: () =
   const reportRef = useRef(report);
   reportRef.current = report;
   useEffect(() => {
-    if (!touched || !canSubmit) return;
+    if (!numTouched || !canSubmit) return;
     const t = setTimeout(() => reportRef.current(topics, false), AUTOSAVE_MS);
     return () => clearTimeout(t);
-  }, [touched, canSubmit, input, topics]);
+  }, [numTouched, canSubmit, input, topics]);
 
   const field: React.CSSProperties = {
     width: '100%', padding: '11px 13px', borderRadius: 10, border: `1px solid ${C.border}`,
@@ -193,19 +210,19 @@ export default function ProductQuickCheck({ onGetStarted }: { onGetStarted: () =
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 14 }}>
           <div>
             <label style={lbl}>ราคาขาย/หน่วย (บาท) *</label>
-            <input style={field} inputMode="decimal" value={price} onChange={(e) => touch(setPrice)(e.target.value)} placeholder="50" />
+            <input style={field} inputMode="decimal" value={price} onChange={(e) => touchNum(setPrice)(e.target.value)} placeholder="50" />
           </div>
           <div>
             <label style={lbl}>ต้นทุน/หน่วย (บาท) *</label>
-            <input style={field} inputMode="decimal" value={cost} onChange={(e) => touch(setCost)(e.target.value)} placeholder="30" />
+            <input style={field} inputMode="decimal" value={cost} onChange={(e) => touchNum(setCost)(e.target.value)} placeholder="30" />
           </div>
           <div>
             <label style={lbl}>ขายได้/เดือน (หน่วย)</label>
-            <input style={field} inputMode="decimal" value={units} onChange={(e) => touch(setUnits)(e.target.value)} placeholder="1,000" />
+            <input style={field} inputMode="decimal" value={units} onChange={(e) => touchNum(setUnits)(e.target.value)} placeholder="1,000" />
           </div>
           <div>
             <label style={lbl}>ค่าใช้จ่ายคงที่/เดือน</label>
-            <input style={field} inputMode="decimal" value={fixed} onChange={(e) => touch(setFixed)(e.target.value)} placeholder="30,000" />
+            <input style={field} inputMode="decimal" value={fixed} onChange={(e) => touchNum(setFixed)(e.target.value)} placeholder="30,000" />
           </div>
           <div>
             <label style={lbl}>ธุรกิจแบบไหน</label>
