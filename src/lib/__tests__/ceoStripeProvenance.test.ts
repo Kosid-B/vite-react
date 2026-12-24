@@ -272,6 +272,129 @@ describe('🔴 ความเป็นเจ้าของสิทธิ์ �
   });
 });
 
+/** ชื่อตัวแปร/ตารางที่ถือ "ข้อมูลที่สมาชิกเขียนได้" ใน rpc สายเรียกเก็บเงิน
+ *  (ทุกตัวมีต้นทางเดียวคือ `workspace_state.data` ซึ่ง `ws_save_state` ให้สมาชิกเขียนทั้งก้อน) */
+const MEMBER_WRITABLE = ['workspace_state', 'v_data', 'v_sub', 'v_state'] as const;
+
+/** ดึง "เงื่อนไขของ if/elsif ที่จบด้วย return" — คือจุดที่ข้ามการถอนสิทธิ์ได้
+ *
+ *  🔴 ทำไมเจาะเฉพาะรูปนี้: P1 ทั้งสี่ข้อของ PR #505 มีรากเดียวกัน — ตรรกะเรียกเก็บเงิน
+ *     เชื่อ `workspace_state.data` ซึ่งสมาชิกเขียนได้ทั้งก้อน · และรูปที่ **อันตรายที่สุด**
+ *     คือเงื่อนไขที่พา `return` ออกไปก่อนถึง branch ถอนสิทธิ์
+ *     (คืนเงินแล้วแพ็กยังอยู่ · ยกเลิกแล้วไม่ลดแพ็ก)
+ *  ⚠️ ขอบเขตที่พูดให้ตรง: ไม่ได้ห้ามอ่าน JSON **ทุกที่** — การอ่านเพื่อ *ประกอบค่าที่จะเขียน*
+ *     (เช่น `case when jsonb_typeof(v_sub->'invoices')='array'` หรือ
+ *      `if exists(... jsonb_array_elements(v_invoices) ...)` ที่เลือกว่าจะแทนที่หรือแทรกหน้า)
+ *     ทำได้ เพราะมัน **ข้ามการถอนสิทธิ์ไม่ได้** · ของที่ข้ามได้คือเงื่อนไขที่ `return` */
+function guardConditionsReadingMemberJson(body: string): string[] {
+  const code = sqlCode(body).replace(/\s+/g, ' ');
+  const out: string[] = [];
+  // 🔴 `[^;]` สำคัญ: ถ้าใช้ `.*?` เฉย ๆ มันจะกินข้ามคำสั่งไปจนเจอ `then return` ที่อยู่ไกล
+  //    แล้วอ่าน "ทั้งฟังก์ชัน" เป็นเงื่อนไขเดียว ⇒ ฟ้องทุกอย่าง (เจอจริงตอนเขียนเทสต์นี้เอง)
+  //    เงื่อนไขของ plpgsql ไม่มี `;` อยู่ข้างใน จึงใช้ `;` เป็นขอบเขตได้
+  for (const m of code.matchAll(/\b(?:if|elsif)\b([^;]*?)\bthen\s+return\b/gi)) {
+    const cond = m[1];
+    if (MEMBER_WRITABLE.some((v) => new RegExp(`\\b${v}\\b`).test(cond))) out.push(cond.trim());
+  }
+  return out;
+}
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════════
+ *  เส้นแบ่งแหล่งความจริงของสิทธิ์ — ทบทวนทั้ง rpc 24 ธ.ค. 2569
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ไล่ครบ 7 ฟังก์ชันในสายเรียกเก็บเงินแล้ว ได้เส้นแบ่งสองชั้นที่ชัดเจน:
+ *
+ *  · `workspace_state.data.subscription` = **สิ่งที่แสดงผล** — สมาชิก *ทุกคน* เขียนได้ทั้งก้อน
+ *    ผ่าน `ws_save_state` (security definer · grant to authenticated · `set data = excluded.data`)
+ *  · `ceo_stripe_checkout_intents` / `ceo_stripe_paid_invoices` / `ceo_stripe_refunds` /
+ *    `workspace_plan` = **สิทธิ์จริง** — service_role หรือ trigger เท่านั้นที่เขียนได้
+ *
+ * กฎสามข้อที่ตามมา (P1 ทั้งสี่ของ PR #505 คือการละเมิดข้อใดข้อหนึ่ง):
+ *  ① ห้ามให้ค่าจาก `workspace_state.data` **ตัดสิน** อะไรในตรรกะเรียกเก็บเงิน  (P1 ②·④)
+ *  ② ห้ามให้ค่าจาก `workspace_state.data` **ไหลเข้า** `workspace_plan`         (P1 ②)
+ *  ③ `workspace_plan.updated_at` ต้องแปลว่า "แพ็กเปลี่ยนเมื่อไร"               (P1 ③)
+ *
+ * ⚠️ **สิ่งที่การทบทวนบอกว่า "ไม่ใช่ช่องโหว่" — เขียนไว้กันการแก้เกินจำเป็น**:
+ *   · คีย์อื่นที่สมาชิกตั้งเอง (`status` · `currentPeriodEnd` · `trialEndDate`) รอดจากการเขียนของ
+ *     service_role จริง **แต่ trigger อ่านแค่ `plan`** ⇒ ไม่ข้ามเส้นไปเป็นสิทธิ์ฝั่งเซิร์ฟเวอร์
+ *   · `access.effectiveRank`/`isExpired` อ่าน `data.subscription` ⇒ **การกั้นหน้าเว็บเป็นการกั้น
+ *     ฝั่งไคลเอนต์ตามดีไซน์เดิม** ไม่ใช่ของใหม่จาก PR นี้ · แก้ที่นี่ไม่ได้และไม่ควรแก้ที่นี่
+ *
+ * 🔴 **ข้อเท็จจริงที่ทำให้เรื่องนี้สำคัญกว่าที่เห็น**: ชั้นบังคับใช้แพ็กฝั่งเซิร์ฟเวอร์ชั้นเดียวที่มี
+ *    คือโควตา AI ซึ่งอ่าน `workspace_plan` และ **ปิดอยู่ตามค่าเริ่มต้น**
+ *    (`ENFORCE_AI_QUOTA`/`ENFORCE_AI_TOKENS` ต้องเป็น `'true'` ถึงจะทำงาน)
+ *    ⇒ วันนี้คุณค่าของ `workspace_plan` คือ **ความถูกต้องของบันทึกการเงิน**
+ *    ⇒ วันที่เปิดแฟล็ก มันจะกลายเป็นเรื่องเงินทันที ⇒ การแก้สี่ข้อนี้คือ **เงื่อนไขก่อนเปิดแฟล็ก**
+ *      ไม่ใช่งานเก็บกวาด
+ */
+describe('เส้นแบ่งแหล่งความจริงของสิทธิ์ — ทั้ง rpc สายเรียกเก็บเงิน', () => {
+  const BILLING_FUNCTIONS = [
+    'ceo_stripe_reconcile_invoice_v2',
+    'ceo_stripe_cancel_subscription_v2',
+  ] as const;
+
+  it('อ่านเนื้อทุกฟังก์ชันเจอจริง (กันผ่านเพราะหาไม่เจอ)', () => {
+    for (const fn of BILLING_FUNCTIONS) {
+      expect(functionBody(reconcileSql, fn).length, `หาเนื้อ ${fn} ไม่เจอ`).toBeGreaterThan(200);
+    }
+  });
+
+  it.each(BILLING_FUNCTIONS)(
+    '🔴 %s — เงื่อนไขที่พา `return` ต้องไม่อ่านข้อมูลที่สมาชิกเขียนได้',
+    (fn) => {
+      const bad = guardConditionsReadingMemberJson(functionBody(reconcileSql, fn));
+      expect(
+        bad,
+        'เงื่อนไขที่ตัดสินว่าจะ return หรือไม่ อ่านจาก workspace_state ซึ่งสมาชิกเขียนได้ ' +
+          `⇒ ข้ามการถอนสิทธิ์ของตัวเองได้ (P1 · PR #505): ${bad.join(' | ')}`,
+      ).toEqual([]);
+    },
+  );
+
+  it('🔴 v1 ที่ยังมีบั๊กเดิม ต้องถูกถอนออก ไม่ใช่ปล่อยไว้เฉย ๆ', () => {
+    const retire = readdirSync(MIG_DIR)
+      .filter((f) => f.endsWith('.sql'))
+      .map((f) => readFileSync(resolve(MIG_DIR, f), 'utf8'))
+      .join('\n');
+    const code = sqlCode(retire).replace(/\s+/g, ' ');
+    expect(
+      code,
+      'ceo_stripe_apply_invoice (v1) ยัง grant ให้ service_role และยังเขียนสิทธิ์จาก JSON ที่สมาชิกแก้ได้',
+    ).toMatch(/drop function if exists public\.ceo_stripe_apply_invoice\(/i);
+    expect(
+      code,
+      'ceo_stripe_cancel_subscription (v1) ยังกั้นการลดแพ็กด้วย JSON ที่สมาชิกแก้ได้',
+    ).toMatch(/drop function if exists public\.ceo_stripe_cancel_subscription\(uuid,text,text\)/i);
+    // ตัวที่ยังถูกเรียกอยู่ ห้ามถูกลบไปด้วย
+    expect(code).not.toMatch(/drop function if exists public\.ceo_stripe_reserve_checkout/i);
+  });
+
+  it('ข้อเท็จจริงที่กฎนี้ยืนอยู่บน: บังคับใช้แพ็กฝั่งเซิร์ฟเวอร์ยังปิดตามค่าเริ่มต้น', () => {
+    const quota = readFileSync(resolve(root, 'supabase/functions/_shared/quota.ts'), 'utf8');
+    expect(quota).toMatch(/ENFORCE_AI_QUOTA"\)\s*!==\s*"true"/);
+    expect(quota).toMatch(/ENFORCE_AI_TOKENS"\)\s*!==\s*"true"/);
+  });
+
+  it('ด่านนี้จับรูปเดิมได้ และไม่ฟ้องการอ่านเพื่อประกอบค่า', () => {
+    // รูปเดิมของ P1 ④ — ต้องถูกจับ
+    expect(guardConditionsReadingMemberJson(
+      "if not coalesce(v_scoped,false) and v_sub->>'x' is null then return 'recorded'; end if;",
+    )).toHaveLength(1);
+    expect(guardConditionsReadingMemberJson(
+      "if v_state->'subscription'->>'id'=p_subscription then return 'canceled'; end if;",
+    )).toHaveLength(1);
+    // อ่านเพื่อเลือกวิธีประกอบค่า (ไม่มี return) — ต้องไม่ถูกฟ้อง
+    expect(guardConditionsReadingMemberJson(
+      "if exists(select 1 from jsonb_array_elements(v_sub->'invoices') x) then v_invoices := x; end if;",
+    )).toEqual([]);
+    // คอมเมนต์ต้องซื้อด่านไม่ได้
+    expect(guardConditionsReadingMemberJson(
+      "-- if v_sub->>'x' is null then return 'recorded'; end if;",
+    )).toEqual([]);
+  });
+});
+
 describe('ด่านนี้จับของจริงได้ ไม่ใช่เขียวเพราะไฟล์วันนี้', () => {
   const guard = (sqlBody: string) => {
     const { write, sync } = provenanceShape(sqlBody);
