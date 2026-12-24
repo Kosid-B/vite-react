@@ -441,6 +441,17 @@ CEO AI Thailand (ผลิตภัณฑ์ · Growth & Technology Engine) — 
    ⇒ **ด่านที่เคยจับ JWT ของผมได้ (ledger #96) ไม่ได้ทำงาน และไม่ได้แดงให้เห็น**
    🔑 อ่านผลด่านด้วยคำสั่งนี้ ห้ามนับจาก "ไม่มีสีแดงบนหน้า PR":
    `gh api repos/Kosid-B/vite-react/commits/<sha>/check-runs --jq '.check_runs[]|{name,conclusion,title:.output.title}'`
+   🔴 **และคำสั่งนั้นยังไม่ครบ — ผู้ตรวจไม่ได้ตอบช่องทางเดียวกันทุกตัว** (24 ธ.ค. 69 · ledger #123)
+   | ผู้ตรวจ | อ่านที่ไหน |
+   |---|---|
+   | GitHub Actions + App (build-test · gitleaks · GitGuardian · audit) | `commits/<sha>/check-runs` |
+   | **Vercel** | `commits/<sha>/status` · `deployments` — ⚠️ **ชื่อ project ต่อท้ายหายเมื่อเหลือ project เดียว** ⇒ นับจำนวน status ที่ขึ้นต้นด้วย `Vercel` ห้ามจับคู่ชื่อเต็ม (ledger #121) |
+   | 🔴 **Codex** (`chatgpt-codex-connector[bot]` · รันทุก PR ตั้งแต่ 18 ธ.ค. 69) | **`issues/<n>/comments` + `pulls/<n>/ccr/review_threads`** |
+   ⇒ `gh api repos/Kosid-B/vite-react/pulls/<n>/ccr/review_threads --jq '.[]|select(.resolved==false)'`
+   ⇒ สถานะย่ออยู่ใน comment ของ bot: `codex-review-state:v1` → `has_unresolved_findings`
+   🔴 **เกิดจริง: PR #494 merge ขึ้น production ทั้งที่ `has_unresolved_findings: true`** ค้าง 6 วัน
+   🔴 **ห้ามพูดว่า "ด่านผ่านครบ" และห้ามนับเป็นจำนวน (5/5)** — ให้บอกชื่อสิ่งที่อ่านมาจริง ๆ
+      เพราะผู้ตรวจตัวถัดไปที่ใช้ช่องทางใหม่ จะยังมองไม่เห็นเหมือนเดิม
    ⚠️ **ห้ามแก้ด้วยการยอมรับ `neutral` เป็นผ่าน** — ที่ถูกคือ **บอกชัดว่าตัวไหนไม่ได้ตรวจ แล้วให้เจ้าของตัดสิน**
       (รอบที่เกิด: gitleaks ยัง `success` ⇒ ความคุ้มกันเรื่อง secret ไม่เป็นศูนย์ แต่ **ไม่ครบตามที่ตั้งไว้**)
    🔴 สาเหตุที่ GitGuardian บอกว่า diff ใหญ่ **ตรวจจากเซสชันไม่ได้** — เป็นได้ทั้งขนาด diff เทียบ default branch
