@@ -17,6 +17,18 @@ import { resolve } from 'node:path';
  *   (ไม่ใช่ "รอให้ CI แดงแล้วค่อยรู้" ซึ่งเป็นสิ่งที่ทำให้พลาดรอบนี้)
  */
 
+/**
+ * ⚠️ **ขอบเขตของด่านนี้ — เขียนไว้เพราะรอบหน้าจะอ่านแล้วเชื่อ (ledger #41)**
+ *
+ * `runCommandsIn` / `shellCommands` เป็น **ตัวอ่านโดยประมาณ ไม่ใช่ YAML/shell parser จริง**
+ * 24 ธ.ค. 2569 Codex ไล่หาเคสขอบบน PR #510 ได้ **8 ข้อติดกัน** และทุกข้อถูก:
+ *   ฟ้องเกิน 6 ข้อ (`- run: |` กลืนคีย์พี่น้อง · `>-` folded · อัญประกาศ · คอมเมนต์ YAML/เชลล์ ·
+ *   ตัวคั่นในอัญประกาศ · คำสั่งดิบที่มีทั้งสองฝั่ง) · **ปล่อยผ่าน 2 ข้อ** (ยุบช่องว่างในอัญประกาศ · ท่อ/background)
+ *
+ * 🔴 เส้นที่ถืออยู่: **ของที่ทำให้ด่าน "ปล่อยผ่าน" ต้องแก้เสมอ** (ด่านที่ไม่ทำงาน แย่กว่าไม่มีด่าน)
+ *    ส่วนเคสขอบที่ทำให้ "ฟ้องเกิน" แก้เท่าที่เจอ — ถ้าเจอรูปแบบใหม่ ให้แก้ตัวอ่าน **ห้ามแก้ด้วยการ
+ *    เติม allowlist หรือปิดเทสต์** และห้ามอ่านด่านนี้ว่า "ครอบคลุมทุกไวยากรณ์ของ YAML/เชลล์"
+ */
 const root = resolve(__dirname, '../../..');
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as {
   scripts: Record<string, string>;
@@ -168,6 +180,12 @@ function shellCommands(text: string): string[] {
     if (c === '\n') { push(); continue; }
     if (c === ';') { push(); continue; }
     if ((c === '&' && text[i + 1] === '&') || (c === '|' && text[i + 1] === '|')) { push(); i++; continue; }
+    // 🔴 ท่อเดี่ยว `|` และ background `&` ก็รันคำสั่งเพิ่มอีกตัว — ต้องแยกด้วย
+    //    ไม่งั้น `npm run lint | node scripts/x.mjs` ถูกรับทั้งก้อนจากกฎ `^npm run …`
+    //    (Codex จับได้บน PR #510 · ชั้นเดียวกับ "ด่านปล่อยผ่าน")
+    //    ⚠️ เว้น redirection ที่มี `&` ติดกับ `<`/`>` เช่น `2>&1` และ `&>` — ไม่ใช่ตัวคั่นคำสั่ง
+    if (c === '|') { push(); if (text[i + 1] === '&') i++; continue; }
+    if (c === '&' && !/[<>]$/.test(buf) && text[i + 1] !== '>') { push(); continue; }
     // คอมเมนต์เชลล์: `#` ที่ขึ้นต้นคำสั่งหรือมีช่องว่างนำหน้า — กินจนจบบรรทัด
     if (c === '#' && (buf === '' || /\s$/.test(buf))) {
       while (i < text.length && text[i] !== '\n') i++;
@@ -331,6 +349,22 @@ describe('ci gate — เครื่องมือที่ตรวจใน�
   /** 🔴 Codex จับได้อีกสองข้อบน PR นี้ — ทั้งคู่เป็น **false positive** ของตัวดึงคำสั่ง
    *  ตัวดึงที่ฟ้องของที่ไม่ผิด อันตรายพอกับตัวที่ปล่อยของผิด: มันสอนให้คนถัดไป
    *  "แก้ให้เขียว" ด้วยการเลี่ยงด่าน แทนที่จะแก้ของจริง */
+  it('🔴 ท่อเดี่ยวและ background ต้องถูกแยก — ไม่งั้นด่านปล่อยผ่าน (Codex finding บน PR #510)', () => {
+    const pipe = ['jobs:', '  build-test:', '    steps:',
+      '      - run: npm run lint | node scripts/proof.mjs', ''].join('\n');
+    expect(uncoveredCommands(pipe, 'npm run lint')).toEqual(['node scripts/proof.mjs']);
+
+    const bg = ['jobs:', '  build-test:', '    steps:',
+      '      - run: npm run lint & node scripts/proof.mjs', ''].join('\n');
+    expect(uncoveredCommands(bg, 'npm run lint')).toEqual(['node scripts/proof.mjs']);
+
+    // ⚠️ redirection ไม่ใช่ตัวคั่นคำสั่ง — ห้ามหั่น `2>&1` / `&>`
+    expect(shellCommands('npm run lint 2>&1')).toEqual(['npm run lint 2>&1']);
+    expect(shellCommands('npm run lint &> out.log')).toEqual(['npm run lint &> out.log']);
+    // และตัวคั่นที่อยู่ในอัญประกาศยังต้องไม่ถูกหั่นเหมือนเดิม
+    expect(shellCommands("node --p='a|b' x.mjs")).toEqual(["node --p='a|b' x.mjs"]);
+  });
+
   /** 🔴 ข้อนี้กลับทิศกับข้ออื่น: ที่ผ่านมาคือ "ฟ้องเกิน" ข้อนี้คือ "ปล่อยผ่าน"
    *  ปล่อยผ่าน = ด่านที่ไม่ทำงาน ⇒ ร้ายแรงกว่า ⇒ ต้องมีเทสต์ล็อกทั้งสองทิศ */
   it('🔴 ช่องว่างในอัญประกาศต้องไม่ถูกยุบ — คนละ pattern = คนละชุดเทสต์ (Codex finding บน PR #510)', () => {
