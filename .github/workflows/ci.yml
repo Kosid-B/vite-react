@@ -43,13 +43,7 @@ jobs:
         run: npm run test:run
 
       # Independent, offline CEO billing regression suite (no Stripe / database calls).
+      # 🔴 ต้องเรียกผ่าน `npm run` และอยู่ใน `npm run ci` ด้วย — ไม่งั้น "เขียวในเครื่อง"
+      #    ไม่เท่ากับ "เขียวบน CI" อีกต่อไป (ledger #36 · ด่าน `ciGate.test.ts`)
       - name: CEO Stripe offline regression (not runtime E2E)
-        run: |
-          node --test \
-            scripts/verify-ceo-stripe-charge-proof.mjs \
-            scripts/verify-ceo-refund-access.mjs \
-            scripts/verify-ceo-refund-receipt.mjs \
-            scripts/verify-ceo-refund-account-gate.mjs \
-            scripts/verify-ceo-stripe-cron-isolation.mjs \
-            scripts/verify-ceo-stripe-subscription-management.mjs \
-            scripts/verify-ceo-stripe-qa-preview.mjs
+        run: npm run test:ceo-billing

@@ -161,6 +161,19 @@ begin
   end if;
   update public.workspace_state set data=jsonb_set(coalesce(v_data,'{}'::jsonb),'{subscription}',v_sub),updated_at=now()
     where workspace_id=v_workspace;
+  -- Keep entitlement provenance in step with every write we make here.
+  -- trg_sync_workspace_plan (0035) bumps workspace_plan.updated_at on any service_role write to
+  -- workspace_state.data, even when the plan itself is unchanged. On a redelivered invoice neither
+  -- entitlement branch above runs, so entitlement_updated_at would keep its previous value while
+  -- workspace_plan.updated_at moved -- after which the provenance guard above returns 'recorded'
+  -- forever: later renewals and refunds silently stop applying and subscription management, which
+  -- requires the two timestamps to match, becomes unavailable.
+  -- now() is the transaction timestamp, so in the entitlement branches this is already a no-op;
+  -- a foreign same-plan grant from another billing channel is still detected, because only writes
+  -- made inside this locked transaction are adopted.
+  update public.ceo_stripe_checkout_intents c set entitlement_updated_at=wp.updated_at
+    from public.workspace_plan wp
+    where c.id=p_intent and wp.workspace_id=v_workspace;
 
   if v_cancel then return 'canceled'; end if;
   if v_full then return 'refunded'; end if;
