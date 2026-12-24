@@ -128,6 +128,22 @@ function stripComments(yml: string): string {
  * รองรับทั้ง `run: <cmd>` บรรทัดเดียว และ `run: |` ที่เป็นบล็อกหลายบรรทัด
  * (รวมบรรทัดที่ต่อด้วย `\` เข้าด้วยกันก่อน ไม่งั้นอาร์กิวเมนต์จะถูกนับเป็นคำสั่งแยก)
  */
+/** คลี่ค่า scalar แบบบรรทัดเดียวให้เป็น "สิ่งที่เชลล์ได้รับจริง"
+ *
+ *  🔴 Codex จับได้บน PR #510: `run: 'npm run lint'` / `run: "npm run lint"` เป็น YAML ที่ถูกต้อง
+ *     และ GitHub ถอดอัญประกาศก่อนรัน แต่ตัวดึงเดิมเก็บอัญประกาศติดมาด้วย
+ *     ⇒ แค่ใส่เครื่องหมายคำพูดให้ขั้นที่ครอบอยู่แล้ว ด่านก็แดง ทั้งที่ local กับ CI ไม่ได้ต่างกันเลย
+ *  ⚠️ เครือญาติเดียวกันที่ปิดไปพร้อมกัน: คอมเมนต์ท้ายบรรทัดของ plain scalar (` # …`)
+ *     ซึ่ง YAML ถือว่าเป็นคอมเมนต์ ไม่ใช่ส่วนของคำสั่ง
+ *  ⚠️ ไม่แตะ block scalar (`|` / `>`) — ในนั้นอัญประกาศและ `#` เป็นเนื้อคำสั่งจริง */
+function plainScalar(raw: string): string {
+  const t = raw.trim();
+  if (/^'([\s\S]*)'$/.test(t)) return t.slice(1, -1).replace(/''/g, "'");
+  if (/^"([\s\S]*)"$/.test(t)) return t.slice(1, -1).replace(/\\"/g, '"');
+  if (/^[|>][-+]?$/.test(t)) return t;
+  return t.replace(/\s+#.*$/, '');
+}
+
 function runCommandsIn(yml: string): string[] {
   const lines = stripComments(yml).split('\n');
   const cmds: string[] = [];
@@ -139,7 +155,7 @@ function runCommandsIn(yml: string): string[] {
     const m = /^(\s*(?:-\s+)?)run:\s*(.*)$/.exec(lines[i]);
     if (!m) continue;
     const keyCol = m[1].length;
-    let body = m[2];
+    let body = plainScalar(m[2]);
     const scalar = /^([|>])([-+]?)$/.exec(body.trim());
     if (scalar) {
       const folded = scalar[1] === '>';
@@ -260,6 +276,21 @@ describe('ci gate — เครื่องมือที่ตรวจใน�
   /** 🔴 Codex จับได้อีกสองข้อบน PR นี้ — ทั้งคู่เป็น **false positive** ของตัวดึงคำสั่ง
    *  ตัวดึงที่ฟ้องของที่ไม่ผิด อันตรายพอกับตัวที่ปล่อยของผิด: มันสอนให้คนถัดไป
    *  "แก้ให้เขียว" ด้วยการเลี่ยงด่าน แทนที่จะแก้ของจริง */
+  it('🔴 ค่าที่ใส่อัญประกาศตามกติกา YAML ต้องถูกถอดก่อนเทียบ (Codex finding บน PR #510)', () => {
+    const one = ['jobs:', '  build-test:', '    steps:', "      - run: 'npm run lint'", ''].join('\n');
+    const two = ['jobs:', '  build-test:', '    steps:', '      - run: "npm run lint"', ''].join('\n');
+    expect(runCommandsIn(one)).toEqual(['npm run lint']);
+    expect(runCommandsIn(two)).toEqual(['npm run lint']);
+    expect(uncoveredCommands(one, 'npm run lint')).toEqual([]);
+    expect(uncoveredCommands(two, 'npm run lint')).toEqual([]);
+  });
+
+  it('คอมเมนต์ท้ายบรรทัดของ plain scalar ต้องไม่ติดมากับคำสั่ง', () => {
+    const yml = ['jobs:', '  build-test:', '    steps:', '      - run: npm run lint # ด่านที่ถูกลืม', ''].join('\n');
+    expect(runCommandsIn(yml)).toEqual(['npm run lint']);
+    expect(uncoveredCommands(yml, 'npm run lint')).toEqual([]);
+  });
+
   it('🔴 `- run: |` ต้องไม่กลืนคีย์พี่น้อง (shell / working-directory) มาเป็นคำสั่ง', () => {
     const yml = ['jobs:', '  build-test:', '    steps:',
       '      - run: |', '          npm run lint', '        shell: bash', ''].join('\n');
