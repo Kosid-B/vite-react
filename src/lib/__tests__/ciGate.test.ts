@@ -186,6 +186,9 @@ function shellCommands(text: string): string[] {
       if (buf !== '' && !/\s$/.test(buf)) buf += ' ';
       continue;
     }
+    // 🔴 escape ที่อยู่ "นอก" อัญประกาศ ต้องกินตัวถัดไปด้วย — ไม่งั้น `\\"` ถูกอ่านว่าเปิดอัญประกาศ
+    //    แล้วบรรทัดถัดไปถูกกลืนเข้ามาเป็นคำสั่งเดียวกัน ⇒ ด่านปล่อยผ่าน (Codex · PR #510)
+    if (c === '\\') { buf += c; buf += text[++i] ?? ''; continue; }
     if (c === '\n') { push(); continue; }
     if (c === ';') { push(); continue; }
     if ((c === '&' && text[i + 1] === '&') || (c === '|' && text[i + 1] === '|')) { push(); i++; continue; }
@@ -358,6 +361,15 @@ describe('ci gate — เครื่องมือที่ตรวจใน�
   /** 🔴 Codex จับได้อีกสองข้อบน PR นี้ — ทั้งคู่เป็น **false positive** ของตัวดึงคำสั่ง
    *  ตัวดึงที่ฟ้องของที่ไม่ผิด อันตรายพอกับตัวที่ปล่อยของผิด: มันสอนให้คนถัดไป
    *  "แก้ให้เขียว" ด้วยการเลี่ยงด่าน แทนที่จะแก้ของจริง */
+  it('🔴 escape นอกอัญประกาศต้องไม่เปิดสถานะอัญประกาศ (Codex finding บน PR #510)', () => {
+    const yml = ['jobs:', '  build-test:', '    steps:', '      - run: |',
+      '          npm run lint -- --label=\\"', '          node scripts/proof.mjs', ''].join('\n');
+    expect(runCommandsIn(yml)).toHaveLength(2);
+    expect(uncoveredCommands(yml, 'npm run lint -- --label=\\"')).toEqual(['node scripts/proof.mjs']);
+    // อัญประกาศจริงยังต้องทำงานเหมือนเดิม
+    expect(shellCommands('echo "a; b"; echo c')).toEqual(['echo "a; b"', 'echo c']);
+  });
+
   it('🔴 `\\` ท้ายคอมเมนต์ต้องไม่ต่อบรรทัด — bash ไม่สนใจมันในคอมเมนต์ (Codex finding บน PR #510)', () => {
     const yml = ['jobs:', '  build-test:', '    steps:', '      - run: |',
       '          npm run lint # explanation \\', '          node scripts/proof.mjs', ''].join('\n');
