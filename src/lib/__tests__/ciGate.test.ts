@@ -159,10 +159,22 @@ const CI_SETUP_ALLOW: ReadonlyArray<readonly [RegExp, string]> = [
   [/^npm (ci|install)\b/, 'ขั้นติดตั้ง dependency — ต้องทำก่อน `npm run ci` อยู่แล้วโดยธรรมชาติ'],
 ];
 
-/** คำสั่งใน workflow ที่ `npm run ci` ไม่ได้รัน (คืนรายการ ไม่ใช่ true/false — ให้บอกชื่อได้) */
+/** ยุบช่องว่างซ้ำ — ขั้นที่ต่อบรรทัดด้วย `\` จะเหลือช่องว่างคู่หลังรวมบรรทัด */
+const normCmd = (c: string) => c.replace(/\s+/g, ' ').trim();
+
+/** คำสั่งใน workflow ที่ `npm run ci` ไม่ได้รัน (คืนรายการ ไม่ใช่ true/false — ให้บอกชื่อได้)
+ *
+ *  🔴 รอบแรกข้อนี้ยอมรับเฉพาะ `npm run <x>` ⇒ ถ้าใครใส่ **คำสั่งดิบตัวเดียวกัน** ลงทั้ง
+ *     `ci.yml` และ script `ci` (ซึ่งทำให้ local = CI จริง ๆ) ด่านก็ยังฟ้องว่าไม่ครอบ
+ *     ⇒ ข้อความแจ้งผิดความจริง และบังคับให้ต้องห่อเป็น npm script โดยไม่เคยประกาศไว้
+ *     Codex จับได้บน PR #510 เองและทำซ้ำให้ดู ⇒ ตอนนี้ยอมรับทั้งสองทาง
+ *  ⚠️ ความเท่ากันที่ตรวจคือ **ข้อความคำสั่ง** หลังยุบช่องว่าง — ไม่ได้ตรวจว่าทำงานเหมือนกัน
+ *     (อาร์กิวเมนต์ต่างกันคนละตัวถือว่าเป็นคนละคำสั่ง ซึ่งเป็นฝั่งที่ปลอดภัยกว่า) */
 function uncoveredCommands(yml: string, ciScript: string): string[] {
+  const ciCmds = new Set(ciScript.split(/&&|;/).map(normCmd).filter(Boolean));
   return runCommandsIn(yml).filter((c) => {
     if (CI_SETUP_ALLOW.some(([re]) => re.test(c))) return false;
+    if (ciCmds.has(normCmd(c))) return false;
     const m = /^npm run ([a-z][\w:-]*)/.exec(c);
     return !(m && ciScript.includes(`npm run ${m[1]}`));
   });
@@ -232,6 +244,21 @@ describe('ci gate — เครื่องมือที่ตรวจใน�
     // `npm ci` (ติดตั้ง) ต้องไม่ถูกนับว่าขาด · `npm run lint` ที่ครอบแล้วก็ต้องไม่ถูกนับ
     expect(found.join(' ')).not.toContain('npm ci');
     expect(found.join(' ')).not.toContain('npm run lint');
+  });
+
+  /** 🔴 Codex จับได้บน PR นี้เอง — ทำซ้ำตามที่มันบอกเป๊ะ
+   *  ถ้าคำสั่งดิบตัวเดียวกันอยู่ทั้งใน ci.yml และใน script `ci` แปลว่า local = CI จริง
+   *  ⇒ ต้องผ่าน · ไม่งั้นด่านบังคับให้ห่อเป็น npm script โดยที่ข้อความแจ้งก็ผิดความจริงด้วย */
+  it('🔴 คำสั่งดิบที่ "มีอยู่ทั้งสองฝั่ง" ต้องถือว่าครอบแล้ว (Codex finding บน PR #510)', () => {
+    const raw = 'node --test scripts/verify-ceo-stripe-charge-proof.mjs';
+    const yml = ['jobs:', '  build-test:', '    steps:', `      - run: ${raw}`, ''].join('\n');
+    expect(uncoveredCommands(yml, `npm run lint && ${raw}`)).toEqual([]);
+    // ต่อบรรทัดด้วย \\ แล้วเหลือช่องว่างคู่ ก็ยังต้องจับคู่ได้
+    const wrapped = ['jobs:', '  build-test:', '    steps:', '      - run: |',
+      '          node --test \\', '            scripts/verify-ceo-stripe-charge-proof.mjs', ''].join('\n');
+    expect(uncoveredCommands(wrapped, `npm run lint && ${raw}`)).toEqual([]);
+    // แต่คนละอาร์กิวเมนต์ = คนละคำสั่ง ต้องยังฟ้อง
+    expect(uncoveredCommands(yml, 'npm run lint && node --test scripts/other.mjs')).toHaveLength(1);
   });
 
   /** 🔴 คอมเมนต์ต้องซื้อด่านนี้ไม่ได้ — เขียนอธิบายว่า "รัน node --test" ไม่ทำให้ผ่านหรือแดง */
