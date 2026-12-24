@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 /**
@@ -34,6 +34,20 @@ const root = resolve(__dirname, '../../..');
 const RECONCILE = 'supabase/migrations/20261221144500_ceo_stripe_invoice_refund_reconcile.sql';
 const reconcileSql = readFileSync(resolve(root, RECONCILE), 'utf8');
 const aiUsageSql = readFileSync(resolve(root, 'supabase/migrations/0035_ai_usage.sql'), 'utf8');
+
+/** 🔴 นิยามฟังก์ชัน **ที่มีผลจริง** = ไฟล์ migration ตัวหลังสุดที่ `create or replace` มัน
+ *  (migration เรียงตามชื่อไฟล์) — อ่าน 0035 ตรง ๆ = อ่าน "ของเดิม" ไม่ใช่ "ของที่ใช้อยู่" */
+const MIG_DIR = resolve(root, 'supabase/migrations');
+function effectiveDefinitionOf(fn: string): { file: string; sql: string } {
+  const hit = readdirSync(MIG_DIR)
+    .filter((f) => f.endsWith('.sql'))
+    .sort()
+    .filter((f) => new RegExp(`create or replace function public\\.${fn}\\b`, 'i')
+      .test(readFileSync(resolve(MIG_DIR, f), 'utf8')));
+  const file = hit.at(-1) ?? '';
+  return { file, sql: file ? readFileSync(resolve(MIG_DIR, file), 'utf8') : '' };
+}
+const syncPlan = effectiveDefinitionOf('sync_workspace_plan');
 
 /** ตัดคอมเมนต์ SQL (`-- …`) ออกก่อนตรวจ — คำอธิบายต้องซื้อด่านนี้ไม่ได้ */
 function sqlCode(sql: string): string {
@@ -72,12 +86,35 @@ describe('ข้อเท็จจริงที่บั๊กนี้ยื�
     expect(code).toMatch(/v_role\s*=\s*'service_role'/);
   });
 
-  it('🔴 trigger ดัน `updated_at = now()` แม้แพ็กไม่เปลี่ยน — นี่คือต้นเหตุ', () => {
-    const code = sqlCode(aiUsageSql);
+  /** 🔁 **ข้อนี้เคยยืนยันสิ่งตรงข้าม** — เคยล็อกว่า trigger ดัน `updated_at` แม้แพ็กไม่เปลี่ยน
+   *  โดยเรียกมันว่า "ต้นเหตุ" ซึ่งถูกในเชิงวินิจฉัย แต่ผิดในเชิงสิ่งที่ควรคงไว้
+   *  🔴 Codex เจอ P1 ข้อที่สามว่า **การ sync ใน transaction แก้ไม่ได้** เพราะงานอื่นเขียน
+   *     `workspace_state` ด้วย service_role นอก transaction ได้ตลอดเวลา
+   *     (ยืนยันแล้ว: `daily-ceo-report/index.ts:169` ใช้ SERVICE_ROLE client เขียน `workspace_state`)
+   *  ⇒ แก้ที่ราก: `updated_at` ต้องแปลว่า "แพ็กเปลี่ยนเมื่อไร" ไม่ใช่ "มีใครเขียน state เมื่อไร"
+   *  🟢 ปลอดภัยที่จะแคบลง: ไม่มีโค้ดแอปอ่าน `workspace_plan.updated_at` (อ่านแต่คอลัมน์ `plan`) */
+  it('🔴 นิยามที่มีผลจริง ต้องดัน `updated_at` เฉพาะตอนแพ็กเปลี่ยน', () => {
+    expect(syncPlan.file, 'หาไฟล์ที่นิยาม sync_workspace_plan ไม่เจอ').not.toBe('');
+    const code = sqlCode(syncPlan.sql).replace(/\s+/g, ' ');
     expect(
       code,
-      'ถ้า trigger ถูกแก้ให้ดัน updated_at เฉพาะตอนแพ็กเปลี่ยน ให้กลับมาทบทวนด่านนี้ใหม่',
-    ).toMatch(/on conflict \(workspace_id\) do update set plan = excluded\.plan, updated_at = now\(\)/i);
+      `นิยามที่มีผลอยู่ใน ${syncPlan.file} — ถ้ามันยังดัน updated_at ทุกครั้ง ด่าน provenance ` +
+        'จะถูกงานอื่นที่เขียน workspace_state ด้วย service_role ทำพังได้ตลอดเวลา (P1 · PR #505)',
+    ).toMatch(/updated_at = case when workspace_plan\.plan is distinct from excluded\.plan then excluded\.updated_at else workspace_plan\.updated_at end/i);
+    // ค่าแพ็กยังต้อง mirror ทุกครั้งเหมือนเดิม — แคบแค่ timestamp ไม่ใช่แคบการ sync
+    expect(code).toMatch(/set plan = excluded\.plan/i);
+  });
+
+  it('0035 ยังเป็นของเดิมที่ถูกแทนที่ (ไม่ได้แก้ migration ที่ apply ไปแล้ว)', () => {
+    expect(sqlCode(aiUsageSql)).toMatch(
+      /on conflict \(workspace_id\) do update set plan = excluded\.plan, updated_at = now\(\)/i,
+    );
+    expect(syncPlan.file, 'นิยามที่มีผลต้องมาจาก migration ตัวใหม่ ไม่ใช่ 0035').not.toBe('0035_ai_usage.sql');
+  });
+
+  it('เหตุผลของการแคบ timestamp ต้องอยู่ในไฟล์ migration จริง (ledger #41)', () => {
+    expect(syncPlan.sql).toContain('daily-ceo-report');
+    expect(syncPlan.sql).toContain('when the plan last changed');
   });
 
   it('ผู้เรียก rpc ใช้ service_role จริง (ไม่งั้น trigger ไม่ยิง และเรื่องนี้ไม่เกิด)', () => {
