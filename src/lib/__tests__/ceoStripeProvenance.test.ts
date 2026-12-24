@@ -44,7 +44,7 @@ function effectiveDefinitionOf(fn: string): { file: string; sql: string } {
     .sort()
     .filter((f) => new RegExp(`create or replace function public\\.${fn}\\b`, 'i')
       .test(readFileSync(resolve(MIG_DIR, f), 'utf8')));
-  const file = hit.at(-1) ?? '';
+  const file = hit.length ? hit[hit.length - 1] : '';
   return { file, sql: file ? readFileSync(resolve(MIG_DIR, file), 'utf8') : '' };
 }
 const syncPlan = effectiveDefinitionOf('sync_workspace_plan');
