@@ -7405,9 +7405,11 @@ a.bill-guide-link:hover { background: rgba(56,189,248,.12); }
 .pqc-lead { font-size: 14px; margin: 0; line-height: 1.7; }
 
 @media (max-width: 480px) {
-  .pqc-card { padding: 16px 14px; }
-  .pqc-intro { margin-bottom: 10px; }
-  .pqc-badge { font-size: 11px; padding: 3px 10px; margin-bottom: 6px; }
+  /* 🔴 ทุกพิกเซลเหนือขอบจอถูกกันไว้ให้ช่องกรอก (ธ.ค. 2569 · วัดบน production 390×664)
+     ป้ายคลายกังวลย้ายไปใต้ฟอร์มแล้ว margin-bottom ของมันจึงไม่ต้องกันที่ให้พาดหัวอีก */
+  .pqc-card { padding: 12px 14px; }
+  .pqc-intro { margin-bottom: 6px; }
+  .pqc-badge { font-size: 11px; padding: 3px 10px; margin-bottom: 0; }
   .pqc-h2 { font-size: clamp(18px, 5.4vw, 21px); margin: 0 0 4px; }
   .pqc-lead { font-size: 12.5px; line-height: 1.4; }
 }
