@@ -219,8 +219,29 @@ const CI_SETUP_ALLOW: ReadonlyArray<readonly [RegExp, string]> = [
   [/^npm (ci|install)\b/, 'ขั้นติดตั้ง dependency — ต้องทำก่อน `npm run ci` อยู่แล้วโดยธรรมชาติ'],
 ];
 
-/** ยุบช่องว่างซ้ำ — ขั้นที่ต่อบรรทัดด้วย `\` จะเหลือช่องว่างคู่หลังรวมบรรทัด */
-const normCmd = (c: string) => c.replace(/\s+/g, ' ').trim();
+/** ยุบช่องว่างซ้ำ **เฉพาะนอกอัญประกาศ** — ขั้นที่ต่อบรรทัดด้วย `\` จะเหลือช่องว่างคู่หลังรวมบรรทัด
+ *
+ *  🔴 Codex จับได้บน PR #510 (ข้อที่กลับทิศกับข้ออื่น — ข้อนี้คือ **ด่านหลวมเกินไป**):
+ *     ยุบช่องว่างในอัญประกาศด้วย ⇒ `--test-name-pattern='paid  trial'` ถูกนับว่าเท่ากับ
+ *     `'paid trial'` ทั้งที่ **เลือกเทสต์คนละชุด** ⇒ CI รันชุดที่เครื่องไม่ได้รัน แล้วด่านยังเขียว
+ *     ⇒ ฟ้องเกินแค่กวนใจ แต่ปล่อยผ่านคือด่านที่ไม่ทำงาน ⇒ ข้อนี้สำคัญกว่าข้ออื่นทั้งหมดในชุดนี้ */
+function normCmd(c: string): string {
+  let out = '';
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < c.length; i++) {
+    const ch = c[i];
+    if (quote) {
+      out += ch;
+      if (ch === '\\' && quote === '"') { out += c[++i] ?? ''; continue; }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') { quote = ch; out += ch; continue; }
+    if (/\s/.test(ch)) { if (!/\s$/.test(out) && out !== '') out += ' '; continue; }
+    out += ch;
+  }
+  return out.trim();
+}
 
 /** คำสั่งใน workflow ที่ `npm run ci` ไม่ได้รัน (คืนรายการ ไม่ใช่ true/false — ให้บอกชื่อได้)
  *
@@ -310,6 +331,20 @@ describe('ci gate — เครื่องมือที่ตรวจใน�
   /** 🔴 Codex จับได้อีกสองข้อบน PR นี้ — ทั้งคู่เป็น **false positive** ของตัวดึงคำสั่ง
    *  ตัวดึงที่ฟ้องของที่ไม่ผิด อันตรายพอกับตัวที่ปล่อยของผิด: มันสอนให้คนถัดไป
    *  "แก้ให้เขียว" ด้วยการเลี่ยงด่าน แทนที่จะแก้ของจริง */
+  /** 🔴 ข้อนี้กลับทิศกับข้ออื่น: ที่ผ่านมาคือ "ฟ้องเกิน" ข้อนี้คือ "ปล่อยผ่าน"
+   *  ปล่อยผ่าน = ด่านที่ไม่ทำงาน ⇒ ร้ายแรงกว่า ⇒ ต้องมีเทสต์ล็อกทั้งสองทิศ */
+  it('🔴 ช่องว่างในอัญประกาศต้องไม่ถูกยุบ — คนละ pattern = คนละชุดเทสต์ (Codex finding บน PR #510)', () => {
+    const ciSide = "node --test --test-name-pattern='paid trial' scripts/proof.mjs";
+    const ymlSide = "node --test --test-name-pattern='paid  trial' scripts/proof.mjs";
+    const yml = ['jobs:', '  build-test:', '    steps:', '      - run: |', `          ${ymlSide}`, ''].join('\n');
+    expect(
+      uncoveredCommands(yml, `npm run lint && ${ciSide}`),
+      'สอง pattern นี้เลือกเทสต์คนละชุด ⇒ ต้องไม่ถือว่าครอบกัน',
+    ).toHaveLength(1);
+    // แต่ช่องว่าง "นอก" อัญประกาศ ยังต้องยุบเหมือนเดิม (ของที่ต่อบรรทัดด้วย \\ ต้องจับคู่ได้)
+    expect(normCmd("node  --test   --p='a  b'")).toBe("node --test --p='a  b'");
+  });
+
   it('🔴 คอมเมนต์เชลล์ท้ายคำสั่งในบล็อก `|` ต้องไม่ติดมากับคำสั่ง (Codex finding บน PR #510)', () => {
     const raw = 'node --test scripts/proof.mjs';
     const yml = ['jobs:', '  build-test:', '    steps:', '      - run: |',
