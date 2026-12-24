@@ -17,6 +17,8 @@ import { submitPaymentSlip, listMyPayments, verifySlip, slipReasonText, submitTo
   submitTopupSlip, verifyTopupSlip, submitTokenTopupRequest } from '../lib/payments';
 import { track } from '../lib/analytics';
 import ExpertEdge from '../components/ExpertEdge';
+import { parseStripeManagement, mayStartStripeCheckout, type StripeManagementStatus } from '../lib/stripeSubscriptionManagement';
+import { isStripeQaPreview, stripeCheckoutFunctionName } from '../lib/qaStripePreview';
 
 function addDays(iso: string, n: number): string {
   const d = new Date(iso);
@@ -128,6 +130,9 @@ const YEARLY_PRICE: Record<PlanId, number> = {
   growth: annualPrice('growth'), scale: annualPrice('scale'),
 };
 
+const stripeCheckoutEndpoint = stripeCheckoutFunctionName();
+const stripeCheckoutEnabled = Boolean(stripeCheckoutEndpoint) && (PAYMENT.stripeLive || isStripeQaPreview());
+
 export default function Billing({ data, onUpdate, wsId }: Props) {
   // PLG: usage meter + referral link
   const [refCopied, setRefCopied] = useState(false);
@@ -153,6 +158,51 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
     });
   };
   const sub = data.subscription;
+  const [managementRead, setManagementRead] = useState<{ workspace: string; result: StripeManagementStatus } | null>(null);
+  const [managementRefresh, setManagementRefresh] = useState(0);
+  const [managementBusy, setManagementBusy] = useState(false);
+  const [managementError, setManagementError] = useState<string | null>(null);
+  const [checkoutSelection, setCheckoutSelection] = useState(false);
+  const management: StripeManagementStatus = !isSupabaseEnabled ? { status: 'none' } :
+    managementRead && managementRead.workspace === wsId ? managementRead.result : { status: 'loading' };
+  // An unverified or unresolved Stripe reservation is never treated as a manual subscription.
+  const billingSelectionBlocked = isSupabaseEnabled && management.status !== 'none';
+  useEffect(() => {
+    if (!isSupabaseEnabled || !supabase || !wsId || !stripeCheckoutEndpoint) return;
+    let disposed = false;
+    setManagementRead({ workspace: wsId, result: { status: 'loading' } });
+    setManagementError(null);
+    setCheckoutSelection(false);
+    supabase.functions.invoke(stripeCheckoutEndpoint, { body: { action: 'subscription_status', workspaceId: wsId } })
+      .then(({data: value, error}) => {
+        if (!disposed) setManagementRead({ workspace: wsId, result: error ? { status: 'unavailable' } : parseStripeManagement(value) });
+      }).catch(() => {
+        if (!disposed) setManagementRead({ workspace: wsId, result: { status: 'unavailable' } });
+      });
+    return () => { disposed = true; };
+  }, [wsId, managementRefresh, sub.plan, sub.status, sub.currentPeriodEnd]);
+
+  async function cancelStripeAtPeriodEnd() {
+    if (!supabase || !wsId || !stripeCheckoutEndpoint || management.status !== 'stripe' || !management.canCancel || managementBusy) return;
+    if (!window.confirm('ยืนยันหยุดการต่ออายุ Stripe เมื่อสิ้นรอบปัจจุบัน? ไม่ใช่การคืนเงิน และไม่ตัดสิทธิ์ทันที')) return;
+    const workspace = wsId;
+    setManagementBusy(true);
+    setManagementError(null);
+    try {
+      const { data: value, error } = await supabase.functions.invoke(stripeCheckoutEndpoint, {
+        body: { action: 'cancel_at_period_end', workspaceId: workspace, confirm: true },
+      });
+      const result = parseStripeManagement(value);
+      if (error || result.status !== 'stripe' || (!result.cancelAtPeriodEnd && result.providerStatus !== 'canceled')) {
+        throw new Error('cancellation_unconfirmed');
+      }
+      // Do not mutate AppData or change entitlement. Only the provider readback is shown;
+      // the signed subscription.deleted webhook handles the end of access.
+      setManagementRead(prev => prev?.workspace === workspace ? { workspace, result } : prev);
+    } catch {
+      setManagementError('ยังยืนยันการหยุดต่ออายุจาก Stripe ไม่ได้ กรุณาตรวจสถานะใหม่หรือติดต่อผู้ดูแลก่อนถึงรอบถัดไป');
+    } finally { setManagementBusy(false); }
+  }
   const [cycle, setCycle] = useState<'monthly' | 'yearly'>(sub.billingCycle ?? 'monthly');
   const priceFor = (id: PlanId) => cycle === 'yearly' ? YEARLY_PRICE[id] : (PLANS.find(p => p.id === id)?.price ?? 0);
   const [selected, setSelected] = useState<PlanId>(sub.plan === 'free' && sub.status !== 'trial' ? 'growth' : sub.plan);
@@ -200,6 +250,7 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
   /** เปิดใช้งานแพ็กจากสลิป 1 ใบ (ใช้ทั้งตอนอัปทันที + ตอน re-open หน้า) — client เจ้าของ workspace ทำเอง
    *  PLG: ไม่รอ admin อนุมัติ · autoRenew=false → cron เตือน+ผ่อนผัน+ตัด (กัน 'เดือนฟรีไม่สิ้นสุด') */
   function activateFromSlip(sub: { id: string; plan: string; cycle: string; amount: number }, applied: string[], announce = false) {
+    if (billingSelectionBlocked || (isSupabaseEnabled && stripeCheckoutEnabled)) return;
     const now = new Date().toISOString();
     const invoice: Invoice = { id: 'inv-' + sub.id.slice(0, 8), date: now, plan: sub.plan as PlanId, amount: sub.amount, status: 'paid' };
     // Value-add bundle: สมัครแพ็กจ่ายเงิน → ปลด Welcome Kit Skills อัตโนมัติ (idempotent, ต้นทุน ≈ 0)
@@ -223,8 +274,8 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
       const kitMsg = kit.added.length ? ` + แถม ${kit.added.length} Skills พิเศษ 🎁` : '';
       setSlipMsg('✅ เปิดใช้งานแพ็ก ' + sub.plan.toUpperCase() + ' แล้ว!' + kitMsg + ' (แอดมินจะตรวจสลิปย้อนหลัง)');
     }
-    // GA4 purchase — รายได้จริง (ผู้ใช้ยืนยันด้วยสลิป)
-    track('purchase', { transaction_id: invoice.id, value: sub.amount, currency: 'THB', plan: sub.plan, cycle: sub.cycle });
+    // Self-reported slips are not yet verified purchases.
+    track('payment_reported', { transaction_id: invoice.id, value: sub.amount, currency: 'THB', plan: sub.plan, cycle: sub.cycle });
     // ⚠️ ชื่อ event ประกอบจากตัวแปร — grep หาชื่อเต็มไม่เจอ (skill `tracking-contract` กับดัก ②)
     // แตกเป็น 3 ตัว: paid_starter | paid_growth | paid_scale — ทั้งสามเป็น key event ใน GA4 ห้ามลบ
     track('paid_' + sub.plan, { value: sub.amount, cycle: sub.cycle });
@@ -242,7 +293,7 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
   //   1) สลิปที่แอดมินตรวจย้อนหลังแล้ว 'ตีกลับ' (rejected) + เคยเปิดแพ็กไปแล้ว → ถอนแพ็กกลับ free (กันสลิปปลอม)
   //   2) สลิปที่ยังไม่เปิดแพ็ก (เช่นอัปจากเครื่องอื่น) → เปิดให้ (safety net ของ PLG auto-activate)
   useEffect(() => {
-    if (!isSupabaseEnabled || !wsId) return;
+    if (!isSupabaseEnabled || !wsId || billingSelectionBlocked || stripeCheckoutEnabled) return;
     let cancelled = false;
     listMyPayments(wsId).then(subs => {
       if (cancelled) return;
@@ -271,12 +322,12 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
       }
     }).catch(() => { /* เงียบ — ไม่ทำ UX พัง */ });
     return () => { cancelled = true; };
-  }, [wsId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [wsId, billingSelectionBlocked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** อัปสลิป → (slipOkLive) ตรวจกับธนาคารจริงผ่าน SlipOK แล้ว server เปิดแพ็ก
    *  (ไม่ live) เปิดแพ็กทันทีแบบ PLG เชื่อผู้ใช้ + แอดมินตรวจย้อนหลัง */
   async function uploadSlip(file?: File) {
-    if (!file || !wsId) return;
+    if (!file || !wsId || billingSelectionBlocked || (isSupabaseEnabled && stripeCheckoutEnabled)) return;
     setSlipBusy(true);
     setSlipMsg(null);
     track('begin_checkout', { plan: selected, cycle, value: chargeAmount, currency: 'THB', method: 'slip' });
@@ -310,14 +361,15 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
   }
 
   /** จ่ายผ่าน Stripe (Checkout subscription — ตัดเงินอัตโนมัติทุกงวด) — production เท่านั้น */
-  async function payWithStripe() {
-    if (!supabase || !wsId) return;
+  async function payWithStripe(plan: PlanId = selected, billingCycle: 'monthly' | 'yearly' = cycle) {
+    if (!supabase || !wsId || !stripeCheckoutEndpoint || !stripeCheckoutEnabled || !mayStartStripeCheckout(management, plan, billingCycle) || plan === 'free') return;
     setPayBusy(true);
     setPayErr(null);
-    track('begin_checkout', { plan: selected, cycle, value: chargeAmount, currency: 'THB', method: 'stripe' });
+    const amount = billingCycle === 'yearly' ? YEARLY_PRICE[plan] : (PLANS.find(p => p.id === plan)?.price ?? 0);
+    track('begin_checkout', { plan, cycle: billingCycle, value: amount, currency: 'THB', method: 'stripe' });
     try {
-      const { data: res, error } = await supabase.functions.invoke('stripe-create-checkout', {
-        body: { plan: selected, cycle, workspaceId: wsId },
+      const { data: res, error } = await supabase.functions.invoke(stripeCheckoutEndpoint, {
+        body: { plan, cycle: billingCycle, workspaceId: wsId },
       });
       if (error || !res?.checkout_url) throw new Error(res?.error ?? error?.message ?? 'สร้างหน้าชำระเงินไม่สำเร็จ');
       window.location.href = res.checkout_url as string;
@@ -332,7 +384,7 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
    *  method: 'card' (subscription) | 'promptpay' (one-time) — เลือกลิงก์ตามวิธีจ่าย */
   async function payWithStripeLink(method: 'card' | 'promptpay') {
     const base = method === 'promptpay' ? PAYMENT.stripePaymentLinkPromptPay : PAYMENT.stripePaymentLinkCard;
-    if (!base) return;
+    if (!base || billingSelectionBlocked || (isSupabaseEnabled && stripeCheckoutEnabled)) return;
     setPayBusy(true);
     let email = '';
     try { const { data } = await supabase!.auth.getUser(); email = data?.user?.email ?? ''; } catch { /* noop */ }
@@ -360,6 +412,7 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
   const trialPct = Math.max(0, Math.min(100, (trialDaysLeft / 15) * 100));
 
   function startTrial() {
+    if (billingSelectionBlocked) return;
     const now = new Date().toISOString();
     onUpdate({
       ...data,
@@ -373,14 +426,18 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
   }
 
   function choosePlan(id: PlanId) {
+    if (billingSelectionBlocked) return;
     setSelected(id);
+    setCheckoutSelection(true);
     const plan = PLANS.find(p => p.id === id)!;
     if (plan.price === 0) return;
     track('plan_selected', { plan: id, value: plan.price, currency: 'THB' });
-    onUpdate({ ...data, subscription: { ...sub, plan: id, status: 'pending_payment' } });
+    // Checkout choice is UI state, not paid or pending entitlement.
+    if (!isSupabaseEnabled || !stripeCheckoutEnabled) onUpdate({ ...data, subscription: { ...sub, plan: id, status: 'pending_payment' } });
   }
 
   function confirmPaid() {
+    if (isSupabaseEnabled) return; // Offline demonstration only.
     const now = new Date().toISOString();
     const invoice: Invoice = {
       id: 'inv-' + Date.now().toString(36),
@@ -402,11 +459,12 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
         invoices: [invoice, ...sub.invoices],
       },
     });
-    // GA4 purchase — ยืนยันจ่ายเอง (เช่น PromptPay manual)
-    track('purchase', { transaction_id: invoice.id, value: chargeAmount, currency: 'THB', plan: selectedPlan.id, cycle });
+    // A manual confirmation is not a processor-confirmed purchase.
+    track('payment_reported', { transaction_id: invoice.id, value: chargeAmount, currency: 'THB', plan: selectedPlan.id, cycle });
   }
 
   function renewNow() {
+    if (isSupabaseEnabled) return; // Online renewal is never a client-side paid invoice.
     const base =
       sub.currentPeriodEnd && daysLeft(sub.currentPeriodEnd) > 0
         ? sub.currentPeriodEnd
@@ -433,6 +491,7 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
   }
 
   function cancelSub() {
+    if (isSupabaseEnabled) return; // Online cancellation must be confirmed by its payment provider.
     if (!window.confirm('ยกเลิกการต่ออายุอัตโนมัติ? แพ็กจะใช้ได้จนถึงวันครบรอบบิลปัจจุบัน')) return;
     onUpdate({ ...data, subscription: { ...sub, autoRenew: false, status: 'cancelled' } });
   }
@@ -468,11 +527,12 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
     },
     past_due: { label: 'เกินกำหนดชำระ', cls: 'sb-pastdue' },
     cancelled: { label: 'ยกเลิกการต่ออายุแล้ว', cls: 'sb-cancel' },
+    refunded: { label: 'คืนเงินแล้ว · Free', cls: 'sb-cancel' },
   };
 
   const showSubCard =
     sub.status === 'active' || sub.status === 'cancelled' || sub.status === 'past_due';
-  const INV_BADGE: Record<string, string> = { paid: 'ชำระแล้ว', pending: 'รอชำระ', failed: 'ล้มเหลว' };
+  const INV_BADGE: Record<string, string> = { paid: 'ชำระแล้ว', pending: 'รอชำระ', failed: 'ล้มเหลว', refunded: 'คืนเงินเต็มจำนวน', partially_refunded: 'คืนเงินบางส่วน' };
 
   return (
     <div>
@@ -487,7 +547,7 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
         <div className="page-title">แพ็กเกจ & การสมัครสมาชิก</div>
         <div className="page-meta">
           <span className="meta-chip">ราคารวม VAT 7% แล้ว</span>
-          <span className="meta-chip">ชำระผ่าน PromptPay</span>
+          <span className="meta-chip">{management.status === 'stripe' || stripeCheckoutEnabled ? 'สมาชิกผ่าน Stripe' : 'ช่องทางชำระเงินตามสถานะบัญชี'}</span>
           <a className="meta-chip bill-guide-link" href={`${import.meta.env.BASE_URL}payment-guide.pdf`}
             target="_blank" rel="noopener noreferrer">
             📄 คู่มือการชำระเงิน (PDF)
@@ -666,8 +726,54 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
         </div>
       )}
 
-      {/* Active Plan Card */}
-      {showSubCard && (
+      {/* Stripe status comes from the owner's mapped subscription, not local JSON. */}
+      {isSupabaseEnabled && management.status !== 'none' && (
+        <div className="bill-sub-card">
+          {management.status === 'stripe' ? (
+            <>
+              <b>สมาชิกผ่าน Stripe · {management.cycle === 'yearly' ? 'รายปี' : 'รายเดือน'}</b>
+              <p>แพ็กตามข้อมูลสิทธิ์ล่าสุด: <b>{management.entitlementPlan === 'free' ? 'Free' : PLANS.find(p => p.id === management.entitlementPlan)?.name}</b>
+                {management.paidThrough && <> · ชำระยืนยันถึง <b>{thaiDate(management.paidThrough)}</b></>}
+              </p>
+              {management.paidThrough && Date.parse(management.paidThrough) < Date.now() && management.providerStatus !== 'canceled' && (
+                <p>รอบที่ชำระยืนยันสิ้นสุดแล้ว การผ่อนผันตามนโยบายเดิม {GRACE_DAYS} วันไม่ใช่การชำระเงินหรือการต่อสิทธิ์รอบใหม่</p>
+              )}
+              {management.providerStatus === 'canceled' ? (
+                <p>Stripe ยืนยันยกเลิกแล้ว ระบบจะปรับสิทธิ์ตามข้อมูลที่ตรวจสอบได้</p>
+              ) : management.cancelAtPeriodEnd ? (
+                <p>Stripe ยืนยันหยุดต่ออายุเมื่อสิ้นรอบ <b>{thaiDate(management.periodEnd)}</b> แล้ว ไม่มีการยกเลิกหรือคืนเงินย้อนหลังจากปุ่มนี้</p>
+              ) : management.customCancellationScheduled ? (
+                <p>Stripe มีคำสั่งยกเลิกที่กำหนดไว้แล้ว กรุณาติดต่อผู้ดูแลเพื่อตรวจวันยกเลิก</p>
+              ) : (
+                <p>Stripe จะเรียกเก็บเงินตามรอบโดยอัตโนมัติหากสมาชิกยังมีผล รอบปัจจุบันสิ้นสุด <b>{thaiDate(management.periodEnd)}</b> การจ่ายไม่สำเร็จต้องตรวจสอบกับ Stripe</p>
+              )}
+              {management.canCancel ? (
+                <button className="bill-cancel-btn" disabled={managementBusy} onClick={cancelStripeAtPeriodEnd}>
+                  {managementBusy ? 'กำลังยืนยันกับ Stripe…' : 'หยุดต่ออายุเมื่อสิ้นรอบ'}
+                </button>
+              ) : management.providerStatus !== 'canceled' && !management.cancelAtPeriodEnd && !management.customCancellationScheduled && (
+                <p>การยกเลิกออนไลน์ยังไม่พร้อมสำหรับบัญชีนี้ กรุณา<a href="mailto:support@b-tctraining.com?subject=CEO%20AI%20Stripe%20subscription">ติดต่อผู้ดูแล</a>ก่อนรอบถัดไปเพื่อดำเนินการกับ Stripe</p>
+              )}
+              {managementError && <p role="alert">{managementError}</p>}
+            </>
+          ) : management.status === 'pending' ? (
+            <>
+              <b>กำลังรอยืนยัน Checkout จาก Stripe</b>
+              <p>ทำรายการเดิมให้เสร็จก่อนเพื่อป้องกันการชำระซ้ำ ระบบจะไม่เปิดหรือเพิ่มสิทธิ์จากปุ่มในเครื่อง</p>
+              {stripeCheckoutEnabled && <button className="bill-xendit" disabled={payBusy} onClick={() => payWithStripe(management.plan, management.cycle)}>
+                {payBusy ? 'กำลังเปิดหน้าชำระเงิน…' : 'กลับไป Checkout รายการเดิม'}
+              </button>}
+              {payErr && <p role="alert">{payErr}</p>}
+            </>
+          ) : (
+            <p role="status">{management.status === 'loading' ? 'กำลังตรวจสอบสถานะสมาชิกกับเซิร์ฟเวอร์…' : 'ยังยืนยันช่องทางและสถานะสมาชิกไม่ได้ จึงไม่เปิดรับรายการใหม่หรือเปลี่ยนสิทธิ์จากหน้านี้ กรุณาตรวจสอบซ้ำหรือติดต่อผู้ดูแล'}</p>
+          )}
+          <button disabled={managementBusy} onClick={() => setManagementRefresh(n => n + 1)}>ตรวจสอบสถานะอีกครั้ง</button>
+        </div>
+      )}
+
+      {/* Legacy/local plan card never claims a Stripe cancellation. */}
+      {showSubCard && (!isSupabaseEnabled || management.status === 'none') && (
         <div className="bill-sub-card">
           <div className="bill-sub-main">
             <div className="bill-sub-top">
@@ -695,29 +801,29 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
           </div>
           <div className="bill-sub-actions">
             <div className="bill-renew-note">
-              🔔 ต่ออายุเองผ่าน PromptPay — เมื่อครบกำหนดเราจะส่งอีเมลเตือน
-              และผ่อนผันให้อีก {GRACE_DAYS} วันก่อนปรับเป็นแพ็กฟรี (ไม่มีการตัดเงินอัตโนมัติ)
+              {isSupabaseEnabled ? 'ไม่พบรายการสมาชิก Stripe ที่ยังเปิดอยู่ กรุณาติดต่อผู้ดูแลเพื่อตรวจสอบช่องทางและการต่ออายุ ไม่มีการยืนยันการชำระเงินจากปุ่มในเครื่อง' : `โหมดสาธิตในเครื่อง · ผ่อนผัน ${GRACE_DAYS} วันก่อนปรับเป็นแพ็กฟรี` }
             </div>
-            {(effective === 'past_due' ||
+            {!isSupabaseEnabled && (effective === 'past_due' ||
               (dLeft !== null && dLeft <= 7) ||
               sub.status === 'cancelled') && (
               <button className="bill-renew-btn" onClick={renewNow}>
                 ต่ออายุทันที
               </button>
             )}
-            {sub.status !== 'cancelled' && (
+            {!isSupabaseEnabled && sub.status !== 'cancelled' && (
               <button className="bill-cancel-btn" onClick={cancelSub}>
                 ยกเลิกแพ็ก
               </button>
             )}
+            {isSupabaseEnabled && <a className="bill-renew-btn" href="mailto:support@b-tctraining.com?subject=CEO%20AI%20subscription">ติดต่อผู้ดูแลเรื่องสมาชิก</a>}
           </div>
         </div>
       )}
 
       {/* Billing cycle toggle — รายปีจ่ายเท่า ~10 เดือน */}
       <div className="bill-cycle">
-        <button className={`bill-cycle-btn${cycle === 'monthly' ? ' active' : ''}`} onClick={() => setCycle('monthly')}>รายเดือน</button>
-        <button className={`bill-cycle-btn${cycle === 'yearly' ? ' active' : ''}`} onClick={() => setCycle('yearly')}>
+        <button disabled={billingSelectionBlocked} className={`bill-cycle-btn${cycle === 'monthly' ? ' active' : ''}`} onClick={() => setCycle('monthly')}>รายเดือน</button>
+        <button disabled={billingSelectionBlocked} className={`bill-cycle-btn${cycle === 'yearly' ? ' active' : ''}`} onClick={() => setCycle('yearly')}>
           รายปี <span className="bill-cycle-save">ประหยัด ~17%</span>
         </button>
       </div>
@@ -766,13 +872,14 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
                   ทดลองใช้แล้ว
                 </button>
               ) : (
-                <button className="bill-choose trial-btn" onClick={startTrial}>
+                <button disabled={billingSelectionBlocked} className="bill-choose trial-btn" onClick={startTrial}>
                   🎁 เริ่มทดลองใช้ฟรี 15 วัน
                 </button>
               )
             ) : (
               <button
                 className={`bill-choose${p.highlight ? ' primary' : ''}`}
+                disabled={billingSelectionBlocked}
                 onClick={() => choosePlan(p.id)}
               >
                 เลือกแพ็กนี้
@@ -842,8 +949,24 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
         )}
       </div>
 
-      {/* Payment Panel */}
-      {needPayment && selected === sub.plan && sub.status !== 'active' && (
+      {/* Stripe-enabled Checkout must exclusively use the server's mapped, idempotent entry. */}
+      {!billingSelectionBlocked && isSupabaseEnabled && stripeCheckoutEnabled && needPayment &&
+        (checkoutSelection || (selected === sub.plan && sub.status === 'pending_payment')) && (
+        <div className="bill-pay">
+          <div className="bill-pay-left">
+            <div className="bill-pay-hd">สมัครแพ็ก {selectedPlan.name} ผ่าน Stripe</div>
+            <div className="bill-amount-row"><span>ราคารวม VAT · {cycle === 'yearly' ? 'รายปี' : 'รายเดือน'}</span><span className="bill-amount">{baht(chargeAmount)}</span></div>
+            <p>สมาชิกจะต่ออายุโดยอัตโนมัติตามรอบเมื่อมีผล การเปลี่ยนสิทธิ์ต้องรอ Stripe ยืนยันการชำระเงินจริง หากต้องการหยุดต่ออายุ กรุณาตรวจสถานะสมาชิกหรือติดต่อผู้ดูแลก่อนสิ้นรอบ</p>
+            <button className="bill-xendit" onClick={() => payWithStripe()} disabled={payBusy || !wsId}>
+              {payBusy ? 'กำลังเปิดหน้าชำระเงิน…' : 'ดำเนินการต่อไปยัง Stripe Checkout'}
+            </button>
+            {payErr && <div className="bill-warn" role="alert">{payErr}</div>}
+          </div>
+        </div>
+      )}
+
+      {/* Legacy Payment Panel — not an alternative to a Stripe-enabled Checkout. */}
+      {!billingSelectionBlocked && (!isSupabaseEnabled || !stripeCheckoutEnabled) && needPayment && selected === sub.plan && sub.status !== 'active' && (
         <div className="bill-pay">
           <div className="bill-pay-left">
             <div className="bill-pay-hd">ชำระเงินแพ็ก {selectedPlan.name}</div>
@@ -921,10 +1044,10 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
             </div>
 
             {/* บัตร: dynamic checkout (เลือกแพ็ก/รอบได้ตรงราคา) ถ้า stripeLive · ไม่งั้น Payment Link (ราคาตายตัว) */}
-            {isSupabaseEnabled && (PAYMENT.stripeLive || PAYMENT.stripePaymentLinkCard || PAYMENT.stripePaymentLinkPromptPay) && (
+            {isSupabaseEnabled && (stripeCheckoutEnabled || PAYMENT.stripePaymentLinkCard || PAYMENT.stripePaymentLinkPromptPay) && (
               <>
-                {PAYMENT.stripeLive ? (
-                  <button className="bill-xendit" onClick={payWithStripe} disabled={payBusy || !wsId}>
+                {stripeCheckoutEnabled ? (
+                  <button className="bill-xendit" onClick={() => payWithStripe()} disabled={payBusy || !wsId}>
                     {payBusy ? 'กำลังเปิดหน้าชำระเงิน…' : '💳 จ่ายผ่าน Stripe — บัตรเครดิต/เดบิต · ตัดเงินอัตโนมัติทุกงวด'}
                   </button>
                 ) : PAYMENT.stripePaymentLinkCard && (
@@ -940,14 +1063,14 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
                 )}
                 {payErr && <div className="bill-warn">⚠️ {payErr}</div>}
                 <div className="bill-note">
-                  ชำระเงินปลอดภัยผ่าน Stripe · บัตร = ตัดอัตโนมัติทุก{cycle === 'yearly' ? 'ปี' : 'เดือน'} ยกเลิกได้ทุกเมื่อ
+                  ชำระเงินผ่าน Stripe · ต่ออายุอัตโนมัติทุก{cycle === 'yearly' ? 'ปี' : 'เดือน'} หากต้องการหยุดต่ออายุ ให้ตรวจสถานะสมาชิกหรือติดต่อผู้ดูแลก่อนสิ้นรอบ
                   {PAYMENT.stripePaymentLinkPromptPay ? ' · PromptPay = จ่ายครั้งเดียว' : ''}
                   <br />หลังชำระสำเร็จ ระบบเปิดใช้งานแพ็กให้อัตโนมัติ (Stripe webhook)
                 </div>
               </>
             )}
             {/* Xendit/Omise = retired (ใช้ Stripe แทน) — เก็บโค้ด adapter ไว้เผื่ออนาคต แต่ไม่แสดงปุ่ม */}
-            {isSupabaseEnabled && !PAYMENT.stripeLive && !PAYMENT.stripePaymentLinkCard && !PAYMENT.stripePaymentLinkPromptPay && (
+            {isSupabaseEnabled && !stripeCheckoutEnabled && !PAYMENT.stripePaymentLinkCard && !PAYMENT.stripePaymentLinkPromptPay && (
               <div className="bill-soon">
                 ⏳ ระบบชำระออนไลน์อัตโนมัติกำลังเปิดใช้เร็วๆ นี้ — ระหว่างนี้โอนหรือสแกน QR ด้านบน
                 แล้วอัปสลิป ระบบเปิดใช้งานแพ็กให้ทันที (ทีมงานตรวจย้อนหลัง)
@@ -1003,13 +1126,21 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
         </div>
       )}
 
-      {sub.status === 'active' && sub.plan !== 'free' && (
+      {sub.status === 'active' && sub.plan !== 'free' && (!isSupabaseEnabled || management.status === 'none' ||
+        (management.status === 'stripe' && management.entitlementPlan === sub.plan && management.providerStatus !== 'canceled' &&
+          management.paidThrough !== null && Date.parse(management.paidThrough) > Date.now())) && (
         <div className="bill-success">
           🎉 เปิดใช้งานแพ็ก <b>{PLANS.find(p => p.id === sub.plan)?.name}</b> เรียบร้อยแล้ว
           — ทีม AI ของคุณพร้อมทำงานเต็มรูปแบบ
         </div>
       )}
 
+      {sub.status === 'refunded' && (
+        <div className="bill-sub-card">
+          <b>คืนเงินเต็มจำนวนแล้ว · สิทธิ์แพ็กเกจกลับเป็น Free</b>
+          <p>การคืนเงินไม่ใช่การยกเลิกการต่ออายุอัตโนมัติ หากต้องการยกเลิกการต่ออายุ กรุณาติดต่อผู้ดูแลก่อนรอบถัดไป</p>
+        </div>
+      )}
       {/* Invoice History */}
       {sub.invoices.length > 0 && (
         <div className="bill-invoices">
@@ -1026,14 +1157,18 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
               <div key={inv.id} className="bill-inv-row">
                 <div>{thaiDate(inv.date)}</div>
                 <div>{PLANS.find(p => p.id === inv.plan)?.name ?? inv.plan}</div>
-                <div className="bill-inv-amt">{baht(inv.amount)}</div>
+                <div className="bill-inv-amt">{baht(inv.amount)}
+                  {(inv.refundAmount ?? 0) > 0 && <div>คืน {baht(inv.refundAmount ?? 0)} · สุทธิ {baht(inv.amount - (inv.refundAmount ?? 0))}</div>}
+                </div>
                 <div className="bill-inv-st">
                   <span className={`bill-inv-badge inv-${inv.status}`}>
                     {INV_BADGE[inv.status]}
                   </span>
                 </div>
                 <div className="bill-inv-view">
-                  <button onClick={() => setInvoiceModal(inv)}>ใบกำกับภาษี</button>
+                  {inv.status === 'refunded' || inv.status === 'partially_refunded'
+                    ? <span>ติดต่อผู้ดูแลเรื่องเอกสารคืนเงิน</span>
+                    : <button onClick={() => setInvoiceModal(inv)}>ใบกำกับภาษี</button>}
                 </div>
               </div>
             ))}

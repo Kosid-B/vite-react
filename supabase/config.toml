@@ -31,6 +31,9 @@ verify_jwt = true
 [functions.stripe-create-checkout]
 verify_jwt = true
 
+[functions.ceo-stripe-qa-create-checkout]
+verify_jwt = true
+
 [functions.create-invoice]
 verify_jwt = true
 
@@ -66,6 +69,13 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.stripe-webhook]
+verify_jwt = false
+
+# CEO AI Thailand subscriptions use a dedicated Stripe destination and signing secret.
+[functions.ceo-stripe-webhook]
+verify_jwt = false
+
+[functions.ceo-stripe-qa-webhook]
 verify_jwt = false
 
 [functions.xendit-webhook]

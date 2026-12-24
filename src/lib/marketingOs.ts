@@ -27,6 +27,7 @@
 import { wireIssues, type OsEvent, type OsEventPayload } from './osCodec';
 import { cefToOs, toCef } from './eventFormat';
 import { ack, browserStore, enqueue, loadOutbox, saveOutbox } from './osOutbox';
+import { isStripeQaBuild } from './qaStripePreview';
 
 /** ปลายทางเดียวที่รีโปนี้คุยกับ Marketing OS ได้ — edge function ของเขา (ไม่ใช่ตาราง ไม่ใช่ rpc)
  *  🔒 ชื่อนี้ต้องอยู่ที่นี่ที่เดียวทั้งรีโป (`ownershipBoundary.test.ts` บังคับ) */
@@ -55,7 +56,7 @@ export function sendOsEvent(
   once = false,
 ): void {
   try {
-    if (typeof window === 'undefined') return;
+    if (isStripeQaBuild() || typeof window === 'undefined') return;
     if (once) { if (onceSent.has(event)) return; onceSent.add(event); }
     void deliver(event, props);
   } catch { /* ห้ามทำ UX พัง เพราะ analytics */ }
