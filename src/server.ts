@@ -9,7 +9,7 @@ import {
 
 import { resolveShortLinkWithSource, shortLinkTarget } from './lib/shortLinks';
 import { calcPageHtml } from './lib/calcPage';
-import { liveness, type ProbeResult } from './lib/dbLiveness';
+import { liveness, httpStatusFor, type ProbeResult } from './lib/dbLiveness';
 
 export { CeoAiAgent } from './agent/CeoAiAgent';
 
@@ -307,8 +307,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
           doesNotProve: l.doesNotProve, ts: Date.now(),
         },
         // 🔴 ห้าม cache — ด่านที่ตอบค่าเก่าคือด่านที่โกหก
-        { status: l.verdict === 'writing' || l.verdict === 'answering' ? 200 : 503,
-          headers: { 'cache-control': 'no-store' } },
+        // 🔴 200 เฉพาะ `writing` — `answering` แปลว่า rpc หายไปและเราไม่ได้ตรวจการเขียนอีกแล้ว
+        { status: httpStatusFor(l), headers: { 'cache-control': 'no-store' } },
       );
     }
 

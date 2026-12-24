@@ -29,10 +29,14 @@ describe('สายเชื่อมของด่านเฝ้าฐาน'
     expect(server.slice(i, i + 1400)).toMatch(/'cache-control': 'no-store'/);
   });
 
-  it('🔴 สถานะที่ไม่ใช่เขียว ต้องตอบ HTTP ที่ไม่ใช่ 200 (เครื่องมือภายนอกจับได้)', () => {
+  it('🔴 สถานะ HTTP ต้องมาจาก httpStatusFor() ห้าม Worker ตัดสินเอง', () => {
+    // รอบแรกเทสต์ข้อนี้ตรวจแค่ว่ามีสตริง 'status: l.verdict ===' กับ '503' อยู่ในไฟล์
+    // ⇒ ปล่อยผ่านเงื่อนไขที่ให้ `answering` ตอบ 200 (บั๊กที่ Codex จับได้บน PR #513)
+    // ⇒ ย้ายการตัดสินเข้าโมดูลที่เทสต์พฤติกรรมได้ แล้วด่านนี้เฝ้าแค่ว่า "ใช้ตัวนั้นจริงไหม"
     const i = server.indexOf("'/api/health/db'");
-    expect(server.slice(i, i + 1400)).toMatch(/status: l\.verdict ===/);
-    expect(server.slice(i, i + 1400)).toContain('503');
+    const block = server.slice(i, i + 1400);
+    expect(block, 'ต้องเรียก httpStatusFor(l)').toMatch(/status: httpStatusFor\(l\)/);
+    expect(block, 'ห้ามเขียนเงื่อนไข verdict เองในไฟล์ Worker').not.toMatch(/status:[^,]*verdict ===/);
   });
 
   it('probe ต้องพยายาม "เขียน" ก่อน แล้วถอยไป "อ่าน" เฉพาะตอน 404', () => {

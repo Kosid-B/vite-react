@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  liveness, isProven, isStale, STALE_ALARM_SECONDS,
+  liveness, isProven, isStale, httpStatusFor, STALE_ALARM_SECONDS,
   type ProbeResult,
 } from '../dbLiveness';
 
@@ -92,5 +92,40 @@ describe('ไฟล์นี้ต้องไม่กลายเป็นค�
   it('ต้องบอกไว้ในไฟล์ว่าทำไมดู "แถวล่าสุด" แทนไม่ได้', () => {
     expect(src).toMatch(/ไม่มีคนมา/);
     expect(src).toMatch(/ท่อตาย/);
+  });
+});
+
+describe('สถานะ HTTP ของด่าน — 200 เฉพาะเมื่อพิสูจน์ว่าเขียนได้', () => {
+  /* 🔴 บั๊กจริงที่ Codex จับได้บน PR #513:
+   *    เดิมเขียน `verdict === 'writing' || verdict === 'answering' ? 200 : 503`
+   *    ⇒ rpc หายไป → ท่อถอยไปอ่านเงียบ ๆ → ตอบ 200 → เครื่องมือเฝ้าอ่านว่าเขียว
+   *      ทั้งที่ "การเขียน" ไม่ได้ถูกตรวจอีกต่อไปแล้ว
+   *    เทสต์รอบแรกปล่อยผ่านเพราะตรวจรูปร่างสตริงในไฟล์ ไม่ใช่พฤติกรรม  */
+
+  it('🟢 writing = 200', () => {
+    expect(httpStatusFor(liveness({ probe: w, now: NOW, lastOkAt: NOW }))).toBe(200);
+  });
+
+  it('🔴 answering (rpc หาย ถอยไปอ่าน) ต้องเป็น 503 ไม่ใช่ 200', () => {
+    const l = liveness({ probe: r, now: NOW, lastOkAt: NOW });
+    expect(l.verdict).toBe('answering');
+    expect(httpStatusFor(l), 'ถอยไปอ่านแล้วตอบ 200 = ซ่อนว่าเลิกตรวจการเขียนไปแล้ว').toBe(503);
+  });
+
+  it('🔴 down และ unknown ต้องเป็น 503 ทั้งคู่', () => {
+    expect(httpStatusFor(liveness({ probe: { kind: 'write', ok: false }, now: NOW }))).toBe(503);
+    expect(httpStatusFor(liveness({ probe: { kind: 'none', ok: null }, now: NOW }))).toBe(503);
+  });
+
+  it('ต้องผูกกับ isProven() ที่เดียว — สถานะใหม่ในอนาคตปิดเองโดยปริยาย', () => {
+    const all = [
+      liveness({ probe: w, now: NOW, lastOkAt: NOW }),
+      liveness({ probe: r, now: NOW, lastOkAt: NOW }),
+      liveness({ probe: { kind: 'write', ok: false }, now: NOW }),
+      liveness({ probe: { kind: 'none', ok: null }, now: NOW }),
+    ];
+    for (const l of all) {
+      expect(httpStatusFor(l) === 200, `${l.verdict} ต้องตรงกับ isProven()`).toBe(isProven(l));
+    }
   });
 });
