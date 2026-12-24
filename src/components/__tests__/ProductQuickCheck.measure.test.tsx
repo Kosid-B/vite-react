@@ -61,6 +61,39 @@ describe('เครื่องคำนวณต้องบันทึกต�
     expect(rpc, 'ข้อมูลที่ดูเหมือนจริงแต่ไม่จริง อันตรายกว่าไม่มีข้อมูล (ledger #11)').not.toHaveBeenCalled();
   });
 
+  /* 🔴 รูที่ Codex จับได้ใน PR #507 (ธ.ค. 2569)
+   *   `touched` เป็น true ทันทีที่แตะช่องไหนก็ได้ — รวม dropdown และชื่อสินค้า
+   *   และ `canSubmit` ก็ true อยู่แล้วตั้งแต่เรนเดอร์แรก เพราะ DEMO = ราคา 50 ทุน 30
+   *   ⇒ แค่เปลี่ยน dropdown แล้วรอ 1.2 วินาที = ตัวเลขตัวอย่างของเราขึ้น DB เป็นของเขา
+   *   ⇒ `quickcheck_agg` เพี้ยนทั้งแผง (การกระจายตามประเภทธุรกิจ · มัธยฐาน · นับ verdict)
+   *   เส้นแบ่งที่ถูกคือ **แก้ตัวเลข** ไม่ใช่ **แตะอะไรก็ได้** */
+  it('เปลี่ยน dropdown อย่างเดียวแล้วรอ — ห้ามขึ้น DB', () => {
+    vi.useFakeTimers();
+    render(<ProductQuickCheck onGetStarted={() => {}} />);
+    const sel = screen.getByText(/ธุรกิจแบบไหน/).parentElement!.querySelector('select')!;
+    fireEvent.change(sel, { target: { value: 'service' } });
+    act(() => { vi.advanceTimersByTime(AUTOSAVE_MS * 5); });
+    expect(rpc, 'ตัวเลขยังเป็น DEMO ทั้งชุด — เขียนลงตารางไม่ได้').not.toHaveBeenCalled();
+  });
+
+  it('พิมพ์ชื่อสินค้าอย่างเดียวแล้วรอ — ห้ามขึ้น DB', () => {
+    vi.useFakeTimers();
+    render(<ProductQuickCheck onGetStarted={() => {}} />);
+    const el = screen.getByText(/ขายอะไร/).parentElement!.querySelector('input')!;
+    fireEvent.change(el, { target: { value: 'ข้าวมันไก่' } });
+    act(() => { vi.advanceTimersByTime(AUTOSAVE_MS * 5); });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('กดหัวข้อโดยไม่แก้ตัวเลข — ห้ามขึ้น DB (ปิดรูเดิมที่มีมาก่อนด้วย)', () => {
+    render(<ProductQuickCheck onGetStarted={() => {}} />);
+    const sel = screen.getByText(/ธุรกิจแบบไหน/).parentElement!.querySelector('select')!;
+    fireEvent.change(sel, { target: { value: 'service' } });   // ทำให้ touched = true
+    const topic = document.querySelectorAll('button');
+    for (const b of topic) if (/ลูกค้า|ราคา|ต้นทุน|ขาย/.test(b.textContent ?? '')) { fireEvent.click(b); break; }
+    expect(rpc, 'ทางกดหัวข้อก็ต้องผ่านประตูเดียวกัน').not.toHaveBeenCalled();
+  });
+
   it('พิมพ์ติด ๆ กันต้องยิงครั้งเดียว ไม่ใช่ทุกตัวอักษร', () => {
     vi.useFakeTimers();
     render(<ProductQuickCheck onGetStarted={() => {}} />);
