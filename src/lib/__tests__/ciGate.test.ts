@@ -144,6 +144,42 @@ function plainScalar(raw: string): string {
   return t.replace(/\s+#.*$/, '');
 }
 
+/** แยกข้อความเชลล์เป็น "คำสั่ง" โดย **รู้จักอัญประกาศ** — และใช้ตัวเดียวกันทั้งสองฝั่ง
+ *
+ *  🔴 Codex จับได้บน PR #510 สองข้อที่มีรากเดียวกัน:
+ *   ① ฝั่ง workflow แยกด้วย `&&|;|\|\|` แต่ฝั่ง `npm run ci` แยกด้วย `&&|;` ⇒ **กติกาคนละชุด**
+ *      ⇒ `--test-name-pattern='paid||trial'` ถูกหั่นกลางอาร์กิวเมนต์เฉพาะฝั่งเดียว แล้วจับคู่ไม่ติด
+ *   ② คอมเมนต์เชลล์ท้ายคำสั่งในบล็อก `|` ติดมาด้วย ⇒ แค่เขียนอธิบายขั้นที่ครอบอยู่แล้ว ด่านก็แดง
+ *  ⇒ เดินทีละตัวอักษร จำสถานะอัญประกาศ · ตัดเฉพาะตัวคั่น/คอมเมนต์ที่ **อยู่นอกอัญประกาศ** */
+function shellCommands(text: string): string[] {
+  const out: string[] = [];
+  let buf = '';
+  let quote: "'" | '"' | null = null;
+  const push = () => { const t = buf.trim(); if (t) out.push(t); buf = ''; };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      buf += c;
+      if (c === '\\' && quote === '"') { buf += text[++i] ?? ''; continue; }
+      if (c === quote) quote = null;
+      continue;
+    }
+    if (c === "'" || c === '"') { quote = c; buf += c; continue; }
+    if (c === '\n') { push(); continue; }
+    if (c === ';') { push(); continue; }
+    if ((c === '&' && text[i + 1] === '&') || (c === '|' && text[i + 1] === '|')) { push(); i++; continue; }
+    // คอมเมนต์เชลล์: `#` ที่ขึ้นต้นคำสั่งหรือมีช่องว่างนำหน้า — กินจนจบบรรทัด
+    if (c === '#' && (buf === '' || /\s$/.test(buf))) {
+      while (i < text.length && text[i] !== '\n') i++;
+      push();
+      continue;
+    }
+    buf += c;
+  }
+  push();
+  return out;
+}
+
 function runCommandsIn(yml: string): string[] {
   const lines = stripComments(yml).split('\n');
   const cmds: string[] = [];
@@ -172,10 +208,7 @@ function runCommandsIn(yml: string): string[] {
         ? block.join('\n').split(/\n\s*\n/).map((par) => par.split('\n').join(' ')).join('\n')
         : block.join('\n');
     }
-    for (const part of body.replace(/\\\s*\n\s*/g, ' ').split(/\n|&&|;|\|\|/)) {
-      const c = part.trim();
-      if (c) cmds.push(c);
-    }
+    for (const c of shellCommands(body.replace(/\\\s*\n\s*/g, ' '))) cmds.push(c);
   }
   return cmds;
 }
@@ -198,7 +231,8 @@ const normCmd = (c: string) => c.replace(/\s+/g, ' ').trim();
  *  ⚠️ ความเท่ากันที่ตรวจคือ **ข้อความคำสั่ง** หลังยุบช่องว่าง — ไม่ได้ตรวจว่าทำงานเหมือนกัน
  *     (อาร์กิวเมนต์ต่างกันคนละตัวถือว่าเป็นคนละคำสั่ง ซึ่งเป็นฝั่งที่ปลอดภัยกว่า) */
 function uncoveredCommands(yml: string, ciScript: string): string[] {
-  const ciCmds = new Set(ciScript.split(/&&|;/).map(normCmd).filter(Boolean));
+  // 🔴 ต้องแยกด้วย "ตัวเดียวกัน" กับฝั่ง workflow — กติกาคนละชุด = จับคู่ไม่ติดโดยไม่มีเหตุผล
+  const ciCmds = new Set(shellCommands(ciScript).map(normCmd));
   return runCommandsIn(yml).filter((c) => {
     if (CI_SETUP_ALLOW.some(([re]) => re.test(c))) return false;
     if (ciCmds.has(normCmd(c))) return false;
@@ -276,6 +310,29 @@ describe('ci gate — เครื่องมือที่ตรวจใน�
   /** 🔴 Codex จับได้อีกสองข้อบน PR นี้ — ทั้งคู่เป็น **false positive** ของตัวดึงคำสั่ง
    *  ตัวดึงที่ฟ้องของที่ไม่ผิด อันตรายพอกับตัวที่ปล่อยของผิด: มันสอนให้คนถัดไป
    *  "แก้ให้เขียว" ด้วยการเลี่ยงด่าน แทนที่จะแก้ของจริง */
+  it('🔴 คอมเมนต์เชลล์ท้ายคำสั่งในบล็อก `|` ต้องไม่ติดมากับคำสั่ง (Codex finding บน PR #510)', () => {
+    const raw = 'node --test scripts/proof.mjs';
+    const yml = ['jobs:', '  build-test:', '    steps:', '      - run: |',
+      `          ${raw} # offline regression`, ''].join('\n');
+    expect(runCommandsIn(yml)).toEqual([raw]);
+    expect(uncoveredCommands(yml, `npm run lint && ${raw}`)).toEqual([]);
+    // แต่ `#` ที่อยู่ในอัญประกาศเป็นเนื้อคำสั่งจริง ห้ามตัด
+    const quoted = ['jobs:', '  build-test:', '    steps:', '      - run: |',
+      '          echo "a # b"', ''].join('\n');
+    expect(runCommandsIn(quoted)).toEqual(['echo "a # b"']);
+  });
+
+  it('🔴 ตัวคั่นที่อยู่ในอัญประกาศต้องไม่ถูกหั่น และสองฝั่งต้องแยกด้วยกติกาเดียวกัน', () => {
+    const raw = "node --test --test-name-pattern='paid||trial' scripts/proof.mjs";
+    const yml = ['jobs:', '  build-test:', '    steps:', `      - run: |`, `          ${raw}`, ''].join('\n');
+    expect(runCommandsIn(yml)).toEqual([raw]);
+    expect(uncoveredCommands(yml, `npm run lint && ${raw}`)).toEqual([]);
+    // ตัวคั่นที่อยู่ "นอก" อัญประกาศ ต้องยังหั่นเหมือนเดิม
+    expect(shellCommands('npm run lint && npm run build; npm run test:run')).toEqual([
+      'npm run lint', 'npm run build', 'npm run test:run',
+    ]);
+  });
+
   it('🔴 ค่าที่ใส่อัญประกาศตามกติกา YAML ต้องถูกถอดก่อนเทียบ (Codex finding บน PR #510)', () => {
     const one = ['jobs:', '  build-test:', '    steps:', "      - run: 'npm run lint'", ''].join('\n');
     const two = ['jobs:', '  build-test:', '    steps:', '      - run: "npm run lint"', ''].join('\n');
