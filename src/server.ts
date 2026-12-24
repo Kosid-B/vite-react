@@ -9,7 +9,7 @@ import {
 
 import { resolveShortLinkWithSource, shortLinkTarget } from './lib/shortLinks';
 import { calcPageHtml } from './lib/calcPage';
-import { liveness, httpStatusFor, type ProbeResult } from './lib/dbLiveness';
+import { liveness, httpStatusFor, isProven, type ProbeResult } from './lib/dbLiveness';
 
 export { CeoAiAgent } from './agent/CeoAiAgent';
 
@@ -219,7 +219,11 @@ export default {
     ctx.waitUntil((async () => {
       const probe = await probeDb(env);
       const l = liveness({ probe, now: new Date().toISOString(), lastOkAt: probe.at ?? null });
-      if (l.verdict !== 'writing' && l.verdict !== 'answering') {
+      // 🔴 ใช้เกณฑ์เดียวกับ endpoint — `isProven()` ที่เดียว
+      //    เดิมเขียน `verdict !== 'writing' && verdict !== 'answering'` ⇒ rpc หายไป
+      //    แล้ว cron **เงียบสนิททุกรอบ** ทั้งที่ /api/health/db ตอบ 503 ให้แล้ว
+      //    ⇒ บั๊กตัวเดียวกันอยู่สองที่ และรอบแรกผมแก้ไปแค่ที่เดียว (Codex จับได้ทั้งคู่)
+      if (!isProven(l)) {
         console.error('[db-liveness]', l.light, l.verdict, l.says, JSON.stringify(probe));
       }
     })());

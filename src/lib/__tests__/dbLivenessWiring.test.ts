@@ -14,6 +14,10 @@ const root = resolve(__dirname, '../../..');
 const server = readFileSync(resolve(root, 'src/server.ts'), 'utf8');
 const wrangler = readFileSync(resolve(root, 'wrangler.jsonc'), 'utf8');
 
+/** ตัดคอมเมนต์ออกก่อนสแกน — ไม่งั้นได้ผลบวกปลอมจากคอมเมนต์ที่อธิบายโค้ดเก่าของตัวเอง
+ *  (บทเรียนเดียวกับ `ownershipBoundary.test.ts` ที่เคยจับ SQL ในคอมเมนต์ตัวเอง) */
+const serverCode = server.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
 describe('สายเชื่อมของด่านเฝ้าฐาน', () => {
   it('Worker ต้องมีเส้นทาง /api/health/db', () => {
     expect(server, 'ไม่มีเส้นทางนี้ = ถามสถานะฐานไม่ได้เลย').toContain("'/api/health/db'");
@@ -44,6 +48,16 @@ describe('สายเชื่อมของด่านเฝ้าฐาน'
     const i = server.indexOf('async function probeDb');
     const body = server.slice(i, server.indexOf('export default', i));
     expect(body, 'ต้องถอยเฉพาะเมื่อ rpc ไม่มี (404) เท่านั้น').toMatch(/res\.status !== 404/);
+  });
+
+  it('🔴 cron ต้องใช้เกณฑ์เดียวกับ endpoint — isProven() ไม่ใช่เงื่อนไขของตัวเอง', () => {
+    // บั๊กตัวเดียวกันเคยอยู่สองที่: endpoint ตอบ 200 ให้ `answering` และ cron ก็เงียบให้ด้วย
+    // ⇒ แก้ที่เดียวไม่พอ · ด่านนี้บังคับว่าทั้งไฟล์ห้ามตัดสิน verdict เอง
+    const i = server.indexOf('async scheduled(');
+    const block = server.slice(i, i + 1200);
+    expect(block, 'cron ต้องตัดสินด้วย isProven(l)').toMatch(/!isProven\(l\)/);
+    expect(serverCode, 'ห้ามเทียบ verdict กับสตริงเองที่ไหนในโค้ดจริงของ Worker')
+      .not.toMatch(/verdict\s*[!=]==\s*'/);
   });
 
   it('🔴 ต้องมี cron ใน wrangler.jsonc และ scheduled handler ใน Worker', () => {
