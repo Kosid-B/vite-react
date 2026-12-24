@@ -114,6 +114,60 @@ describe('ceo_stripe_reconcile_invoice_v2 — ทุกการเขียน�
   });
 });
 
+/** ตำแหน่งของ "การคืนค่าแพ็กจาก mirror ที่เชื่อถือได้" ในเส้นทางบันทึกใบแจ้งหนี้อย่างเดียว */
+function trustedPlanRestore(body: string) {
+  const code = sqlCode(body);
+  const write = code.search(/update\s+public\.workspace_state\s+set\s+data\s*=/i);
+  const restore = code.search(
+    /else[\s\S]{0,400}?v_sub\s*:=\s*v_sub\s*\|\|\s*jsonb_build_object\(\s*'plan'\s*,\s*coalesce\(\s*v_plan/i,
+  );
+  return { write, restore };
+}
+
+/** 🔴 **ช่องยกระดับสิทธิ์** — Codex เจอเป็น P1 ข้อที่สองบน PR #505 · ยืนยันเองครบสายแล้ว
+ *
+ *  `public.ws_save_state` (migration 0040) เป็น `security definer` และ `grant execute … to authenticated`
+ *  ⇒ **สมาชิก workspace เขียน `workspace_state.data` ได้ทั้งก้อน** รวม `subscription.plan`
+ *  ⇒ ตั้งเป็น `'scale'` เองได้ · การเขียนของสมาชิก **ไม่** ปลุก `trg_sync_workspace_plan`
+ *     (trigger ทำงานเฉพาะ role = service_role) ⇒ mirror ที่เชื่อถือได้ยังไม่ขยับ **จึงยังดูปกติ**
+ *  🔴 แต่เมื่อ rpc นี้ (service_role) เขียน `workspace_state` ซ้ำในเส้นทาง "บันทึกใบแจ้งหนี้อย่างเดียว"
+ *     (replay / คืนเงินบางส่วน — ไม่มี branch ให้สิทธิ์ไหนรัน) มันเขียน `v_sub` ที่อ่านมาจาก JSON เดิม
+ *     ⇒ ค่า plan ที่สมาชิกแก้เองถูกบันทึกโดย service_role ⇒ trigger คัดลอกเข้า `workspace_plan`
+ *     ⇒ **ได้โควตาฝั่งเซิร์ฟเวอร์ของแพ็กที่ไม่ได้จ่ายเงิน**
+ *  ⚠️ ด่าน provenance ด้านบนช่วยไม่ได้ เพราะมันเทียบ **mirror** ไม่ได้ตรวจค่า plan ใน JSON ที่กำลังจะเขียน
+ *  ⚠️ และต้องพูดให้ตรง: การ sync provenance (แก้ P1 ข้อแรก) **ทำให้เส้นทางนี้ทำซ้ำได้เรื่อย ๆ**
+ *     ของเดิม provenance จะเพี้ยนแล้วกั้นตัวเองไว้โดยบังเอิญ — ไม่ใช่การป้องกันที่ตั้งใจ แต่หายไปจริง
+ *  ⇒ เส้นทางนี้ต้อง **คืนค่า plan จาก mirror** ก่อนเขียนเสมอ
+ */
+describe('🔴 เส้นทางบันทึกใบแจ้งหนี้อย่างเดียว ต้องไม่พาค่าแพ็กที่สมาชิกแก้เองไปถึง mirror', () => {
+  const body = functionBody(reconcileSql, 'ceo_stripe_reconcile_invoice_v2');
+
+  it('ข้อเท็จจริงที่ช่องนี้ยืนอยู่บน: สมาชิกเขียน workspace_state.data ได้จริง', () => {
+    const save = readFileSync(resolve(root, 'supabase/migrations/0040_ws_save_compare_and_set.sql'), 'utf8');
+    const code = sqlCode(save);
+    expect(code).toMatch(/create or replace function public\.ws_save_state/i);
+    expect(code).toMatch(/security definer/i);
+    expect(code).toMatch(/grant execute on function public\.ws_save_state\(uuid, jsonb\) to authenticated/i);
+    expect(code).toMatch(/set data = excluded\.data/i);
+  });
+
+  it('🔴 ต้องมี `else` ที่คืนค่า plan จาก v_plan ก่อนเขียน workspace_state', () => {
+    const { write, restore } = trustedPlanRestore(body);
+    expect(write).toBeGreaterThan(-1);
+    expect(
+      restore,
+      'ไม่เจอการคืนค่า plan จาก mirror ⇒ สมาชิกตั้ง subscription.plan เองแล้วรอ service_role ' +
+        'เขียนทับซ้ำ จะได้โควตาแพ็กที่ไม่ได้จ่ายเงิน (P1 · PR #505)',
+    ).toBeGreaterThan(-1);
+    expect(restore, 'การคืนค่าต้องอยู่ "ก่อน" การเขียน').toBeLessThan(write);
+  });
+
+  it('เหตุผลต้องอยู่ในไฟล์ SQL จริง ไม่ใช่แค่ในเทสต์ (ledger #41)', () => {
+    expect(reconcileSql).toContain('ws_save_state');
+    expect(reconcileSql).toContain('never paid for');
+  });
+});
+
 describe('ด่านนี้จับของจริงได้ ไม่ใช่เขียวเพราะไฟล์วันนี้', () => {
   const guard = (sqlBody: string) => {
     const { write, sync } = provenanceShape(sqlBody);
@@ -125,6 +179,39 @@ describe('ด่านนี้จับของจริงได้ ไม่
   const SYNC = `  update public.ceo_stripe_checkout_intents c set entitlement_updated_at=wp.updated_at
     from public.workspace_plan wp
     where c.id=p_intent and wp.workspace_id=v_workspace;`;
+
+  it('🔴 รูปร่างที่ไม่มี `else` คืนค่าแพ็ก ต้องไม่ผ่าน (ช่องยกระดับสิทธิ์)', () => {
+    const noElse = `begin
+  if v_cancel then
+    v_sub := v_sub || jsonb_build_object('plan','free');
+  end if;
+${WRITE}
+`;
+    expect(trustedPlanRestore(noElse).restore).toBe(-1);
+    const withElse = `begin
+  if v_cancel then
+    v_sub := v_sub || jsonb_build_object('plan','free');
+  else
+    v_sub := v_sub || jsonb_build_object('plan',coalesce(v_plan,'free'));
+  end if;
+${WRITE}
+`;
+    const shape = trustedPlanRestore(withElse);
+    expect(shape.restore).toBeGreaterThan(-1);
+    expect(shape.restore).toBeLessThan(shape.write);
+  });
+
+  it('🔴 คืนค่าจาก JSON เดิมแทน mirror ไม่นับ — นั่นคือค่าที่สมาชิกแก้เอง', () => {
+    const fake = `begin
+  if v_cancel then
+    v_sub := v_sub || jsonb_build_object('plan','free');
+  else
+    v_sub := v_sub || jsonb_build_object('plan',v_sub->>'plan');
+  end if;
+${WRITE}
+`;
+    expect(trustedPlanRestore(fake).restore).toBe(-1);
+  });
 
   it('🔴 รูปร่าง "ก่อนแก้" (เขียนอย่างเดียว) ต้องไม่ผ่าน', () => {
     expect(guard(`begin\n${WRITE}\n  return 'duplicate';\n`)).toBe(false);

@@ -158,6 +158,15 @@ begin
     insert into public.workspace_plan(workspace_id,plan,updated_at) values(v_workspace,v_intent.plan,now())
       on conflict(workspace_id) do update set plan=excluded.plan,updated_at=excluded.updated_at;
     update public.ceo_stripe_checkout_intents set entitlement_updated_at=now() where id=p_intent;
+  else
+    -- Invoice-only write: restore the plan from the trusted mirror before persisting.
+    -- workspace_state.data is member-writable through ws_save_state (security definer, granted to
+    -- authenticated), and a member's own write does not fire trg_sync_workspace_plan because that
+    -- trigger only acts for service_role. Persisting v_sub unchanged here would re-write the
+    -- member-supplied subscription.plan as service_role, and the trigger would then copy it into
+    -- workspace_plan -- granting server-side quota that was never paid for. Neither entitlement
+    -- branch ran, so the plan must not change: take it from workspace_plan, not from the JSON.
+    v_sub := v_sub || jsonb_build_object('plan',coalesce(v_plan,'free'));
   end if;
   update public.workspace_state set data=jsonb_set(coalesce(v_data,'{}'::jsonb),'{subscription}',v_sub),updated_at=now()
     where workspace_id=v_workspace;
