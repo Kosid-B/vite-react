@@ -177,6 +177,15 @@ function shellCommands(text: string): string[] {
       continue;
     }
     if (c === "'" || c === '"') { quote = c; buf += c; continue; }
+    // 🔴 ต่อบรรทัดด้วย `\` ต้องจัดการ "ในนี้" ไม่ใช่ replace ทั้งก้อนก่อนเดิน
+    //    เพราะในบรรทัดที่เป็นคอมเมนต์ bash ไม่สนใจ `\` ⇒ บรรทัดถัดไปเป็นคนละคำสั่ง
+    //    ถ้าต่อก่อนอ่านคอมเมนต์ คำสั่งถัดไปจะถูกกลืนหายเข้าไปในคอมเมนต์ (Codex · PR #510)
+    if (c === '\\' && text[i + 1] === '\n') {
+      i++;
+      while (i + 1 < text.length && /[ \t]/.test(text[i + 1])) i++;
+      if (buf !== '' && !/\s$/.test(buf)) buf += ' ';
+      continue;
+    }
     if (c === '\n') { push(); continue; }
     if (c === ';') { push(); continue; }
     if ((c === '&' && text[i + 1] === '&') || (c === '|' && text[i + 1] === '|')) { push(); i++; continue; }
@@ -226,7 +235,7 @@ function runCommandsIn(yml: string): string[] {
         ? block.join('\n').split(/\n\s*\n/).map((par) => par.split('\n').join(' ')).join('\n')
         : block.join('\n');
     }
-    for (const c of shellCommands(body.replace(/\\\s*\n\s*/g, ' '))) cmds.push(c);
+    for (const c of shellCommands(body)) cmds.push(c);
   }
   return cmds;
 }
@@ -349,6 +358,13 @@ describe('ci gate — เครื่องมือที่ตรวจใน�
   /** 🔴 Codex จับได้อีกสองข้อบน PR นี้ — ทั้งคู่เป็น **false positive** ของตัวดึงคำสั่ง
    *  ตัวดึงที่ฟ้องของที่ไม่ผิด อันตรายพอกับตัวที่ปล่อยของผิด: มันสอนให้คนถัดไป
    *  "แก้ให้เขียว" ด้วยการเลี่ยงด่าน แทนที่จะแก้ของจริง */
+  it('🔴 `\\` ท้ายคอมเมนต์ต้องไม่ต่อบรรทัด — bash ไม่สนใจมันในคอมเมนต์ (Codex finding บน PR #510)', () => {
+    const yml = ['jobs:', '  build-test:', '    steps:', '      - run: |',
+      '          npm run lint # explanation \\', '          node scripts/proof.mjs', ''].join('\n');
+    expect(runCommandsIn(yml)).toEqual(['npm run lint', 'node scripts/proof.mjs']);
+    expect(uncoveredCommands(yml, 'npm run lint')).toEqual(['node scripts/proof.mjs']);
+  });
+
   it('🔴 ท่อเดี่ยวและ background ต้องถูกแยก — ไม่งั้นด่านปล่อยผ่าน (Codex finding บน PR #510)', () => {
     const pipe = ['jobs:', '  build-test:', '    steps:',
       '      - run: npm run lint | node scripts/proof.mjs', ''].join('\n');
