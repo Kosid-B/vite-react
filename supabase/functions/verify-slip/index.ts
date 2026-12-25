@@ -209,8 +209,24 @@ Deno.serve(async (req) => {
   }
 
   // อ่าน workspace_state แล้วอัปเดต subscription (mirror activateFromSlip ฝั่ง client)
-  const { data: ws } = await admin.from("workspace_state")
+  // 🔴 **ต้องเช็ก error ของการอ่าน** (Codex P1 · 25 ธ.ค. 2569) — ปล่อยทิ้งแล้ว `ws` เป็น undefined
+  //    ⇒ `state` กลายเป็น {} ⇒ upsert ด้านล่าง **ทับข้อมูลธุรกิจของลูกค้าทั้งก้อน** เหลือแค่ subscription
+  //    (upsert ที่ส่ง data ทั้งก้อน = แทนที่ ไม่ใช่ merge) ⇒ อ่านไม่ได้ ต้องหยุด ห้ามเขียน
+  const { data: ws, error: wsErr } = await admin.from("workspace_state")
     .select("data").eq("workspace_id", workspaceId).maybeSingle();
+  if (wsErr) {
+    console.error(`activation_failed ${workspaceId} sub=${submissionId}: read ${wsErr.message}`);
+    await sendMail(
+      ADMIN_EMAIL,
+      `[CEO AI] 🚨 จ่ายเงินสำเร็จแต่อ่านข้อมูลลูกค้าไม่ได้ — ${plan}/${cycle} — ${workspaceId.slice(0, 8)}`,
+      `<div style="font-family:sans-serif"><h2 style="color:#ef4444">ต้องเปิดแพ็กให้ด้วยมือ</h2>
+       <p>สลิปผ่านการตรวจกับธนาคารแล้ว (ref <code>${transRef}</code> · ฿${paidAmount.toLocaleString()})
+       แต่ <b>อ่าน workspace_state ไม่สำเร็จ</b> ⇒ หยุดก่อนเขียน เพื่อไม่ให้ทับข้อมูลเดิมของลูกค้า</p>
+       <p>Workspace: <code>${workspaceId}</code><br>Submission: <code>${submissionId}</code><br>
+       Error: <code>${wsErr.message}</code></p></div>`,
+    );
+    return json({ ok: false, reason: "activation_failed", detail: wsErr.message }, 500);
+  }
   const state = (ws?.data ?? {}) as Record<string, any>;
   const prevSub = state.subscription ?? {};
   const applied: string[] = Array.isArray(state.appliedPaymentIds) ? state.appliedPaymentIds : [];
