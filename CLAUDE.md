@@ -1357,7 +1357,14 @@ const SERPER_KEY = Deno.env.get('SERPER_API_KEY') ?? '';
 │                     ⇒ ประกาศเป็นค่าว่าง = คีย์ถูกล้างทุกครั้งที่ merge (ledger #82) · Secret ไม่ถูกลบ
 │ Supabase Fn       : ANTHROPIC_API_KEY ✅, CRON_SECRET ✅, SERPER_API_KEY ✅, RESEND_API_KEY ✅
 │                     SLIPOK_API_KEY ✅ (ขึ้นต้น SLIPOKWL…), SLIPOK_BRANCH_ID ✅ =72189 (ตรวจสลิป verify-slip)
-│ Pending           : WEBHOOK_SECRET (ตั้งพร้อม payment gateway)
+│ 🔁 **แก้ 25 ธ.ค. 2569 — เคยเขียนว่า `Pending: WEBHOOK_SECRET` = ผิด** (ledger #130)
+│    วัดจริง: ยิง secret ผิดใส่ `promptpay-webhook` → **403 forbidden** ⇒ `WEBHOOK_SECRET` **ถูกตั้งแล้ว**
+│    (ด่านนั้นตอบ 403 ได้ก็ต่อเมื่อ env ไม่ว่าง) · `CRON_SECRET` ก็วัดแบบเดียวกัน (`checkup-report` → 403)
+│ 🔴 **ห้ามเขียนด่าน secret แบบ `if (SECRET && x !== SECRET)`** — ไม่มี secret = ไม่ตรวจอะไรเลย
+│    ⇒ ใครก็ได้ POST `paid:true` + `plan_id:"scale"` แล้วได้แพ็กฟรี · ที่ถูกคือ `if (!SECRET || x !== SECRET)`
+│    กลไก: `webhookSecretContract.test.ts` อ่าน `config.toml` หาปลายทาง `verify_jwt=false` เองแล้วสแกนไฟล์จริง
+│ 🔴 **ค่าของ `CRON_SECRET` ถูกเก็บเป็นข้อความธรรมดาใน `cron.job.command`** (เห็นได้ด้วย `select … from cron.job`)
+│    ⇒ ใครอ่านฐานได้ = ได้คีย์ไปเรียก cron ทุกตัว · ยังไม่แก้ (ต้องย้ายไปใช้ Vault + หมุนคีย์ = งานแยก)
 │ 🟢 **`SUPABASE_ACCESS_TOKEN` (GitHub secret) — เจ้าของตั้งแล้ว 26 พ.ย. 2569** (ค้างมาตั้งแต่ ledger #87)
 │    ⇒ workflow `supabase-functions-deploy.yml` เดินผ่านด่าน token แล้ว
 │    ⚠️ ถ้ามันแดงที่ขั้น "ตรวจว่ามี access token" อีก = token ถูกลบ/หมดอายุ/ตั้งผิดช่อง

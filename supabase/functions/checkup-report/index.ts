@@ -110,7 +110,7 @@ function json(body: unknown, status = 200): Response {
 Deno.serve(async (req) => {
   const secret = Deno.env.get("CRON_SECRET");
   const given = req.headers.get("x-cron-secret") ?? new URL(req.url).searchParams.get("s");
-  if (secret && given !== secret) return json({ error: "forbidden" }, 403);
+  if (!secret || given !== secret) return json({ error: "forbidden" }, 403);
 
   const url = Deno.env.get("SUPABASE_URL");
   const svc = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
