@@ -422,7 +422,7 @@ body {
   top: calc(100% + 8px);
   left: 0;
   z-index: 300;
-  width: 290px;
+  width: min(290px, calc(100vw - 24px));
   background: var(--white);
   border: 1px solid var(--sand);
   border-radius: var(--r-lg);

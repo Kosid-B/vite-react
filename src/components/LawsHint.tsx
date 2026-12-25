@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 export interface Law {
   name: string;
@@ -16,7 +16,31 @@ interface Props {
  */
 export default function LawsHint({ laws }: Props) {
   const [open, setOpen] = useState(false);
+  const [shift, setShift] = useState(0);
   const wrapRef = useRef<HTMLSpanElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+
+  // Keep the popover inside the viewport: the hint button can sit far to the
+  // right of the meta row, which would push a left-anchored popover off screen.
+  useLayoutEffect(() => {
+    if (!open) { setShift(0); return; }
+    function place() {
+      const pop = popRef.current;
+      if (!pop) return;
+      const margin = 12;
+      const prev = pop.style.transform;
+      pop.style.transform = 'none';
+      const rect = pop.getBoundingClientRect();
+      pop.style.transform = prev;
+      let next = 0;
+      if (rect.right > window.innerWidth - margin) next = window.innerWidth - margin - rect.right;
+      if (rect.left + next < margin) next = margin - rect.left;
+      setShift(next);
+    }
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -50,7 +74,13 @@ export default function LawsHint({ laws }: Props) {
         <span className="laws-hint-count">{laws.length}</span>
       </button>
       {open && (
-        <div className="laws-hint-pop" role="dialog" aria-label="Laws of UX ที่ใช้ในหน้านี้">
+        <div
+          className="laws-hint-pop"
+          ref={popRef}
+          style={shift ? { transform: `translateX(${shift}px)` } : undefined}
+          role="dialog"
+          aria-label="Laws of UX ที่ใช้ในหน้านี้"
+        >
           <div className="laws-hint-pop-hd">Laws of UX ในหน้านี้</div>
           <ul className="laws-hint-list">
             {laws.map(law => (
