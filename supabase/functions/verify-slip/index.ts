@@ -47,10 +47,15 @@ function adminPaidHtml(plan: string, amount: number, cycle: string, wsId: string
 </div>`;
 }
 
-// ราคาจริง (ฝั่ง server เท่านั้น) — รายปี = 10 เดือน · หน่วย: บาท
-// ต้องตรงกับ canonical: src/lib/access.ts PLAN_PRICE_NUM (starter 590 · growth 1490 · scale 5900)
+// ราคาจริง (ฝั่ง server เท่านั้น) — หน่วย: บาท
+// 🔴 ต้องตรงกับแหล่งเดียว src/lib/access.ts: PLAN_PRICE_NUM (790/1490/5900)
+//    + annualPrice() = ราคาเดือน × ANNUAL_MONTHS_CHARGED (**11 เดือน** ตั้งแต่ 11 ก.ย. 2569)
+//    ⇒ รายปี 8,690 / 16,390 / 64,900
+// ⚠️ เคยค้างที่ 10 เดือน (7,900/14,900/59,000) ทั้งที่หน้าชำระเงินเก็บ 11 เดือน
+//    ⇒ อัปสลิป ฿14,900 แล้วได้ Growth เต็มปี = เก็บขาด 1,490 และหลุด MIN_MARGIN_PCT
+//    ด่าน: src/lib/__tests__/stripeServerPrices.test.ts (อ่านไฟล์นี้เป็นข้อความเทียบกับ access.ts)
 const PRICE_MONTHLY: Record<string, number> = { starter: 790, growth: 1490, scale: 5900 };
-const PRICE_YEARLY: Record<string, number> = { starter: 7900, growth: 14900, scale: 59000 };
+const PRICE_YEARLY: Record<string, number> = { starter: 8690, growth: 16390, scale: 64900 };
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -99,96 +104,114 @@ Deno.serve(async (req) => {
     .select("id, workspace_id, plan, cycle, amount, slip_path, status, trans_ref")
     .eq("id", submissionId).maybeSingle();
   if (!sub || sub.workspace_id !== workspaceId) return json({ ok: false, reason: "submission_not_found" }, 404);
-  if (sub.status === "approved" && sub.trans_ref) return json({ ok: false, reason: "already_verified" }, 409);
+  // 🔁 "อนุมัติแล้วแต่ยังไม่ได้เปิดแพ็ก" ต้องกลับมาทำต่อได้ ห้ามตัน 409 ตลอดกาล
+  //    เดิม: ถ้า upsert workspace_state ล้มหลัง mark approved → ลูกค้าจ่ายเงินแล้วไม่ได้แพ็ก
+  //    และกดซ้ำได้ `already_verified` เสมอ · Billing.tsx ปิดทางเปิดแพ็กฝั่ง client ไว้เมื่อ slipOkLive
+  //    ⇒ ตัดสินจาก appliedPaymentIds (ของจริงที่บอกว่าเปิดแพ็กไปแล้ว) ไม่ใช่จาก status อย่างเดียว
+  let resume = false;
+  if (sub.status === "approved" && sub.trans_ref) {
+    const { data: doneRow } = await admin.from("workspace_state")
+      .select("data").eq("workspace_id", workspaceId).maybeSingle();
+    const doneIds = ((doneRow?.data ?? {}) as Record<string, unknown>).appliedPaymentIds;
+    if (Array.isArray(doneIds) && doneIds.includes(submissionId)) {
+      return json({ ok: false, reason: "already_verified" }, 409);
+    }
+    resume = true; // ตรวจสลิปผ่านแล้ว เหลือแค่เปิดแพ็ก — ห้ามเรียก SlipOK ซ้ำ (จะโดนกันสลิปซ้ำ 1012)
+  }
   if (!sub.slip_path) return json({ ok: false, reason: "no_slip_file" }, 400);
 
   const expected = cycle === "yearly" ? PRICE_YEARLY[plan] : PRICE_MONTHLY[plan];
 
-  // ── ดึงไฟล์สลิปจาก storage (service-role) ──
-  const dl = await admin.storage.from("payment-slips").download(sub.slip_path);
-  if (dl.error || !dl.data) return json({ ok: false, reason: "slip_download_failed" }, 502);
-
-  // ── เรียก SlipOK: ส่งรูปสลิป → SlipOK อ่าน mini-QR แล้วยืนยันกับธนาคาร + กันสลิปซ้ำ ──
-  let slipRes: Response;
-  try {
-    const form = new FormData();
-    form.append("files", dl.data, "slip");
-    // ไม่ส่ง amount ให้ SlipOK (กัน false-reject เมื่อจ่ายเกิน) — ตรวจ amount >= expected เองด้านล่าง
-    form.append("log", "true");
-    slipRes = await fetch(`https://api.slipok.com/api/line/apikey/${SLIPOK_BRANCH_ID}`, {
-      method: "POST",
-      headers: { "x-authorization": SLIPOK_API_KEY },
-      body: form,
-    });
-  } catch {
-    return json({ ok: false, reason: "slipok_unreachable" }, 502);
-  }
-
-  const slip = await slipRes.json().catch(() => null) as
-    | { success?: boolean; code?: number; message?: string; data?: Record<string, unknown> }
-    | null;
-
-  if (!slip) return json({ ok: false, reason: "slipok_bad_response" }, 502);
-
-  // Error response = { code, message, (บางกรณี) data } · map ครบ 16 codes ตามเอกสาร SlipOK v1.13
-  // แยก "ปัญหาสลิปลูกค้า" ออกจาก "ปัญหาฝั่งร้าน (config/โควตา)" — ห้ามโทษลูกค้าว่าสลิปปลอมเมื่อเป็นความผิดเรา
-  if (!slipRes.ok || slip.success !== true || !slip.data) {
-    const code = Number(slip.code ?? 0);
-    const reason =
-        code === 1012 ? "duplicate_slip"       // สลิปซ้ำ (log:true ตรวจให้)
-      : code === 1013 ? "amount_mismatch"      // ยอดไม่ตรง (เฉพาะเมื่อส่ง amount)
-      : code === 1014 ? "receiver_mismatch"    // บัญชีผู้รับไม่ตรงบัญชีหลักของร้าน (log:true ตรวจให้)
-      : code === 1010 ? "bank_delay"           // BBL/SCB — ต้องรอ N นาทีแล้วตรวจใหม่ (ไม่ใช่ fail ถาวร)
-      : code === 1009 ? "bank_busy"            // ธนาคารขัดข้องชั่วคราว ลองใหม่ 15 นาที (ไม่เสียโควตา)
-      : code === 1011 ? "qr_expired"           // QR หมดอายุ/ไม่มีรายการจริง
-      : code === 1008 ? "not_payment_qr"       // QR ไม่ใช่ QR ชำระเงิน
-      : code === 1007 ? "no_qr"                // รูปไม่มี QR Code
-      : code === 1005 || code === 1006 ? "bad_image"    // ไฟล์ไม่ใช่ภาพ/รูปไม่ถูกต้อง
-      // ── ปัญหาฝั่งร้าน (ไม่ใช่ความผิดลูกค้า) ──
-      : code === 1000 || code === 1001 || code === 1002 ? "slipok_config"  // input/branch/API key ผิด
-      : code === 1003 || code === 1004 || code === 1015 ? "slipok_quota"   // แพ็กหมด/เกินโควตา/ไม่พบแพ็ก
-      : "slip_not_verified";
-    // config/quota = ความผิดฝั่งร้าน → log ให้ทีมงานเห็นใน edge logs (ลูกค้าไม่ควรเจอเงียบ ๆ)
-    if (reason === "slipok_config" || reason === "slipok_quota") {
-      console.error(`SlipOK store-side error ${code}: ${String(slip.message ?? "")}`);
-    }
-    return json({ ok: false, reason, code, detail: String(slip.message ?? "").slice(0, 200) }, 422);
-  }
-
-  const d = slip.data as Record<string, any>;
-  const paidAmount = Number(d.amount ?? 0);
-  const transRef = String(d.transRef ?? "");
-  const senderName = String(d.sender?.displayName ?? d.sender?.name ?? "");
-  const receiverStr = JSON.stringify(d.receiver ?? {});
-
-  // ── ตรวจ 3 ชั้น ──
-  // (ก) ยอดต้อง ≥ ราคาแพ็ก (กันจ่ายน้อยกว่าจริง)
-  if (!(paidAmount + 0.01 >= expected)) {
-    return json({ ok: false, reason: "amount_too_low", code: 1013, paid: paidAmount, expected }, 422);
-  }
-  // (ข) บัญชีผู้รับต้องเป็นของเรา (เงินเข้าบัญชี K BIZ จริง ไม่ใช่โอนเข้าที่อื่น)
-  if (RECEIVER_HINT && !receiverStr.replace(/\D/g, "").includes(RECEIVER_HINT.replace(/\D/g, ""))) {
-    return json({ ok: false, reason: "receiver_mismatch" }, 422);
-  }
-  // (ค) กันสลิปซ้ำระดับ DB (นอกเหนือจาก SlipOK) — transRef เดียวเปิดแพ็กได้ครั้งเดียว
-  if (transRef) {
-    const { data: dup } = await admin.from("payment_submissions")
-      .select("id").eq("trans_ref", transRef).neq("id", submissionId).maybeSingle();
-    if (dup) return json({ ok: false, reason: "duplicate_slip", code: 1012 }, 422);
-  }
-
-  // ── ผ่านทุกชั้น → บันทึกผลตรวจ + เปิดแพ็กฝั่ง server (service-role) ──
+  // ค่าที่ขั้น "เปิดแพ็ก" ต้องใช้ — ตอน resume อ่านจากแถวที่บันทึกไว้แล้ว ไม่เรียก SlipOK ซ้ำ
+  let paidAmount = Number(sub.amount ?? 0);
+  let transRef = String(sub.trans_ref ?? "");
+  let senderName = "";
   const now = new Date().toISOString();
 
-  const upd = await admin.from("payment_submissions").update({
-    status: "approved", trans_ref: transRef || null, sender: senderName,
-    verified_at: now, verify_method: "slipok",
-    note: `SlipOK ✓ ฿${paidAmount.toLocaleString()} · ref ${transRef}`,
-    reviewed_at: now,
-  }).eq("id", submissionId);
-  if (upd.error) {
-    // ชนกับ unique trans_ref = สลิปซ้ำที่แข่งกันเข้ามา
-    return json({ ok: false, reason: "duplicate_slip", code: 1012 }, 422);
+  if (!resume) {
+    // ── ดึงไฟล์สลิปจาก storage (service-role) ──
+    const dl = await admin.storage.from("payment-slips").download(sub.slip_path);
+    if (dl.error || !dl.data) return json({ ok: false, reason: "slip_download_failed" }, 502);
+
+    // ── เรียก SlipOK: ส่งรูปสลิป → SlipOK อ่าน mini-QR แล้วยืนยันกับธนาคาร + กันสลิปซ้ำ ──
+    let slipRes: Response;
+    try {
+      const form = new FormData();
+      form.append("files", dl.data, "slip");
+      // ไม่ส่ง amount ให้ SlipOK (กัน false-reject เมื่อจ่ายเกิน) — ตรวจ amount >= expected เองด้านล่าง
+      form.append("log", "true");
+      slipRes = await fetch(`https://api.slipok.com/api/line/apikey/${SLIPOK_BRANCH_ID}`, {
+        method: "POST",
+        headers: { "x-authorization": SLIPOK_API_KEY },
+        body: form,
+      });
+    } catch {
+      return json({ ok: false, reason: "slipok_unreachable" }, 502);
+    }
+
+    const slip = await slipRes.json().catch(() => null) as
+      | { success?: boolean; code?: number; message?: string; data?: Record<string, unknown> }
+      | null;
+
+    if (!slip) return json({ ok: false, reason: "slipok_bad_response" }, 502);
+
+    // Error response = { code, message, (บางกรณี) data } · map ครบ 16 codes ตามเอกสาร SlipOK v1.13
+    // แยก "ปัญหาสลิปลูกค้า" ออกจาก "ปัญหาฝั่งร้าน (config/โควตา)" — ห้ามโทษลูกค้าว่าสลิปปลอมเมื่อเป็นความผิดเรา
+    if (!slipRes.ok || slip.success !== true || !slip.data) {
+      const code = Number(slip.code ?? 0);
+      const reason =
+          code === 1012 ? "duplicate_slip"       // สลิปซ้ำ (log:true ตรวจให้)
+        : code === 1013 ? "amount_mismatch"      // ยอดไม่ตรง (เฉพาะเมื่อส่ง amount)
+        : code === 1014 ? "receiver_mismatch"    // บัญชีผู้รับไม่ตรงบัญชีหลักของร้าน (log:true ตรวจให้)
+        : code === 1010 ? "bank_delay"           // BBL/SCB — ต้องรอ N นาทีแล้วตรวจใหม่ (ไม่ใช่ fail ถาวร)
+        : code === 1009 ? "bank_busy"            // ธนาคารขัดข้องชั่วคราว ลองใหม่ 15 นาที (ไม่เสียโควตา)
+        : code === 1011 ? "qr_expired"           // QR หมดอายุ/ไม่มีรายการจริง
+        : code === 1008 ? "not_payment_qr"       // QR ไม่ใช่ QR ชำระเงิน
+        : code === 1007 ? "no_qr"                // รูปไม่มี QR Code
+        : code === 1005 || code === 1006 ? "bad_image"    // ไฟล์ไม่ใช่ภาพ/รูปไม่ถูกต้อง
+        // ── ปัญหาฝั่งร้าน (ไม่ใช่ความผิดลูกค้า) ──
+        : code === 1000 || code === 1001 || code === 1002 ? "slipok_config"  // input/branch/API key ผิด
+        : code === 1003 || code === 1004 || code === 1015 ? "slipok_quota"   // แพ็กหมด/เกินโควตา/ไม่พบแพ็ก
+        : "slip_not_verified";
+      // config/quota = ความผิดฝั่งร้าน → log ให้ทีมงานเห็นใน edge logs (ลูกค้าไม่ควรเจอเงียบ ๆ)
+      if (reason === "slipok_config" || reason === "slipok_quota") {
+        console.error(`SlipOK store-side error ${code}: ${String(slip.message ?? "")}`);
+      }
+      return json({ ok: false, reason, code, detail: String(slip.message ?? "").slice(0, 200) }, 422);
+    }
+
+    const d = slip.data as Record<string, any>;
+    paidAmount = Number(d.amount ?? 0);
+    transRef = String(d.transRef ?? "");
+    senderName = String(d.sender?.displayName ?? d.sender?.name ?? "");
+    const receiverStr = JSON.stringify(d.receiver ?? {});
+
+    // ── ตรวจ 3 ชั้น ──
+    // (ก) ยอดต้อง ≥ ราคาแพ็ก (กันจ่ายน้อยกว่าจริง)
+    if (!(paidAmount + 0.01 >= expected)) {
+      return json({ ok: false, reason: "amount_too_low", code: 1013, paid: paidAmount, expected }, 422);
+    }
+    // (ข) บัญชีผู้รับต้องเป็นของเรา (เงินเข้าบัญชี K BIZ จริง ไม่ใช่โอนเข้าที่อื่น)
+    if (RECEIVER_HINT && !receiverStr.replace(/\D/g, "").includes(RECEIVER_HINT.replace(/\D/g, ""))) {
+      return json({ ok: false, reason: "receiver_mismatch" }, 422);
+    }
+    // (ค) กันสลิปซ้ำระดับ DB (นอกเหนือจาก SlipOK) — transRef เดียวเปิดแพ็กได้ครั้งเดียว
+    if (transRef) {
+      const { data: dup } = await admin.from("payment_submissions")
+        .select("id").eq("trans_ref", transRef).neq("id", submissionId).maybeSingle();
+      if (dup) return json({ ok: false, reason: "duplicate_slip", code: 1012 }, 422);
+    }
+
+    const upd = await admin.from("payment_submissions").update({
+      status: "approved", trans_ref: transRef || null, sender: senderName,
+      verified_at: now, verify_method: "slipok",
+      note: `SlipOK ✓ ฿${paidAmount.toLocaleString()} · ref ${transRef}`,
+      reviewed_at: now,
+    }).eq("id", submissionId);
+    if (upd.error) {
+      // ชนกับ unique trans_ref = สลิปซ้ำที่แข่งกันเข้ามา
+      return json({ ok: false, reason: "duplicate_slip", code: 1012 }, 422);
+    }
   }
 
   // อ่าน workspace_state แล้วอัปเดต subscription (mirror activateFromSlip ฝั่ง client)

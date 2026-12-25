@@ -17,6 +17,10 @@ import { PLAN_PRICE_NUM, annualPrice, ANNUAL_MONTHS_CHARGED } from '../access';
 const read = (p: string) => readFileSync(resolve(__dirname, '../../..', p), 'utf-8');
 const CHECKOUT = 'supabase/functions/stripe-create-checkout/index.ts';
 const WEBHOOK = 'supabase/functions/stripe-webhook/index.ts';
+// 🔴 ช่องที่ด่านรอบแรกมองไม่เห็น (Codex จับได้ 25 ธ.ค. 2569): ทางจ่ายเงินมี **สามทาง** ไม่ใช่สอง
+//    โอนเข้าบัญชี K BIZ แล้วอัปสลิป → `verify-slip` เป็นคนตัดสินว่ายอดพอไหม
+//    ⇒ ค้างที่ 10 เดือน = อัปสลิป ฿14,900 ได้ Growth เต็มปี ทั้งที่หน้าเว็บเก็บ ฿16,390
+const SLIP = 'supabase/functions/verify-slip/index.ts';
 
 /** ดึงตาราง `{ starter: n, growth: n, scale: n }` ของ const ชื่อหนึ่งออกมาเป็นตัวเลข */
 function planMap(src: string, name: string): Record<string, number> {
@@ -43,6 +47,22 @@ describe('ราคาฝั่ง server (edge function) ต้องตรง�
   it('ค่าที่ล็อกไว้คือ 11 เดือน — ถ้าเปลี่ยนต้องแก้ทั้งสองฝั่งพร้อมกัน', () => {
     expect(ANNUAL_MONTHS_CHARGED).toBe(11);
     expect(annualPrice('growth')).toBe(16390);
+  });
+
+  it('verify-slip: รายเดือนตรงกับ PLAN_PRICE_NUM ทุกแพ็ก', () => {
+    const monthly = planMap(read(SLIP), 'PRICE_MONTHLY');
+    for (const p of PLANS) expect(monthly[p], p).toBe(PLAN_PRICE_NUM[p]);
+  });
+
+  it('verify-slip: รายปีตรงกับ annualPrice() — ไม่ใช่ยอด 10 เดือนที่ค้างไว้', () => {
+    const yearly = planMap(read(SLIP), 'PRICE_YEARLY');
+    for (const p of PLANS) expect(yearly[p], p).toBe(annualPrice(p));
+  });
+
+  it('ทุกทางรับเงินต้องใช้ยอดรายปีชุดเดียวกัน (checkout · slip)', () => {
+    const a = planMap(read(CHECKOUT), 'PRICE_YEARLY');
+    const b = planMap(read(SLIP), 'PRICE_YEARLY');
+    for (const p of PLANS) expect(b[p], `${p}: checkout ${a[p]} · slip ${b[p]}`).toBe(a[p]);
   });
 
   it('stripe-webhook: ตารางเดาแพ็กจากยอด ต้องมียอดรายปีปัจจุบันครบทุกแพ็ก', () => {
