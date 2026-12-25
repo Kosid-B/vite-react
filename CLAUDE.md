@@ -1325,7 +1325,11 @@ public.workspace_state    — AppData JSON per workspace (main store)
     ② `upsert` ก้อนที่อ่านไว้ก่อนยิง Stripe = ทับงานที่เพื่อนร่วมทีมเซฟระหว่างนั้น ⇒ compare-and-set
       บน `data->>rev` + อ่านใหม่แล้วลองซ้ำ · เขียนไม่ลงแต่ Stripe หยุดแล้ว = `save_conflict`
       และข้อความต้องขึ้นต้นว่า **"หยุดการตัดเงิน...แล้ว"** (ปล่อยให้เข้าใจว่ายังถูกตัด = โกหกกลับทาง)
-  กลไก: `subscriptionCancelContract.test.ts` (11 · อ่าน 6 ไฟล์จริง · ยืนยันแดงจริง 9 แบบ)
+    ③ 🔴 **และ client ก็ทับกลับได้อีกชั้น (ledger #135)** — `onUpdate({ ...data })` ใช้ก้อนที่อ่านไว้
+      ก่อนยิงคำขอ · `updateData` bump `rev` แล้ว `wsSave` ทั้งก้อน ⇒ ต้อง `wsLoad()` อ่านของล่าสุด
+      ก่อน แล้วแปะ subscription ที่เซิร์ฟเวอร์ยืนยันลงบนนั้น · อ่านกลับไม่ได้ = **ห้ามเขียน** ให้บอกผู้ใช้รีเฟรช
+      🔑 บทเรียน: **ตารางนี้มีหลายทางเขียน** — ปิดทางเซิร์ฟเวอร์อย่างเดียวไม่พอ
+  กลไก: `subscriptionCancelContract.test.ts` (12 · อ่าน 6 ไฟล์จริง · ยืนยันแดงจริง 11 แบบ)
 
 public.app_admins         — system admins (support@b-tctraining.com)
 public.marketplace_skills — skill ที่ admin วางขาย (0006)

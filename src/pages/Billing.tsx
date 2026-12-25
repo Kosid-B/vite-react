@@ -6,6 +6,7 @@ import { getAiUsage, PLAN_AI_CALLS, fetchServerUsage, type ServerUsage, fetchSer
 import { TOPUP_PACKS, pricePerCall, type TopupPack } from '../lib/topup';
 import { TOKEN_PACKS, pricePerMillionThb, type TokenPack } from '../lib/tokenEconomics';
 import { GRACE_DAYS, annualPrice } from '../lib/access';
+import { wsLoad } from '../lib/workspaces';
 import { foundingEffectivePlan } from '../lib/founding';
 import { grantWelcomeKit } from '../lib/welcomeKit';
 import { referralLink, REF_REWARD_CALLS } from '../lib/referral';
@@ -459,11 +460,20 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
         setCancelErr(cancelReasonText(res.reason));
         return;
       }
-      onUpdate({
-        ...data,
-        subscription: (res.subscription as typeof data.subscription)
-          ?? { ...sub, autoRenew: false, status: 'cancelled' },
-      });
+      // 🔴 ห้ามแปะสถานะใหม่ลงบน `data` ที่อ่านไว้ **ก่อน** ยิงคำขอ (Codex P1 · ledger #135)
+      //    ระหว่างรอ Stripe เพื่อนร่วมทีมอาจเซฟงานลงฐาน · เซิร์ฟเวอร์ merge ให้แล้วอย่างระวัง
+      //    แต่ `onUpdate` จะ bump `rev` แล้ว `wsSave` ก้อนเก่าทั้งก้อนทับกลับทันที
+      //    ⇒ ต้องอ่านของล่าสุดจากฐานก่อน แล้วค่อยแปะ subscription ที่เซิร์ฟเวอร์ยืนยัน
+      const fresh = await wsLoad(wsId);
+      const confirmed = (res.subscription as typeof data.subscription)
+        ?? { ...sub, autoRenew: false, status: 'cancelled' };
+      if (!fresh) {
+        // อ่านกลับไม่ได้ = ไม่รู้ว่าของล่าสุดหน้าตาอย่างไร ⇒ ห้ามเขียนทับด้วยก้อนเก่า
+        setCancelErr('หยุดการตัดเงินกับผู้ให้บริการเรียบร้อยแล้ว — กรุณารีเฟรชหน้านี้เพื่อดูสถานะล่าสุด');
+        track('subscription_cancelled', { at_provider: res.cancelledAtProvider ? 1 : 0 });
+        return;
+      }
+      onUpdate({ ...fresh, subscription: confirmed });
       track('subscription_cancelled', { at_provider: res.cancelledAtProvider ? 1 : 0 });
     } finally {
       setCancelBusy(false);

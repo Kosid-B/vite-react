@@ -125,6 +125,25 @@ describe('ยกเลิกแพ็กต้องถึงผู้ให้�
     expect(failBranch).toMatch(/setCancelErr\(/);
   });
 
+  /** 🔴 Codex P1 ข้อสาม — เซิร์ฟเวอร์ merge มาดีแล้ว แต่ client ทับกลับ
+   *  `onUpdate({ ...data, ... })` ใช้ `data` ที่อ่านไว้ **ก่อน** ยิงคำขอ ·
+   *  `App.updateData` bump `rev` จากค่า local แล้ว `wsSave` ก้อนนั้นทั้งก้อน
+   *  ⇒ งานที่เพื่อนร่วมทีมเซฟระหว่างรอ Stripe หายอีกรอบ ที่ชั้น client คราวนี้ */
+  it('🔑 หลังยกเลิกสำเร็จ ต้องอ่านของล่าสุดจากฐานก่อน ห้ามแปะทับก้อนที่อ่านไว้ก่อนยิงคำขอ', () => {
+    const b = read(BILLING);
+    const start = b.indexOf('async function cancelSub(');
+    expect(start).toBeGreaterThan(-1);
+    const body = b.slice(start, b.indexOf('\n  }', start));
+    const online = body.slice(body.indexOf('setCancelBusy(true)'));
+    expect(online, 'ต้องอ่าน workspace_state ล่าสุดก่อนเขียนสถานะลงแอป').toMatch(/wsLoad\(/);
+    expect(online, 'แปะลงบนก้อนเก่า = ทับงานที่เพิ่งเซฟ')
+      .not.toMatch(/onUpdate\(\s*\{\s*\.\.\.data\b/);
+    expect(online, 'ต้องแปะ subscription ที่เซิร์ฟเวอร์ยืนยัน ลงบนของล่าสุดจากฐาน')
+      .toMatch(/onUpdate\(\s*\{\s*\.\.\.fresh\b/);
+    expect(online, 'อ่านกลับไม่ได้ = ห้ามเขียนทับ ต้องบอกผู้ใช้ให้รีเฟรช')
+      .toMatch(/if\s*\(\s*!fresh\s*\)/);
+  });
+
   it('🔑 เหตุผลที่ยกเลิกไม่สำเร็จต้องเป็นภาษาคน ไม่ใช่รหัสดิบ และบอกว่าเงินยังถูกตัดอยู่', () => {
     const p = read(PAYMENTS);
     expect(p).toMatch(/cancelReasonText/);
