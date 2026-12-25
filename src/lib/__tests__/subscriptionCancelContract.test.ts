@@ -93,6 +93,14 @@ describe('ยกเลิกแพ็กต้องถึงผู้ให้�
       .not.toMatch(/\.upsert\(/);
     expect(fn, 'ต้องผูกการเขียนกับ rev ที่อ่านมา ไม่งั้นไม่รู้ว่ามีคนแทรก')
       .toMatch(/data->>?rev/);
+    // 🔴 ยาม `rev` อย่างเดียวไม่พอ — `invoice.paid` ของ webhook **คง rev เดิม** แล้วเปลี่ยนแค่ subscription
+    //    ⇒ ยาม rev มองไม่เห็นการจ่ายเงินที่เพิ่งลง ⇒ จะทับใบเสร็จ/แพ็ก/วันครบรอบหาย (Codex P1 รอบสาม)
+    expect(fn, 'ต้องยามด้วย updated_at ด้วย เพราะ webhook เขียนโดยไม่ขยับ rev')
+      .toMatch(/\.eq\("updated_at"/);
+    expect(fn, 'ต้องอ่าน updated_at มาเทียบ ไม่ใช่แค่ data').toMatch(/select\("data,\s*updated_at"\)/);
+    const webhook = read(WEBHOOK);
+    expect(webhook, 'ถ้าวันหนึ่ง webhook ขยับ rev เอง ให้ทบทวนยามนี้ใหม่ (ยามรองจะเริ่มทำงาน)')
+      .not.toMatch(/rev:\s*\(/);
     expect(fn, 'ชนกันแล้วต้องอ่านใหม่แล้วลองซ้ำ ไม่ใช่ยอมแพ้ทันที').toMatch(/SAVE_ATTEMPTS/);
     expect(fn, 'ยกเลิกที่ Stripe สำเร็จแล้วเขียนไม่ลง ต้องบอกผู้ใช้ว่าเงินหยุดแล้ว')
       .toMatch(/save_conflict/);

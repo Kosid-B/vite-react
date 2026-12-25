@@ -17,7 +17,12 @@
 //     ⇒ ต้อง **ถามเจ้าของจาก Stripe** (`subscription.metadata.workspace_id` ที่ checkout ติดมาให้)
 //        แล้วเทียบกับ workspace ที่ผู้เรียกเป็นสมาชิก · ไม่ตรง/ไม่มี metadata = ปฏิเสธ (fail-closed)
 //  ② **`upsert` ส่ง data ทั้งก้อน = ทับงานที่เพื่อนร่วมทีมเซฟระหว่างเรารอ Stripe**
-//     ⇒ เขียนแบบ compare-and-set บน `data->>rev` (ตัวเดียวกับ rpc `ws_save_state` ใช้) + อ่านใหม่แล้วลองซ้ำ
+//     ⇒ เขียนแบบ compare-and-set + อ่านใหม่แล้วลองซ้ำ
+//     🔴 **ยาม CAS ต้องเป็น `updated_at` ไม่ใช่ `data->>rev`** — `invoice.paid` ของ webhook
+//        **คง `rev` เดิมไว้** แล้วเปลี่ยนแค่ `subscription` ⇒ ยาม `rev` มองไม่เห็นการจ่ายเงินที่เพิ่งลง
+//        ⇒ จะทับใบเสร็จ/แพ็ก/วันครบรอบที่เพิ่งบันทึกหายไป (Codex P1 รอบสาม)
+//        `updated_at` จับได้ทุกการเขียน เพราะผู้เขียนทุกทาง (rpc `ws_save_state` · webhook · verify-slip)
+//        ตั้งค่านี้เสมอ · `srvRev` ใช้แทนไม่ได้ เพราะ trigger ที่ใส่มันยังไม่ถูก apply ลง production
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import Stripe from "https://esm.sh/stripe@17.7.0?target=deno";
@@ -58,11 +63,12 @@ Deno.serve(async (req) => {
 
   // 🔴 อ่านต้องเช็ก error — เขียนทับโดยที่อ่านล้ม = ข้อมูลลูกค้าหาย
   const { data: row, error: selErr } = await admin
-    .from("workspace_state").select("data").eq("workspace_id", workspaceId).maybeSingle();
+    .from("workspace_state").select("data, updated_at").eq("workspace_id", workspaceId).maybeSingle();
   if (selErr) return json({ ok: false, reason: "db_error" }, 500);
 
   const rowExists = Boolean(row);
   const state = ((row as { data?: Record<string, unknown> } | null)?.data ?? {}) as Record<string, unknown>;
+  let seenAt = (row as { updated_at?: string | null } | null)?.updated_at ?? null;
   const sub = (state.subscription ?? {}) as Record<string, unknown>;
   const providerSubId = typeof sub.providerSubscriptionId === "string" ? sub.providerSubscriptionId : "";
   const invoices = Array.isArray(sub.invoices) ? sub.invoices as Array<Record<string, unknown>> : [];
@@ -105,15 +111,17 @@ Deno.serve(async (req) => {
   }
 
   // ② เขียนสถานะของเรา **หลัง** ปลายทางยืนยันแล้ว และต้องไม่ทับงานที่คนอื่นเพิ่งเซฟ
-  //    compare-and-set บน `data->>rev` · ชนกัน = อ่านใหม่แล้วแปะเฉพาะฟิลด์ยกเลิกทับของล่าสุด
+  //    compare-and-set บน `updated_at` ที่อ่านมา · ชนกัน = อ่านใหม่แล้วแปะเฉพาะฟิลด์ยกเลิกทับของล่าสุด
   let latest = state;
   let exists = rowExists;
   for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
     if (attempt > 0) {
-      const re = await admin.from("workspace_state").select("data").eq("workspace_id", workspaceId).maybeSingle();
+      const re = await admin.from("workspace_state").select("data, updated_at")
+        .eq("workspace_id", workspaceId).maybeSingle();
       if (re.error) return json({ ok: false, reason: "db_error", cancelledAtProvider }, 500);
       exists = Boolean(re.data);
       latest = ((re.data as { data?: Record<string, unknown> } | null)?.data ?? {}) as Record<string, unknown>;
+      seenAt = (re.data as { updated_at?: string | null } | null)?.updated_at ?? null;
     }
     const latestSub = (latest.subscription ?? {}) as Record<string, unknown>;
     const nextState = {
@@ -128,8 +136,10 @@ Deno.serve(async (req) => {
       continue; // แถวถูกสร้างโดยคนอื่นระหว่างทาง → รอบหน้าไปทาง update
     }
 
-    const rev = latest.rev;
+    // ยามหลัก = `updated_at` (จับทุกการเขียน) · ยามรอง = `rev` (เผื่อผู้เขียนที่ลืมตั้ง updated_at)
     let q = admin.from("workspace_state").update(payload).eq("workspace_id", workspaceId);
+    q = seenAt ? q.eq("updated_at", seenAt) : q.is("updated_at", null);
+    const rev = latest.rev;
     q = typeof rev === "number" || typeof rev === "string"
       ? q.eq("data->>rev", String(rev))
       : q.is("data->rev", null);

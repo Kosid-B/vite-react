@@ -1323,7 +1323,10 @@ public.workspace_state    — AppData JSON per workspace (main store)
       = ยกเลิกแพ็กที่คนอื่นจ่ายเงิน ⇒ ต้อง `subscriptions.retrieve()` **ก่อน** `update()` แล้วเทียบ
       `metadata.workspace_id` · ไม่ตรงหรือไม่มี metadata = `subscription_owner_mismatch` (fail-closed)
     ② `upsert` ก้อนที่อ่านไว้ก่อนยิง Stripe = ทับงานที่เพื่อนร่วมทีมเซฟระหว่างนั้น ⇒ compare-and-set
-      บน `data->>rev` + อ่านใหม่แล้วลองซ้ำ · เขียนไม่ลงแต่ Stripe หยุดแล้ว = `save_conflict`
+      บน **`updated_at`** + อ่านใหม่แล้วลองซ้ำ · เขียนไม่ลงแต่ Stripe หยุดแล้ว = `save_conflict`
+      🔴 **ยามต้องเป็น `updated_at` ไม่ใช่ `rev`** (ledger #136) — `invoice.paid` ของ webhook **คง `rev` เดิม**
+        แล้วเปลี่ยนแค่ `subscription` ⇒ ยาม `rev` มองไม่เห็นการจ่ายเงินที่เพิ่งลง = ทับใบเสร็จหาย
+        ⇒ **ก่อนตั้งยาม CAS ให้ไล่ว่า "ใครเขียนตารางนี้บ้าง" แล้วถามว่า "เขาขยับตัวที่เราใช้เป็นยามไหม"**
       และข้อความต้องขึ้นต้นว่า **"หยุดการตัดเงิน...แล้ว"** (ปล่อยให้เข้าใจว่ายังถูกตัด = โกหกกลับทาง)
     ③ 🔴 **และ client ก็ทับกลับได้อีกชั้น (ledger #135)** — `onUpdate({ ...data })` ใช้ก้อนที่อ่านไว้
       ก่อนยิงคำขอ · `updateData` bump `rev` แล้ว `wsSave` ทั้งก้อน ⇒ ต้อง `wsLoad()` อ่านของล่าสุด
