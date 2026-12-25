@@ -414,7 +414,7 @@ body {
 .laws-hint-btn:hover, .laws-hint-btn.active {
   background: var(--ink);
   border-color: var(--ink);
-  color: #fff;
+  color: var(--cream);
 }
 .laws-hint-count { font-size: 10.5px; font-weight: 600; letter-spacing: .02em; }
 .laws-hint-pop {
