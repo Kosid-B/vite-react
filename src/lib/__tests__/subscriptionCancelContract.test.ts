@@ -104,6 +104,12 @@ describe('ยกเลิกแพ็กต้องถึงผู้ให้�
     expect(fn, 'ชนกันแล้วต้องอ่านใหม่แล้วลองซ้ำ ไม่ใช่ยอมแพ้ทันที').toMatch(/SAVE_ATTEMPTS/);
     expect(fn, 'ยกเลิกที่ Stripe สำเร็จแล้วเขียนไม่ลง ต้องบอกผู้ใช้ว่าเงินหยุดแล้ว')
       .toMatch(/save_conflict/);
+    // 🔴 ของล่าสุดอาจเป็นคนละ subscription (สมัครรอบใหม่ระหว่างที่เรารอ)
+    //    แปะ "ยกเลิกแล้ว" ลงไป = ปุ่มยกเลิกหาย ทั้งที่ตัวใหม่ยังถูกตัดเงิน
+    expect(fn, 'ต้องเทียบว่า id ที่โหลดใหม่ยังเป็นตัวที่เรายกเลิกไป')
+      .toMatch(/latestId\s*!==\s*providerSubId/);
+    expect(fn).toMatch(/subscription_changed/);
+    expect(read(PAYMENTS)).toMatch(/subscription_changed/);
     const payments = read(PAYMENTS);
     expect(payments).toMatch(/save_conflict/);
     expect(payments, 'ต้องบอกว่าหยุดตัดเงินแล้ว ไม่ใช่ให้เข้าใจว่ายังถูกตัดอยู่')

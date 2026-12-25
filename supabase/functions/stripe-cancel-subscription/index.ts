@@ -124,6 +124,13 @@ Deno.serve(async (req) => {
       seenAt = (re.data as { updated_at?: string | null } | null)?.updated_at ?? null;
     }
     const latestSub = (latest.subscription ?? {}) as Record<string, unknown>;
+    // 🔴 ของล่าสุดอาจเป็น **คนละ subscription** — `invoice.paid` ของการสมัครรอบใหม่
+    //    เขียนทับ `providerSubscriptionId` ได้ระหว่างที่เรารอ · ถ้าแปะ "ยกเลิกแล้ว" ลงไป
+    //    = ปุ่มยกเลิกหายไปจากหน้าจอ ทั้งที่ตัวใหม่ยังถูกตัดเงินอยู่ (Codex P1 รอบสี่)
+    const latestId = typeof latestSub.providerSubscriptionId === "string" ? latestSub.providerSubscriptionId : "";
+    if (latestId !== providerSubId) {
+      return json({ ok: false, reason: "subscription_changed", cancelledAtProvider }, 409);
+    }
     const nextState = {
       ...latest,
       subscription: { ...latestSub, autoRenew: false, status: "cancelled", cancelAtPeriodEnd: true },
