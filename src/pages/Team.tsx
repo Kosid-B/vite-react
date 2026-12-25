@@ -120,7 +120,15 @@ export default function Team({ activeWs, workspaces, currentUserId, data, onDele
     setMsg(null);
     const { data: res, error } = await supabase.functions.invoke('delete-account', { body: {} });
     if (error || res?.error) {
-      setMsg('⚠️ ลบบัญชีไม่สำเร็จ: ' + (error?.message ?? res?.error ?? ''));
+      // 🔴 เหตุผลที่เกี่ยวกับการตัดเงินต้องเป็นภาษาคน — ผู้ใช้ต้องรู้ว่า "บัญชียังอยู่ และเงินยังถูกตัด"
+      //    (ปลายทาง fail-closed: หยุดที่ Stripe ไม่ได้ = ไม่ลบบัญชี · Codex P1 · 25 ธ.ค. 2569)
+      const code = String(res?.error ?? '');
+      const BILLING_MSG: Record<string, string> = {
+        stripe_cancel_failed: 'หยุดการตัดเงินกับผู้ให้บริการไม่สำเร็จ จึงยังไม่ลบบัญชีให้ (ถ้าลบไปตอนนี้ เงินจะถูกตัดต่อโดยไม่มีใครยกเลิกได้) — ลองใหม่อีกครั้ง หรือติดต่อ support@b-tctraining.com',
+        stripe_not_configured: 'ยังตั้งค่าช่องทางชำระเงินไม่ครบ จึงหยุดการตัดเงินให้ไม่ได้ และยังไม่ลบบัญชี — ติดต่อ support@b-tctraining.com',
+        subscription_owner_mismatch: 'ข้อมูลแพ็กของเวิร์กสเปซไม่ตรงกับผู้ให้บริการ จึงยังไม่ลบบัญชี — ติดต่อ support@b-tctraining.com',
+      };
+      setMsg('⚠️ ' + (BILLING_MSG[code] ?? 'ลบบัญชีไม่สำเร็จ: ' + (error?.message ?? code)));
       setBusy(false);
       return;
     }

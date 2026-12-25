@@ -324,6 +324,10 @@ export interface Subscription {
   invoices: Invoice[];        // ประวัติใบแจ้งหนี้
   billingCycle?: 'monthly' | 'yearly'; // รอบบิล — รายปีจ่าย ~10 เดือน (ลด churn)
   reminderSentFor?: string | null;     // currentPeriodEnd ที่ส่ง 'เตือนล่วงหน้าก่อนครบกำหนด' ไปแล้ว (กันเตือนซ้ำรายวัน)
+  providerSubscriptionId?: string;     // id ฝั่งผู้ให้บริการ (Stripe) — ไม่มี = สั่งยกเลิกจริงไม่ได้
+  // ปิดการต่ออายุแล้ว แต่ยังใช้แพ็กได้ถึง currentPeriodEnd (จ่ายรอบนี้ไปแล้ว)
+  // 🔴 คนละอย่างกับ status 'cancelled' ซึ่งเป็น "จบแล้ว ดาวน์เกรดเป็น free แล้ว"
+  cancelAtPeriodEnd?: boolean;
 }
 
 /* ===== VRIO Analysis ===== */

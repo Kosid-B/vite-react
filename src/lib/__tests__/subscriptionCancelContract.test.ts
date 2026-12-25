@@ -173,6 +173,57 @@ describe('ยกเลิกแพ็กต้องถึงผู้ให้�
       .not.toMatch(/wsLoad\(/);
   });
 
+  it('🔑 ห้ามตั้ง status cancelled ตอนกดยกเลิก — มันคือสถานะ "จบแล้ว" ที่ตัดสิทธิ์ทันที', () => {
+    // 🔴 Codex P1 รอบห้า: `access.baseRank()` ให้สิทธิ์เฉพาะ active/past_due
+    //    และ `isExpired()` ถือ cancelled = หมดอายุ โดยไม่ดู currentPeriodEnd
+    //    ⇒ แปะ cancelled ตอนยังถือแพ็ก = ริบสิทธิ์ที่ลูกค้าจ่ายไปแล้ว ขัดกับกล่องยืนยันของเราเอง
+    const access = read('src/lib/access.ts');
+    expect(access, 'ถ้าวันหนึ่ง access ให้สิทธิ์ cancelled ด้วย ให้มาแก้ด่านนี้พร้อมกัน')
+      .toMatch(/status === 'active' \|\| status === 'past_due'/);
+
+    const fn = read(FN);
+    const seg = fn.slice(fn.indexOf('const nextState'), fn.indexOf('const nextState') + 400);
+    expect(seg, 'ปลายทางยกเลิกต้องไม่เขียน status cancelled')
+      .not.toMatch(/status:\s*["']cancelled["']/);
+    expect(seg, 'ต้องปิดการต่ออายุด้วยธงแยก ไม่ใช่สถานะปลายทาง')
+      .toMatch(/cancelAtPeriodEnd:\s*true/);
+    expect(seg).toMatch(/autoRenew:\s*false/);
+
+    // ฝั่งหน้าจอ: ทั้งทางออฟไลน์และค่า fallback ต้องใช้ธงเดียวกัน
+    const billing = read(BILLING);
+    const cancel = billing.slice(billing.indexOf('async function cancelSub('));
+    const body = cancel.slice(0, cancel.indexOf('\n  }'));
+    expect(body, 'ทางออฟไลน์/ค่าสำรองก็ห้ามตัดสิทธิ์ทันทีเหมือนกัน')
+      .not.toMatch(/status:\s*'cancelled'/);
+    expect(body).toMatch(/cancelAtPeriodEnd:\s*true/);
+
+    // จ่ายรอบใหม่ = ธงต้องถูกล้าง ไม่งั้นปุ่มยกเลิกหายทั้งที่ Stripe ตัดเงินอยู่
+    expect(read(SHARED), 'applyPaidInvoice ต้องล้างธงยกเลิกเมื่อมีการจ่ายรอบใหม่')
+      .toMatch(/cancelAtPeriodEnd:\s*false/);
+
+    // ปุ่ม "ยกเลิกแพ็ก" ต้องหายหลังกดสำเร็จ (กดซ้ำ = งง) แต่ "ต่ออายุทันที" ต้องขึ้นมาแทน
+    expect(billing).toMatch(/const cancelPending = Boolean\(sub\.cancelAtPeriodEnd\)/);
+    expect(billing).toMatch(/sub\.status !== 'cancelled' && !cancelPending/);
+  });
+
+  it('🔑 ลบบัญชี = ต้องหยุดการตัดเงินที่ Stripe ก่อน และหยุดไม่ได้ต้องไม่ลบ', () => {
+    // 🔴 Codex P1: ลบ workspace ทิ้ง = providerSubscriptionId หายไปด้วย และเจ้าของล็อกอินไม่ได้อีก
+    //    ⇒ Stripe ตัดเงินต่อโดยไม่มีใครยกเลิกได้ · ย้อนกลับเองไม่ได้
+    const del = read('supabase/functions/delete-account/index.ts');
+    const cancelAt = del.search(/stripe\.subscriptions\.cancel\(/);
+    const deleteWs = del.search(/from\("workspaces"\)\.delete\(\)/);
+    expect(cancelAt, 'ต้องสั่งยกเลิกที่ Stripe').toBeGreaterThan(-1);
+    expect(deleteWs, 'ต้องยังลบ workspace อยู่').toBeGreaterThan(-1);
+    expect(cancelAt, 'ลำดับสำคัญ: หยุดเงินก่อน แล้วค่อยลบ').toBeLessThan(deleteWs);
+    expect(del, 'ค่า providerSubscriptionId แก้เองได้ ⇒ ต้องพิสูจน์เจ้าของก่อนสั่งยกเลิก')
+      .toMatch(/subscriptions\.retrieve\(/);
+    expect(del).toMatch(/subscription_owner_mismatch/);
+    expect(del, 'fail-closed: หยุดเงินไม่ได้ = ห้ามลบบัญชี')
+      .toMatch(/stripe_cancel_failed/);
+    expect(read('src/pages/Team.tsx'), 'ต้องบอกผู้ใช้เป็นภาษาคนว่าบัญชียังอยู่เพราะเงินยังหยุดไม่ได้')
+      .toMatch(/stripe_cancel_failed/);
+  });
+
   it('🔑 เหตุผลที่ยกเลิกไม่สำเร็จต้องเป็นภาษาคน ไม่ใช่รหัสดิบ และบอกว่าเงินยังถูกตัดอยู่', () => {
     const p = read(PAYMENTS);
     expect(p).toMatch(/cancelReasonText/);

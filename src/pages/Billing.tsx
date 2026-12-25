@@ -449,7 +449,8 @@ export default function Billing({ data, onUpdate, wsId, onServerSubscription }: 
     setCancelErr(null);
 
     if (!isSupabaseEnabled || !wsId) {
-      onUpdate({ ...data, subscription: { ...sub, autoRenew: false, status: 'cancelled' } });
+      // ปิดการต่ออายุ **แต่คงสถานะเดิม** — แพ็กที่จ่ายไปแล้วต้องใช้ได้ถึงวันครบรอบ
+      onUpdate({ ...data, subscription: { ...sub, autoRenew: false, cancelAtPeriodEnd: true } });
       return;
     }
 
@@ -467,7 +468,7 @@ export default function Billing({ data, onUpdate, wsId, onServerSubscription }: 
       //    ⇒ ให้ App เป็นคนอ่านของล่าสุด + `migrate` + ตรวจว่ายังอยู่ workspace เดิม (ledger #138)
       //      หน้านี้ถือ `data` ของ workspace ที่อาจถูกสลับไปแล้วระหว่างรอ ⇒ ตัดสินเองไม่ได้
       const confirmed = (res.subscription as typeof data.subscription)
-        ?? { ...sub, autoRenew: false, status: 'cancelled' };
+        ?? { ...sub, autoRenew: false, cancelAtPeriodEnd: true };
       const applied = onServerSubscription ? onServerSubscription(wsId, confirmed) : false;
       track('subscription_cancelled', { at_provider: res.cancelledAtProvider ? 1 : 0 });
       if (!applied) {
@@ -509,11 +510,17 @@ export default function Billing({ data, onUpdate, wsId, onServerSubscription }: 
       cls: dLeft !== null && dLeft <= 7 ? 'sb-expiring' : 'sb-active',
     },
     past_due: { label: 'เกินกำหนดชำระ', cls: 'sb-pastdue' },
-    cancelled: { label: 'ยกเลิกการต่ออายุแล้ว', cls: 'sb-cancel' },
+    cancelled: { label: 'ยกเลิกแล้ว — กลับเป็นแพ็กฟรี', cls: 'sb-cancel' },
   };
+  // 🔴 "ปิดการต่ออายุ" ≠ "จบแล้ว" — ยังใช้แพ็กได้ถึงวันครบรอบที่จ่ายไปแล้ว
+  //    (status 'cancelled' = ปลายทาง ดาวน์เกรดเป็น free แล้ว · ตั้งโดย webhook/cron เท่านั้น)
+  const cancelPending = Boolean(sub.cancelAtPeriodEnd) && sub.status !== 'cancelled';
 
   const showSubCard =
     sub.status === 'active' || sub.status === 'cancelled' || sub.status === 'past_due';
+  const subBadge = cancelPending
+    ? { label: 'ปิดการต่ออายุแล้ว — ใช้ได้ถึงวันครบรอบ', cls: 'sb-cancel' }
+    : null;
   const INV_BADGE: Record<string, string> = { paid: 'ชำระแล้ว', pending: 'รอชำระ', failed: 'ล้มเหลว' };
 
   return (
@@ -714,8 +721,8 @@ export default function Billing({ data, onUpdate, wsId, onServerSubscription }: 
           <div className="bill-sub-main">
             <div className="bill-sub-top">
               <span className="bill-sub-plan">แพ็ก {PLANS.find(p => p.id === sub.plan)?.name}</span>
-              <span className={`bill-sub-badge ${STATUS_BADGE[effective].cls}`}>
-                {STATUS_BADGE[effective].label}
+              <span className={`bill-sub-badge ${(subBadge ?? STATUS_BADGE[effective]).cls}`}>
+                {(subBadge ?? STATUS_BADGE[effective]).label}
               </span>
             </div>
             <div className="bill-sub-meta">
@@ -742,12 +749,13 @@ export default function Billing({ data, onUpdate, wsId, onServerSubscription }: 
             </div>
             {(effective === 'past_due' ||
               (dLeft !== null && dLeft <= 7) ||
+              cancelPending ||
               sub.status === 'cancelled') && (
               <button className="bill-renew-btn" onClick={renewNow}>
                 ต่ออายุทันที
               </button>
             )}
-            {sub.status !== 'cancelled' && (
+            {sub.status !== 'cancelled' && !cancelPending && (
               <button className="bill-cancel-btn" onClick={cancelSub} disabled={cancelBusy}>
                 {cancelBusy ? 'กำลังยกเลิก…' : 'ยกเลิกแพ็ก'}
               </button>
