@@ -431,6 +431,13 @@ CEO AI Thailand (ผลิตภัณฑ์ · Growth & Technology Engine) — 
 "เขียนถูก" ≠ "ทำงานจริง" · เครื่องมือทุกตัว (tsc/vitest/eslint/wrangler --dry-run) ตรวจแค่ว่าโค้ดถูก **ไม่มีตัวไหนตรวจว่าโค้ดถูกเรียกใช้**
 พิสูจน์ 4 ชั้น: ①โค้ดถูกเรียกจริงไหม ②ข้อมูลหน้าตาตรงกับที่ประกาศไหม (`as Partial<>` = ประกาศ ไม่ใช่ตรวจ) ③เครื่องมือที่ตรวจ = ตัวที่ใช้จริงไหม ④CI ขึ้น success แล้วไหม
 ⚠️ **"push แล้ว" ≠ "อยู่บน production แล้ว"** — เช็ค GitHub Actions ก่อนบอกผู้ใช้ให้ไปทดสอบเสมอ
+🔴 **`curl` ตอบ 401 ≠ "ปลายทางใช้งานได้"** — curl **ไม่ทำ CORS preflight** (ไม่ใช่เบราว์เซอร์ ไม่มี Origin)
+   ⇒ พิสูจน์ได้แค่ว่าฟังก์ชัน **ยังมีชีวิต** ไม่ได้พิสูจน์ว่า **ทางเดินจากหน้าเว็บไปถึงมัน** (ชั้น ③ ข้างบน)
+   เกิดจริง 25 ธ.ค. 2569 (ledger #129): ท่อรับเงินทั้ง 3 ทาง (`stripe-create-checkout` · `verify-slip`
+   · `verify-topup-slip`) อนุญาตแค่ `authorization, content-type` แต่ `supabase.functions.invoke`
+   **แนบ `apikey` + `x-client-info` เองเสมอ** ⇒ เบราว์เซอร์บล็อก POST ก่อนออกจากเครื่อง
+   ⇒ ผมรายงานว่า "ยิง HTTP แล้วตอบถูกต้อง" ทั้งที่ปุ่มจ่ายเงินไม่เคยทำงานเลย
+   กลไก: `functionCorsContract.test.ts` — หาชื่อที่ `src/` เรียกเอง แล้วอ่าน allowlist ในไฟล์ edge function จริง
 🚦 **ด่านเดียวก่อน commit ทุกครั้ง = `npm run ci`** (= `lint && build && test:run` — ขั้นเดียวกับที่ CI รันจริง)
    ห้ามพูดว่า "เทสต์ผ่าน" ถ้ารันแค่ `vitest`/`typecheck` — **`lint` คือขั้นที่ถูกลืมจนแดงติดกัน 54 รอบ 3 วัน** (ledger #36)
    และห้ามพูดว่า "เสร็จ" ถ้ายังไม่ได้เปิดดูผล CI รอบล่าสุดด้วยตาตัวเอง — เจ้าของไม่ควรต้องถ่ายภาพหน้าจอมาบอกเรา
@@ -1350,7 +1357,14 @@ const SERPER_KEY = Deno.env.get('SERPER_API_KEY') ?? '';
 │                     ⇒ ประกาศเป็นค่าว่าง = คีย์ถูกล้างทุกครั้งที่ merge (ledger #82) · Secret ไม่ถูกลบ
 │ Supabase Fn       : ANTHROPIC_API_KEY ✅, CRON_SECRET ✅, SERPER_API_KEY ✅, RESEND_API_KEY ✅
 │                     SLIPOK_API_KEY ✅ (ขึ้นต้น SLIPOKWL…), SLIPOK_BRANCH_ID ✅ =72189 (ตรวจสลิป verify-slip)
-│ Pending           : WEBHOOK_SECRET (ตั้งพร้อม payment gateway)
+│ 🔁 **แก้ 25 ธ.ค. 2569 — เคยเขียนว่า `Pending: WEBHOOK_SECRET` = ผิด** (ledger #130)
+│    วัดจริง: ยิง secret ผิดใส่ `promptpay-webhook` → **403 forbidden** ⇒ `WEBHOOK_SECRET` **ถูกตั้งแล้ว**
+│    (ด่านนั้นตอบ 403 ได้ก็ต่อเมื่อ env ไม่ว่าง) · `CRON_SECRET` ก็วัดแบบเดียวกัน (`checkup-report` → 403)
+│ 🔴 **ห้ามเขียนด่าน secret แบบ `if (SECRET && x !== SECRET)`** — ไม่มี secret = ไม่ตรวจอะไรเลย
+│    ⇒ ใครก็ได้ POST `paid:true` + `plan_id:"scale"` แล้วได้แพ็กฟรี · ที่ถูกคือ `if (!SECRET || x !== SECRET)`
+│    กลไก: `webhookSecretContract.test.ts` อ่าน `config.toml` หาปลายทาง `verify_jwt=false` เองแล้วสแกนไฟล์จริง
+│ 🔴 **ค่าของ `CRON_SECRET` ถูกเก็บเป็นข้อความธรรมดาใน `cron.job.command`** (เห็นได้ด้วย `select … from cron.job`)
+│    ⇒ ใครอ่านฐานได้ = ได้คีย์ไปเรียก cron ทุกตัว · ยังไม่แก้ (ต้องย้ายไปใช้ Vault + หมุนคีย์ = งานแยก)
 │ 🟢 **`SUPABASE_ACCESS_TOKEN` (GitHub secret) — เจ้าของตั้งแล้ว 26 พ.ย. 2569** (ค้างมาตั้งแต่ ledger #87)
 │    ⇒ workflow `supabase-functions-deploy.yml` เดินผ่านด่าน token แล้ว
 │    ⚠️ ถ้ามันแดงที่ขั้น "ตรวจว่ามี access token" อีก = token ถูกลบ/หมดอายุ/ตั้งผิดช่อง
