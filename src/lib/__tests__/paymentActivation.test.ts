@@ -3,14 +3,18 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 /* ══════════════════════════════════════════════════════════════════════════
- * "ลูกค้าจ่ายเงินแล้ว แต่แพ็กไม่เปิด" — ความผิดพลาดที่แพงที่สุดของระบบรับเงิน
+ * "ลูกค้าจ่ายเงินแล้ว แต่แพ็กไม่เปิด" กับ "ได้แพ็กฟรีโดยไม่จ่าย" — สองด้านของเหรียญเดียว
  *
- * สองช่องที่ Codex จับได้บน PR #516 (25 ธ.ค. 2569) และปิดในรอบนี้:
- *  ① verify-slip: mark `approved` ก่อน แล้วค่อยเขียน workspace_state
- *     ⇒ ถ้าเขียนล้ม ลูกค้าจ่ายแล้วไม่ได้แพ็ก และกดซ้ำได้ `already_verified` ตลอดกาล
- *       (Billing.tsx ปิดทางเปิดแพ็กฝั่ง client ไว้เมื่อ slipOkLive ⇒ ไม่มีทางกู้เลย)
- *  ② stripe-webhook: ยกเลิกแล้วเขียนไม่สำเร็จ แต่ตอบ Stripe 200
- *     ⇒ Stripe ไม่มี failed delivery ให้ retry · แพ็กยังเปิดอยู่ทั้งที่ยกเลิกไปแล้ว
+ * ประวัติของรอบนี้ (25 ธ.ค. 2569 · Codex ไล่จับสามรอบบน PR #516/#517):
+ *  ① verify-slip mark `approved` ก่อนเขียน workspace_state ⇒ เขียนล้ม = จ่ายแล้วไม่ได้แพ็ก
+ *     และกดซ้ำได้ `already_verified` ตลอดกาล
+ *  ② ผมเปิดทาง "resume" ให้กดซ้ำได้ โดยดูว่า id อยู่ใน `appliedPaymentIds` ไหม
+ *     🔴 **แต่ `workspace_state` สมาชิก workspace แก้เองได้** (policy `wst_all` = `for all`
+ *        ใน 0005 + rpc `ws_save_state` ใน 0040 รับ data ทั้งก้อน)
+ *     ⇒ ลบ id ออกเองแล้วกดซ้ำ = ได้รอบบิลใหม่ฟรี · และ resume ยังรับ plan จาก body
+ *       ⇒ สลิป Starter ฿790 กดซ้ำเป็น scale/yearly ได้ Scale เต็มปี
+ *  ⇒ **ถอนทาง resume ทิ้งทั้งหมด** — แลกบั๊กที่เกิดยาก กับช่องโหว่ที่ทำได้ง่าย = ขาดทุน
+ *    ปิดด้านที่เสียไปด้วย **อีเมลแจ้งแอดมินทันทีเมื่อเปิดแพ็กไม่สำเร็จ** (คนแก้มือได้)
  *
  * เทสต์นี้อ่าน **ไฟล์ edge function ตัวจริง** เพราะเป็นโค้ด Deno ที่ import ข้ามฝั่งไม่ได้
  * ⇒ ตรวจได้แค่ "โครงสร้างการตัดสินใจยังอยู่ไหม" ไม่ได้ตรวจว่ารันแล้วถูก (ยังต้องวัดของจริง)
@@ -19,63 +23,47 @@ import { resolve } from 'node:path';
 const read = (p: string) => readFileSync(resolve(__dirname, '../../..', p), 'utf-8');
 const SLIP = read('supabase/functions/verify-slip/index.ts');
 const WEBHOOK = read('supabase/functions/stripe-webhook/index.ts');
+const RLS_0005 = read('supabase/migrations/0005_admin.sql');
 
 /** ตัดคอมเมนต์ออกก่อนสแกน — ไม่งั้นคำอธิบายของเราเองทำให้ด่านผ่านฟรี */
 const code = (src: string) =>
   src.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
 
-describe('verify-slip: จ่ายแล้วต้องได้แพ็ก แม้การเขียนรอบแรกจะล้ม', () => {
+describe('verify-slip: ห้ามให้สิ่งที่ลูกค้าแก้เองได้ เป็นคนตัดสินว่าจ่ายเงินแล้วหรือยัง', () => {
   const body = code(SLIP);
 
-  it('`already_verified` ต้องตัดสินจาก appliedPaymentIds ไม่ใช่จาก status อย่างเดียว', () => {
-    const guard = body.slice(body.indexOf('already_verified') - 700, body.indexOf('already_verified') + 80);
-    expect(guard, 'ด่านนี้ต้องเปิดแถว workspace_state มาดูก่อนว่าเปิดแพ็กไปแล้วจริงไหม')
-      .toContain('appliedPaymentIds');
+  it('workspace_state สมาชิกแก้เองได้จริง (เหตุผลที่ห้ามใช้มันเป็นหลักฐานการจ่าย)', () => {
+    // ด่านนี้ไม่ได้ตรวจโค้ดเรา แต่ตรึง "ข้อเท็จจริงที่การตัดสินใจนี้ยืนอยู่บน"
+    // ถ้าวันหนึ่ง policy เปลี่ยนเป็นอ่านอย่างเดียว ด่านนี้จะแดง = ให้กลับมาทบทวนว่า resume ทำได้แล้วไหม
+    expect(RLS_0005).toMatch(/create policy wst_all on public\.workspace_state for all/);
+    expect(RLS_0005).toMatch(/with check \(public\.is_member\(workspace_id\)/);
   });
 
-  it('มีทางกลับมาเปิดแพ็กต่อ (resume) โดยไม่เรียก SlipOK ซ้ำ', () => {
-    expect(body).toMatch(/let\s+resume\s*=\s*false/);
-    expect(body, 'resume = true ต้องถูกตั้งเมื่อ approved แล้วแต่ยังไม่ได้เปิดแพ็ก').toMatch(/resume\s*=\s*true/);
-    expect(body, 'ขั้นเรียก SlipOK ต้องอยู่ใต้ if (!resume) — ยิงซ้ำจะโดนกันสลิปซ้ำ 1012')
-      .toMatch(/if\s*\(!resume\)/);
+  it('ไม่มีทางใดเปิดแพ็กโดยอาศัย appliedPaymentIds เป็นตัวตัดสิน', () => {
+    const decides = body.split('\n').filter(l => l.includes('appliedPaymentIds') && /if\s*\(/.test(l));
+    expect(decides, `พบการตัดสินใจจาก appliedPaymentIds: ${decides.join(' | ')}`).toHaveLength(0);
   });
 
-  it('ขั้นเรียก SlipOK อยู่หลังด่าน resume จริง (ไม่ใช่เขียนคำว่า resume ไว้เฉย ๆ)', () => {
-    expect(body.indexOf('if (!resume)')).toBeGreaterThan(body.indexOf('resume = true'));
-    expect(body.indexOf('api.slipok.com')).toBeGreaterThan(body.indexOf('if (!resume)'));
+  it('สลิปที่ตรวจผ่านแล้ว กดซ้ำต้องถูกปฏิเสธเสมอ (409) ไม่มีเงื่อนไขยกเว้น', () => {
+    expect(body).toMatch(
+      /if \(sub\.status === "approved" && sub\.trans_ref\) return json\(\{ ok: false, reason: "already_verified" \}, 409\);/,
+    );
   });
 
-  /* 🔴 สองช่องที่ "ทางกลับมาเปิดแพ็ก" เปิดขึ้นมาเอง — Codex จับได้บน PR #517 (a9cea7e)
-   *    ① รับ plan/cycle จาก body ขณะที่ข้ามการตรวจยอด ⇒ สลิป Starter ฿790 ที่ตรวจผ่านแล้ว
-   *       กดซ้ำเป็น scale/yearly ได้ Scale เต็มปีฟรี (สมาชิก workspace คนไหนก็ทำได้)
-   *    ② อ่าน appliedPaymentIds ไม่สำเร็จแล้วตีความว่า "ยังไม่เคยเปิดแพ็ก" ⇒ เปิดซ้ำ
-   *       (เพิ่มใบแจ้งหนี้ + นับรอบบิลใหม่จากวันนี้ ทั้งที่จ่ายรอบเดียว)
-   *    ⇒ บทเรียน: **ทางลัดที่ข้ามด่านตรวจ ต้องไม่รับพารามิเตอร์จากผู้เรียกเลยสักตัว** */
-
-  it('ทาง resume ต้องใช้แพ็ก/รอบบิลจากแถวที่ตรวจผ่านแล้ว ห้ามรับจาก body', () => {
-    expect(body, 'plan/cycle ต้องเขียนทับได้ ไม่งั้นเอาของเดิมจาก body มาใช้').toMatch(/let\s+plan\s*=/);
-    const branch = body.slice(body.indexOf('resume = true'), body.indexOf('if (!sub.slip_path)'));
-    expect(branch, 'ต้องเขียนทับ plan ด้วย sub.plan').toMatch(/plan\s*=\s*String\(sub\.plan/);
-    expect(branch, 'ต้องเขียนทับ cycle ด้วย sub.cycle').toMatch(/cycle\s*=\s*sub\.cycle\s*===\s*"yearly"/);
-    expect(branch, 'แพ็กในแถวต้องยังเป็นแพ็กที่มีจริง').toContain('invalid_plan');
+  it('plan/cycle ต้องมาจาก body ทางเดียว และถูกตรวจราคาเสมอ (ไม่มีทางลัดที่ข้ามการตรวจยอด)', () => {
+    expect(body).toMatch(/const plan = String\(body\.plan/);
+    expect(body, 'ห้ามมีการเขียนทับ plan ระหว่างทาง').not.toMatch(/\n\s*plan = /);
+    expect(body.indexOf('amount_too_low')).toBeGreaterThan(-1);
   });
 
-  it('expected (ราคาที่ต้องจ่าย) ต้องคำนวณหลังเขียนทับ plan/cycle แล้วเท่านั้น', () => {
-    expect(body.indexOf('const expected =')).toBeGreaterThan(body.indexOf('plan = String(sub.plan'));
-  });
-
-  it('ทาง resume ต้องเทียบยอดที่บันทึกไว้กับราคาแพ็กอีกชั้น', () => {
-    expect(body).toMatch(/if\s*\(resume\s*&&\s*!\(paidAmount\s*\+\s*0\.01\s*>=\s*expected\)\)/);
-  });
-
-  it('อ่าน appliedPaymentIds ไม่สำเร็จ ต้อง fail-closed ไม่ใช่เดาว่ายังไม่เคยเปิด', () => {
-    const branch = body.slice(body.indexOf('let resume = false'), body.indexOf('if (!sub.slip_path)'));
-    expect(branch, 'ต้องเช็ก error ของการอ่าน ไม่ใช่ destructure เอาแต่ data').toMatch(/doneRow\.error/);
-    expect(branch).toContain('state_read_failed');
-  });
-
-  it('การเปิดแพ็ก (upsert workspace_state) ยังต้องเช็ก error และตอบ 500', () => {
-    expect(body).toContain('activation_failed');
+  it('เปิดแพ็กไม่สำเร็จ ต้องตอบ 500 และแจ้งแอดมิน (ห้ามล้มเงียบ)', () => {
+    const i = body.indexOf('activation_failed');
+    expect(i).toBeGreaterThan(-1);
+    const branch = body.slice(body.indexOf('if (save.error)'), body.indexOf('appliedPaymentIds', i) + 1 || undefined);
+    expect(branch, 'ต้องส่งอีเมลหาแอดมินในสาขานี้').toContain('sendMail(');
+    expect(branch).toContain('ADMIN_EMAIL');
+    expect(branch, 'ต้อง log ไว้ใน edge logs ด้วย').toContain('console.error');
+    expect(branch).toMatch(/activation_failed[\s\S]*500/);
   });
 });
 
