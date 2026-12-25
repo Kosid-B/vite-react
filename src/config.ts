@@ -58,8 +58,12 @@ export const PAYMENT = {
   //    เปลี่ยนเป็น true เมื่อ Stripe อนุมัติบัญชี (KYC), deploy ฟังก์ชัน stripe-create-checkout + stripe-webhook
   //    และตั้ง secret STRIPE_SECRET_KEY (sk_…) + STRIPE_WEBHOOK_SECRET (whsec_…) (ดู COMMAND.md)
   stripeLive: true,
-  // Stripe Publishable Key (pk_… = public ฝังได้โดยดีไซน์ Stripe) — ใช้เมื่อ stripeLive (เผื่อ Payment Element อนาคต)
-  stripePublicKey: 'pk_live_51TGcB6EMwgw9S6CEZ7NQ1CA5Lly8WH6mK6QtsPGPOdErQ2J7qf3D6F3hJpqsvbMaXPv9ExYz2K58s11hkGgQGGcc00XRklUVkU',
+  // Stripe Publishable Key (pk_… = public ฝังได้โดยดีไซน์ Stripe) — เผื่อ Payment Element อนาคต
+  // 🔴 ว่างโดยเจตนา และห้ามใส่กลับจนกว่าจะมีโค้ดอ่านมันจริง (ด่าน: src/lib/__tests__/stripePaymentLinks.test.ts)
+  //    ของเดิมเป็นคีย์ของ acct_1TGcB6EMwgw9S6CE ซึ่ง **ไม่มีไฟล์ไหนในรีโปอ่านเลย** (grep แล้ว 1 บรรทัด = ตัวมันเอง)
+  //    ⇒ หน้าที่จริงของมันคือ "บอกว่าเว็บนี้เป็นของบัญชีไหน" ซึ่งผิดตั้งแต่เจ้าของเลือกย้ายไปบัญชี
+  //    CEO Ai Thailand (acct_1Up9cFLdF3cC0AZr · 25 ธ.ค. 2569) ⇒ คีย์ที่ไม่มีใครใช้และชี้ผิดบัญชี = ของหลอกตา
+  stripePublicKey: '',
   // 🔗 Stripe Payment Link (static) — ทางลัดรับชำระเงินโดยไม่ต้อง deploy edge function
   //    แนบ client_reference_id=workspaceId เพื่อให้ webhook map กลับได้ (ถ้าตั้ง)
   // 🔴 ห้ามตั้งค่าสองตัวนี้ขณะที่ stripeLive = true (ด่าน: src/lib/__tests__/stripePaymentLinks.test.ts)

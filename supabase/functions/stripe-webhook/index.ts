@@ -221,8 +221,14 @@ Deno.serve(async (req) => {
     if (sub.plan === "free" || sub.status === "canceled") return new Response(JSON.stringify({ ok: true, noop: true }), { status: 200, headers: { "content-type": "application/json" } });
 
     const nextState = { ...state, subscription: { ...sub, plan: "free", status: "canceled" } };
-    await admin.from("workspace_state")
+    // 🔴 เขียนไม่สำเร็จ = แพ็กยังเปิดอยู่ทั้งที่ Stripe ยกเลิกแล้ว ⇒ ต้องตอบ 500 ให้ Stripe ส่งซ้ำ
+    //    เดิมปล่อย error ทิ้ง แล้วส่งอีเมล + ตอบ 200 ⇒ Stripe ไม่มีอะไรให้ retry และไม่มีใครรู้
+    const saved = await admin.from("workspace_state")
       .upsert({ workspace_id: workspaceId, data: nextState, updated_at: new Date().toISOString() }, { onConflict: "workspace_id" });
+    if (saved.error) {
+      console.error(`downgrade_failed ${workspaceId}: ${saved.error.message}`);
+      return new Response(JSON.stringify({ ok: false, reason: "downgrade_failed" }), { status: 500, headers: { "content-type": "application/json" } });
+    }
 
     const userEmail = await lookupEmail(admin, workspaceId);
     if (userEmail) await sendMail(userEmail, "แพ็ก CEO AI Thailand ถูกยกเลิกแล้ว",

@@ -1,7 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { readdirSync } from 'node:fs';
 import { PAYMENT } from '../../config';
+
+/** ไล่ไฟล์ .ts/.tsx ใต้ src ทั้งหมด (ไม่พึ่ง glob ของ runner) */
+function listTs(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full = resolve(dir, e.name);
+    if (e.isDirectory()) return listTs(full);
+    return /\.tsx?$/.test(e.name) ? [full] : [];
+  });
+}
 
 /**
  * ด่าน: ห้ามมี Stripe Payment Link แบบ "ราคาตายตัว" ขณะที่ stripeLive = true
@@ -45,5 +55,16 @@ describe('Stripe payment links — ห้ามราคาตายตัวค
   it('ปุ่ม PromptPay ในหน้า Billing ต้องผูกกับลิงก์ ⇒ ไม่มีลิงก์ = ไม่มีปุ่มที่พาไปผิด', () => {
     const billing = readFileSync(resolve(__dirname, '../../pages/Billing.tsx'), 'utf8');
     expect(billing).toMatch(/\{PAYMENT\.stripePaymentLinkPromptPay && \(/);
+  });
+
+  it('stripePublicKey ต้องว่าง ตราบใดที่ไม่มีโค้ดไหนอ่านมัน', () => {
+    // คีย์ pk_ เป็น public โดยดีไซน์ จึงไม่ใช่เรื่อง "ความลับรั่ว" — แต่มันบอกว่า
+    // "เว็บนี้เป็นของบัญชี Stripe ไหน" ⇒ ค่าที่ไม่มีใครอ่านและชี้ผิดบัญชี = ของหลอกตา
+    // ถ้าวันหนึ่งมีโค้ดอ่านจริง (เช่น Payment Element) เทสต์นี้จะปล่อยให้ใส่ค่าได้เอง
+    const root = resolve(__dirname, '../..');
+    const files = listTs(root).filter((f) => !f.includes('__tests__') && !f.endsWith('config.ts'));
+    const readers = files.filter((f) => readFileSync(f, 'utf8').includes('stripePublicKey'));
+    if (readers.length > 0) return;
+    expect(PAYMENT.stripePublicKey).toBe('');
   });
 });

@@ -47,10 +47,15 @@ function adminPaidHtml(plan: string, amount: number, cycle: string, wsId: string
 </div>`;
 }
 
-// ราคาจริง (ฝั่ง server เท่านั้น) — รายปี = 10 เดือน · หน่วย: บาท
-// ต้องตรงกับ canonical: src/lib/access.ts PLAN_PRICE_NUM (starter 590 · growth 1490 · scale 5900)
+// ราคาจริง (ฝั่ง server เท่านั้น) — หน่วย: บาท
+// 🔴 ต้องตรงกับแหล่งเดียว src/lib/access.ts: PLAN_PRICE_NUM (790/1490/5900)
+//    + annualPrice() = ราคาเดือน × ANNUAL_MONTHS_CHARGED (**11 เดือน** ตั้งแต่ 11 ก.ย. 2569)
+//    ⇒ รายปี 8,690 / 16,390 / 64,900
+// ⚠️ เคยค้างที่ 10 เดือน (7,900/14,900/59,000) ทั้งที่หน้าชำระเงินเก็บ 11 เดือน
+//    ⇒ อัปสลิป ฿14,900 แล้วได้ Growth เต็มปี = เก็บขาด 1,490 และหลุด MIN_MARGIN_PCT
+//    ด่าน: src/lib/__tests__/stripeServerPrices.test.ts (อ่านไฟล์นี้เป็นข้อความเทียบกับ access.ts)
 const PRICE_MONTHLY: Record<string, number> = { starter: 790, growth: 1490, scale: 5900 };
-const PRICE_YEARLY: Record<string, number> = { starter: 7900, growth: 14900, scale: 59000 };
+const PRICE_YEARLY: Record<string, number> = { starter: 8690, growth: 16390, scale: 64900 };
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -85,7 +90,7 @@ Deno.serve(async (req) => {
   const workspaceId = String(body.workspaceId ?? "");
   const submissionId = String(body.submissionId ?? "");
   const plan = String(body.plan ?? "");
-  const cycle = body.cycle === "yearly" ? "yearly" : "monthly";
+  const cycle: "yearly" | "monthly" = body.cycle === "yearly" ? "yearly" : "monthly";
   if (!PRICE_MONTHLY[plan]) return json({ ok: false, reason: "invalid_plan" }, 400);
   if (!workspaceId || !submissionId) return json({ ok: false, reason: "missing_params" }, 400);
 
@@ -99,10 +104,25 @@ Deno.serve(async (req) => {
     .select("id, workspace_id, plan, cycle, amount, slip_path, status, trans_ref")
     .eq("id", submissionId).maybeSingle();
   if (!sub || sub.workspace_id !== workspaceId) return json({ ok: false, reason: "submission_not_found" }, 404);
+  // 🔴 **ห้ามมีทาง "กลับมาเปิดแพ็กต่อ" ที่อิง `workspace_state`** (Codex P1 · 25 ธ.ค. 2569)
+  //    `workspace_state` สมาชิก workspace **แก้เองได้** (policy `wst_all` ใน 0005 เป็น `for all`
+  //    + rpc `ws_save_state` ใน 0040 รับ data ทั้งก้อน) ⇒ `appliedPaymentIds` เป็นของฝั่งลูกค้า
+  //    ⇒ ถ้าให้ resume โดยดูว่า id อยู่ในลิสต์ไหม = ลบ id ออกเองแล้วกดซ้ำ ได้รอบบิลใหม่ฟรี
+  //    ⇒ แลกบั๊กที่เกิดยาก (เขียนฐานล้ม) กับช่องโหว่ที่ทำได้ง่าย = ขาดทุน ⇒ **ปฏิเสธไปเลย**
+  //    🟡 ผลที่ยอมรับแล้ว: ถ้าเขียน workspace_state ล้มหลังตรวจสลิปผ่าน ลูกค้าจะยังไม่ได้แพ็ก
+  //       และกดซ้ำเองไม่ได้ ⇒ ปิดด้วย **อีเมลแจ้งแอดมินทันที** (ด้านล่าง) ให้คนแก้มือได้
+  //    ⏭️ ทางแก้ที่ถูกจริง = rpc `security definer` ที่เขียน subscription + ปั๊มว่า "เปิดแพ็กแล้ว"
+  //       ในทรานแซกชันเดียว (ตาราง payment_submissions สมาชิกแก้ไม่ได้ — update เป็นของแอดมิน)
+  //       ยังไม่ทำในรอบนี้เพราะต้องย้ายตรรกะ subscription ลง SQL = เสี่ยงไหลห่างจาก TS
   if (sub.status === "approved" && sub.trans_ref) return json({ ok: false, reason: "already_verified" }, 409);
   if (!sub.slip_path) return json({ ok: false, reason: "no_slip_file" }, 400);
 
   const expected = cycle === "yearly" ? PRICE_YEARLY[plan] : PRICE_MONTHLY[plan];
+
+  let paidAmount = 0;
+  let transRef = "";
+  let senderName = "";
+  const now = new Date().toISOString();
 
   // ── ดึงไฟล์สลิปจาก storage (service-role) ──
   const dl = await admin.storage.from("payment-slips").download(sub.slip_path);
@@ -156,9 +176,9 @@ Deno.serve(async (req) => {
   }
 
   const d = slip.data as Record<string, any>;
-  const paidAmount = Number(d.amount ?? 0);
-  const transRef = String(d.transRef ?? "");
-  const senderName = String(d.sender?.displayName ?? d.sender?.name ?? "");
+  paidAmount = Number(d.amount ?? 0);
+  transRef = String(d.transRef ?? "");
+  senderName = String(d.sender?.displayName ?? d.sender?.name ?? "");
   const receiverStr = JSON.stringify(d.receiver ?? {});
 
   // ── ตรวจ 3 ชั้น ──
@@ -176,9 +196,6 @@ Deno.serve(async (req) => {
       .select("id").eq("trans_ref", transRef).neq("id", submissionId).maybeSingle();
     if (dup) return json({ ok: false, reason: "duplicate_slip", code: 1012 }, 422);
   }
-
-  // ── ผ่านทุกชั้น → บันทึกผลตรวจ + เปิดแพ็กฝั่ง server (service-role) ──
-  const now = new Date().toISOString();
 
   const upd = await admin.from("payment_submissions").update({
     status: "approved", trans_ref: transRef || null, sender: senderName,
@@ -214,7 +231,24 @@ Deno.serve(async (req) => {
 
   const save = await admin.from("workspace_state")
     .upsert({ workspace_id: workspaceId, data: state, updated_at: now }, { onConflict: "workspace_id" });
-  if (save.error) return json({ ok: false, reason: "activation_failed", detail: save.error.message }, 500);
+  if (save.error) {
+    // 🔴 จุดที่เจ็บที่สุด: เงินเข้าแล้ว สลิปผ่านแล้ว แต่แพ็กไม่เปิด และลูกค้ากดซ้ำเองไม่ได้ (409)
+    //    ⇒ ห้ามล้มเงียบ — ต้องมีคนเห็นและแก้มือได้ภายในวันเดียว
+    console.error(`activation_failed ${workspaceId} sub=${submissionId}: ${save.error.message}`);
+    // 🔴 **ต้อง await** — ไม่ใช่ fire-and-forget เหมือนอีเมลแจ้งการจ่ายสำเร็จ
+    //    ตอบ 500 แล้ว runtime ปิดตัวได้ทันที ⇒ อีเมลที่ยังส่งไม่เสร็จหายไปเงียบ ๆ
+    //    และนี่คืออีเมลฉบับเดียวที่ทำให้มีคนรู้ว่าต้องเปิดแพ็กให้ลูกค้าด้วยมือ
+    await sendMail(
+      ADMIN_EMAIL,
+      `[CEO AI] 🚨 จ่ายเงินสำเร็จแต่เปิดแพ็กไม่ได้ — ${plan}/${cycle} — ${workspaceId.slice(0, 8)}`,
+      `<div style="font-family:sans-serif"><h2 style="color:#ef4444">ต้องเปิดแพ็กให้ด้วยมือ</h2>
+       <p>สลิปผ่านการตรวจกับธนาคารแล้ว (ref <code>${transRef}</code> · ฿${paidAmount.toLocaleString()})
+       แต่เขียน workspace_state ไม่สำเร็จ ⇒ <b>ลูกค้าจ่ายแล้วยังไม่ได้แพ็ก และกดซ้ำเองไม่ได้</b></p>
+       <p>Workspace: <code>${workspaceId}</code><br>Submission: <code>${submissionId}</code><br>
+       Plan: ${plan} (${cycle})<br>Error: <code>${save.error.message}</code></p></div>`,
+    );
+    return json({ ok: false, reason: "activation_failed", detail: save.error.message }, 500);
+  }
 
   // แจ้ง admin ทุกการจ่ายสำเร็จ (fire-and-forget — ไม่ block การตอบกลับ)
   sendMail(
