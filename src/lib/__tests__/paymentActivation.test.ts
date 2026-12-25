@@ -45,6 +45,35 @@ describe('verify-slip: จ่ายแล้วต้องได้แพ็ก
     expect(body.indexOf('api.slipok.com')).toBeGreaterThan(body.indexOf('if (!resume)'));
   });
 
+  /* 🔴 สองช่องที่ "ทางกลับมาเปิดแพ็ก" เปิดขึ้นมาเอง — Codex จับได้บน PR #517 (a9cea7e)
+   *    ① รับ plan/cycle จาก body ขณะที่ข้ามการตรวจยอด ⇒ สลิป Starter ฿790 ที่ตรวจผ่านแล้ว
+   *       กดซ้ำเป็น scale/yearly ได้ Scale เต็มปีฟรี (สมาชิก workspace คนไหนก็ทำได้)
+   *    ② อ่าน appliedPaymentIds ไม่สำเร็จแล้วตีความว่า "ยังไม่เคยเปิดแพ็ก" ⇒ เปิดซ้ำ
+   *       (เพิ่มใบแจ้งหนี้ + นับรอบบิลใหม่จากวันนี้ ทั้งที่จ่ายรอบเดียว)
+   *    ⇒ บทเรียน: **ทางลัดที่ข้ามด่านตรวจ ต้องไม่รับพารามิเตอร์จากผู้เรียกเลยสักตัว** */
+
+  it('ทาง resume ต้องใช้แพ็ก/รอบบิลจากแถวที่ตรวจผ่านแล้ว ห้ามรับจาก body', () => {
+    expect(body, 'plan/cycle ต้องเขียนทับได้ ไม่งั้นเอาของเดิมจาก body มาใช้').toMatch(/let\s+plan\s*=/);
+    const branch = body.slice(body.indexOf('resume = true'), body.indexOf('if (!sub.slip_path)'));
+    expect(branch, 'ต้องเขียนทับ plan ด้วย sub.plan').toMatch(/plan\s*=\s*String\(sub\.plan/);
+    expect(branch, 'ต้องเขียนทับ cycle ด้วย sub.cycle').toMatch(/cycle\s*=\s*sub\.cycle\s*===\s*"yearly"/);
+    expect(branch, 'แพ็กในแถวต้องยังเป็นแพ็กที่มีจริง').toContain('invalid_plan');
+  });
+
+  it('expected (ราคาที่ต้องจ่าย) ต้องคำนวณหลังเขียนทับ plan/cycle แล้วเท่านั้น', () => {
+    expect(body.indexOf('const expected =')).toBeGreaterThan(body.indexOf('plan = String(sub.plan'));
+  });
+
+  it('ทาง resume ต้องเทียบยอดที่บันทึกไว้กับราคาแพ็กอีกชั้น', () => {
+    expect(body).toMatch(/if\s*\(resume\s*&&\s*!\(paidAmount\s*\+\s*0\.01\s*>=\s*expected\)\)/);
+  });
+
+  it('อ่าน appliedPaymentIds ไม่สำเร็จ ต้อง fail-closed ไม่ใช่เดาว่ายังไม่เคยเปิด', () => {
+    const branch = body.slice(body.indexOf('let resume = false'), body.indexOf('if (!sub.slip_path)'));
+    expect(branch, 'ต้องเช็ก error ของการอ่าน ไม่ใช่ destructure เอาแต่ data').toMatch(/doneRow\.error/);
+    expect(branch).toContain('state_read_failed');
+  });
+
   it('การเปิดแพ็ก (upsert workspace_state) ยังต้องเช็ก error และตอบ 500', () => {
     expect(body).toContain('activation_failed');
   });

@@ -89,8 +89,9 @@ Deno.serve(async (req) => {
 
   const workspaceId = String(body.workspaceId ?? "");
   const submissionId = String(body.submissionId ?? "");
-  const plan = String(body.plan ?? "");
-  const cycle = body.cycle === "yearly" ? "yearly" : "monthly";
+  // 🔴 `let` เพราะตอน resume ต้องถูกเขียนทับด้วยแพ็กที่ **ตรวจสลิปผ่านไปแล้ว** (ดูด้านล่าง)
+  let plan = String(body.plan ?? "");
+  let cycle: "yearly" | "monthly" = body.cycle === "yearly" ? "yearly" : "monthly";
   if (!PRICE_MONTHLY[plan]) return json({ ok: false, reason: "invalid_plan" }, 400);
   if (!workspaceId || !submissionId) return json({ ok: false, reason: "missing_params" }, 400);
 
@@ -110,13 +111,22 @@ Deno.serve(async (req) => {
   //    ⇒ ตัดสินจาก appliedPaymentIds (ของจริงที่บอกว่าเปิดแพ็กไปแล้ว) ไม่ใช่จาก status อย่างเดียว
   let resume = false;
   if (sub.status === "approved" && sub.trans_ref) {
-    const { data: doneRow } = await admin.from("workspace_state")
+    const doneRow = await admin.from("workspace_state")
       .select("data").eq("workspace_id", workspaceId).maybeSingle();
-    const doneIds = ((doneRow?.data ?? {}) as Record<string, unknown>).appliedPaymentIds;
+    // 🔴 fail-closed: อ่านไม่สำเร็จ ≠ "ยังไม่เคยเปิดแพ็ก" — ถ้าเดาว่ายังไม่เคย จะเปิดซ้ำ
+    //    (เพิ่มใบแจ้งหนี้อีกใบ + นับรอบบิลใหม่จากวันนี้ ทั้งที่จ่ายรอบเดียว)
+    if (doneRow.error) return json({ ok: false, reason: "state_read_failed" }, 500);
+    const doneIds = ((doneRow.data?.data ?? {}) as Record<string, unknown>).appliedPaymentIds;
     if (Array.isArray(doneIds) && doneIds.includes(submissionId)) {
       return json({ ok: false, reason: "already_verified" }, 409);
     }
     resume = true; // ตรวจสลิปผ่านแล้ว เหลือแค่เปิดแพ็ก — ห้ามเรียก SlipOK ซ้ำ (จะโดนกันสลิปซ้ำ 1012)
+    // 🔴 ช่องที่อันตรายที่สุดของทาง resume: ข้ามการตรวจยอด แต่ยังรับ plan/cycle จาก body
+    //    ⇒ เอาสลิป Starter ฿790 ที่ตรวจผ่านแล้ว มากดซ้ำเป็น scale/yearly = ได้ Scale เต็มปีฟรี
+    //    ⇒ ของที่ตรวจผ่านคือ "แพ็กในแถว payment_submissions" เท่านั้น · body รอบนี้ไม่มีความหมาย
+    plan = String(sub.plan ?? "");
+    cycle = sub.cycle === "yearly" ? "yearly" : "monthly";
+    if (!PRICE_MONTHLY[plan]) return json({ ok: false, reason: "invalid_plan" }, 400);
   }
   if (!sub.slip_path) return json({ ok: false, reason: "no_slip_file" }, 400);
 
@@ -127,6 +137,12 @@ Deno.serve(async (req) => {
   let transRef = String(sub.trans_ref ?? "");
   let senderName = "";
   const now = new Date().toISOString();
+
+  // ชั้นกันซ้ำสำหรับทาง resume: ยอดที่บันทึกไว้ต้องยังครอบคลุมราคาของแพ็กนั้น
+  // (ราคาขึ้นระหว่างทาง หรือแถวถูกแก้ ⇒ ห้ามเปิดแพ็กเงียบ ๆ)
+  if (resume && !(paidAmount + 0.01 >= expected)) {
+    return json({ ok: false, reason: "amount_too_low", code: 1013, paid: paidAmount, expected }, 422);
+  }
 
   if (!resume) {
     // ── ดึงไฟล์สลิปจาก storage (service-role) ──
