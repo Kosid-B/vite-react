@@ -62,6 +62,33 @@ export interface VerifySlipResult {
   appliedPaymentIds?: string[];
   currentPeriodEnd?: string;
 }
+/** อ่านเหตุผลจากคำตอบ non-2xx ของ edge function
+ *  🔴 `FunctionsHttpError.context` คือ **`Response` ตัวจริง** ⇒ `.body` เป็น `ReadableStream`
+ *     ไม่ใช่ JSON ที่ถอดแล้ว · cast ตรง ๆ จะได้วัตถุที่ไม่มี `reason` ⇒ ผู้ใช้เห็นแต่ข้อความกลาง ๆ
+ *     ทั้งที่ `slipReasonText` มีคำแนะนำเฉพาะเรื่อง (รอธนาคาร · บัญชีผู้รับผิด) รออยู่แล้ว
+ *  ⇒ ต้อง `await context.json()` · เก็บไว้ที่เดียวเพราะมีสองทางเรียก (slip + top-up slip)
+ */
+async function readFnError(error: unknown): Promise<VerifySlipResult | null> {
+  const ctx = (error as { context?: unknown })?.context;
+  if (!ctx) return null;
+  // ทาง 1: Response จริง (FunctionsHttpError) — ต้องถอด stream ก่อน
+  if (typeof (ctx as Response)?.json === 'function') {
+    try { return (await (ctx as Response).clone().json()) as VerifySlipResult; }
+    catch { /* ไม่ใช่ JSON */ }
+    try {
+      const txt = await (ctx as Response).clone().text();
+      return txt ? (JSON.parse(txt) as VerifySlipResult) : null;
+    } catch { return null; }
+  }
+  // ทาง 2: รูปเก่า/รูปอื่นที่แนบ body มาตรง ๆ
+  const raw = (ctx as { body?: unknown }).body;
+  try {
+    if (typeof raw === 'string') return JSON.parse(raw) as VerifySlipResult;
+    if (raw && typeof raw === 'object' && !(raw instanceof ReadableStream)) return raw as VerifySlipResult;
+  } catch { /* ignore */ }
+  return null;
+}
+
 export async function verifySlip(input: {
   workspaceId: string; submissionId: string; plan: string; cycle: string;
 }): Promise<VerifySlipResult> {
@@ -69,13 +96,7 @@ export async function verifySlip(input: {
   const { data, error } = await supabase.functions.invoke('verify-slip', { body: input });
   if (error) {
     // edge function ตอบ non-2xx → อ่าน body ที่แนบ reason มา (ถ้ามี)
-    const ctx = (error as { context?: { body?: unknown } })?.context;
-    let parsed: VerifySlipResult | null = null;
-    try {
-      const raw = ctx?.body;
-      if (typeof raw === 'string') parsed = JSON.parse(raw);
-      else if (raw && typeof raw === 'object') parsed = raw as VerifySlipResult;
-    } catch { /* ignore */ }
+    const parsed = await readFnError(error);
     return parsed ?? { ok: false, reason: error.message || 'verify_failed' };
   }
   return (data as VerifySlipResult) ?? { ok: false, reason: 'no_response' };
@@ -234,13 +255,7 @@ export async function verifyTopupSlip(input: { workspaceId: string; requestId: s
   if (!isSupabaseEnabled || !supabase) return { ok: false, reason: 'offline' };
   const { data, error } = await supabase.functions.invoke('verify-topup-slip', { body: input });
   if (error) {
-    const ctx = (error as { context?: { body?: unknown } })?.context;
-    let parsed: VerifySlipResult | null = null;
-    try {
-      const raw = ctx?.body;
-      if (typeof raw === 'string') parsed = JSON.parse(raw);
-      else if (raw && typeof raw === 'object') parsed = raw as VerifySlipResult;
-    } catch { /* ignore */ }
+    const parsed = await readFnError(error);
     return parsed ?? { ok: false, reason: error.message || 'verify_failed' };
   }
   return (data as VerifySlipResult) ?? { ok: false, reason: 'no_response' };
