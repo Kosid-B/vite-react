@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { AppData, Stage, FunnelStage, ROIStageCost } from '../types';
 import { autoH } from '../utils';
 import EditableList from '../components/EditableList';
+import LawsHint from '../components/LawsHint';
 
 interface Props {
   data: AppData;
@@ -15,6 +16,12 @@ const SECTIONS = [
   { key: 'action' as const, title: 'สิ่งที่ลูกค้าทำ', color: '#1c1814' },
   { key: 'pain' as const, title: 'Pain Points', color: '#c44b2b' },
   { key: 'opp' as const, title: 'โอกาส (Opportunities)', color: '#2d6a4f' },
+];
+
+const LAWS = [
+  { name: "Hick's Law", desc: "ตัวเลือกน้อย → ตัดสินใจเร็ว: stage strip แสดงทีละ 1 stage" },
+  { name: "Von Restorff", desc: "stage ที่ active โดดเด่นด้วยสี contrast สูง" },
+  { name: "Law of Proximity", desc: "ข้อมูลที่เกี่ยวข้องกันอยู่ใน quadrant เดียวกัน" },
 ];
 
 export default function JourneyMap({ data, activeStage, onStageChange, onUpdate }: Props) {
@@ -103,9 +110,7 @@ export default function JourneyMap({ data, activeStage, onStageChange, onUpdate 
           <span className="meta-chip">Strategy Consulting</span>
           <span className="meta-chip">SME · ทีม 10–100 คน</span>
           <span className="meta-chip">Inbound</span>
-          <span className="law-badge" data-tip={"Hick's Law: ยิ่งมีตัวเลือกน้อย\nตัดสินใจได้เร็วขึ้น — stage strip\nแสดงทีละ 1 stage เสมอ"}>Hick's Law</span>
-          <span className="law-badge" data-tip={"Von Restorff Effect: stage ที่ active\nโดดเด่นจาก chip อื่นด้วยสี contrast สูง"}>Von Restorff</span>
-          <span className="law-badge" data-tip={"Law of Proximity: ข้อมูลที่เกี่ยวข้องกัน\nอยู่ใน quadrant เดียวกัน"}>Proximity</span>
+          <LawsHint laws={LAWS} />
         </div>
       </div>
 

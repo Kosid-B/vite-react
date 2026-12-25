@@ -1,6 +1,7 @@
 import type { AppData, VrioItem } from '../types';
 import { autoH } from '../utils';
 import UvpBuilder from '../components/UvpBuilder';
+import LawsHint from '../components/LawsHint';
 
 interface Props {
   data: AppData;
@@ -32,6 +33,12 @@ const COLS: { key: keyof Pick<VrioItem, 'v' | 'r' | 'i' | 'o'>; letter: string; 
   { key: 'o', letter: 'O', hd: 'Organized', tip: 'องค์กรพร้อมระบบ/คน/กระบวนการเก็บเกี่ยวคุณค่าไหม' },
 ];
 
+const LAWS = [
+  { name: "Barney VRIO", desc: "Valuable → Rare → Inimitable → Organized ครบ 4 = ได้เปรียบยั่งยืน" },
+  { name: "Miller's Law", desc: "เกณฑ์ 4 ตัว (V/R/I/O) ประเมินทีละแถวโดยไม่ล้นความจำ" },
+  { name: "Von Restorff", desc: "คำตัดสินใช้สีตามระดับ เห็นจุดแข็ง-จุดอ่อนในแวบเดียว" },
+];
+
 export default function VRIO({ data, onUpdate }: Props) {
   const items = data.vrio;
 
@@ -61,9 +68,7 @@ export default function VRIO({ data, onUpdate }: Props) {
         <div className="page-meta">
           <span className="meta-chip">{items.length} ทรัพยากร</span>
           <span className="meta-chip">เทียบ Paperclip vs ระบบเรา</span>
-          <span className="law-badge" data-tip={'VRIO: ประเมินว่าทรัพยากรให้ความได้เปรียบแค่ไหน\nValuable → Rare → Inimitable → Organized\nครบ 4 = ได้เปรียบยั่งยืน'}>Barney VRIO</span>
-          <span className="law-badge" data-tip={"Miller's Law: เกณฑ์ 4 ตัว (V/R/I/O) พอดี\nประเมินทีละแถวโดยไม่ล้นความจำ"}>Miller's Law</span>
-          <span className="law-badge" data-tip={"Von Restorff Effect: คำตัดสินใช้สีตามระดับ\n'ยั่งยืน' เขียว / 'เสียเปรียบ' แดง\nเห็นจุดแข็ง-จุดอ่อนได้ในแวบเดียว"}>Von Restorff</span>
+          <LawsHint laws={LAWS} />
         </div>
       </div>
 
