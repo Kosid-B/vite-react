@@ -546,6 +546,24 @@ export default function App({ quickcheckEntry = false }: { quickcheckEntry?: boo
     showToast();
   }, [showToast, activeWs]);
 
+  /* 🔑 สถานะแพ็กที่ "เซิร์ฟเวอร์ยืนยันแล้ว" ต้องลงบนข้อมูลล่าสุดของ workspace ที่ยังเปิดอยู่เท่านั้น
+     🔴 สองกับดักที่ปิดด้วยฟังก์ชันนี้ (Codex P1+P2 · ledger #138):
+       ① ผู้ใช้สลับ workspace ระหว่างรอ ⇒ ข้อมูลของ A จะถูกแปะลงบน B แล้วเซฟข้าม workspace
+       ② แถวคลาวด์เก่า/ไม่ครบ ⇒ ต้องผ่าน `migrate()` ตัวเดียวกับทางโหลดปกติ
+          (แปะดิบ ๆ = `updateData` ระเบิดที่ `detectEmotionalMoment` เพราะคีย์หาย)
+     คืน false = ยังไม่ได้เขียนอะไรเลย ⇒ ผู้เรียกต้องบอกผู้ใช้ให้รีเฟรช ห้ามบอกว่าสำเร็จ */
+  const applyServerSubscription = useCallback(
+    async (ws: string, subscription: AppData['subscription']): Promise<boolean> => {
+      if (!ws || ws !== dataWsRef.current) return false;
+      const cloud = await wsLoad(ws);
+      if (!cloud) return false;
+      if (ws !== dataWsRef.current) return false;   // สลับ workspace ระหว่างที่รออ่าน
+      updateData({ ...migrate(cloud), subscription });
+      return true;
+    },
+    [updateData],
+  );
+
   // Dynamic landing → พาไปหน้าที่เลือกไว้ (ข้าม GoalChooser) เมื่อ hero ระบุเป้าหมายมา (เปิดร้าน/ทำธุรกิจ)
   // อ่าน hint จาก localStorage ที่ LandingPage เขียนตอนกดปุ่ม · ทำครั้งเดียว (ล้าง hint หลังใช้)
   useEffect(() => {
@@ -866,7 +884,7 @@ export default function App({ quickcheckEntry = false }: { quickcheckEntry?: boo
         {activePage === 'boardroom' && <BoardRoom data={data} onNavigate={setActivePage} onUpdate={updateData} />}
         {activePage === 'resources' && <Resources data={data} onUpdate={updateData} onNavigate={setActivePage} />}
         {activePage === 'citytrade' && <InterCityTrade data={data} onUpdate={updateData} onNavigate={setActivePage} />}
-        {activePage === 'billing' && <Billing data={data} onUpdate={updateData} wsId={activeWs} />}
+        {activePage === 'billing' && <Billing data={data} onUpdate={updateData} wsId={activeWs} onServerSubscription={applyServerSubscription} />}
         {activePage === 'vrio' && <VRIO data={data} onUpdate={updateData} />}
         {activePage === 'market' && (
           canAccess(data, 'market')

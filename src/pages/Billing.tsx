@@ -6,7 +6,6 @@ import { getAiUsage, PLAN_AI_CALLS, fetchServerUsage, type ServerUsage, fetchSer
 import { TOPUP_PACKS, pricePerCall, type TopupPack } from '../lib/topup';
 import { TOKEN_PACKS, pricePerMillionThb, type TokenPack } from '../lib/tokenEconomics';
 import { GRACE_DAYS, annualPrice } from '../lib/access';
-import { wsLoad } from '../lib/workspaces';
 import { foundingEffectivePlan } from '../lib/founding';
 import { grantWelcomeKit } from '../lib/welcomeKit';
 import { referralLink, REF_REWARD_CALLS } from '../lib/referral';
@@ -41,6 +40,8 @@ interface Props {
   data: AppData;
   onUpdate: (data: AppData) => void;
   wsId?: string | null;
+  /** ติดตั้งสถานะแพ็กที่เซิร์ฟเวอร์ยืนยันแล้ว ลงบนข้อมูลล่าสุดของ workspace นั้น (false = เขียนไม่ได้) */
+  onServerSubscription?: (ws: string, sub: AppData['subscription']) => Promise<boolean>;
 }
 
 interface Plan {
@@ -130,7 +131,7 @@ const YEARLY_PRICE: Record<PlanId, number> = {
   growth: annualPrice('growth'), scale: annualPrice('scale'),
 };
 
-export default function Billing({ data, onUpdate, wsId }: Props) {
+export default function Billing({ data, onUpdate, wsId, onServerSubscription }: Props) {
   // PLG: usage meter + referral link
   const [refCopied, setRefCopied] = useState(false);
   // usage: ใช้ค่าจริงจาก server (นับต่อ workspace + รวม top-up) ถ้าออนไลน์ · fallback localStorage
@@ -461,20 +462,18 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
         return;
       }
       // 🔴 ห้ามแปะสถานะใหม่ลงบน `data` ที่อ่านไว้ **ก่อน** ยิงคำขอ (Codex P1 · ledger #135)
-      //    ระหว่างรอ Stripe เพื่อนร่วมทีมอาจเซฟงานลงฐาน · เซิร์ฟเวอร์ merge ให้แล้วอย่างระวัง
-      //    แต่ `onUpdate` จะ bump `rev` แล้ว `wsSave` ก้อนเก่าทั้งก้อนทับกลับทันที
-      //    ⇒ ต้องอ่านของล่าสุดจากฐานก่อน แล้วค่อยแปะ subscription ที่เซิร์ฟเวอร์ยืนยัน
-      const fresh = await wsLoad(wsId);
+      //    ระหว่างรอ Stripe เพื่อนร่วมทีมอาจเซฟงานลงฐาน · แต่ `onUpdate` จะ bump `rev`
+      //    แล้ว `wsSave` ก้อนเก่าทั้งก้อนทับกลับทันที
+      //    ⇒ ให้ App เป็นคนอ่านของล่าสุด + `migrate` + ตรวจว่ายังอยู่ workspace เดิม (ledger #138)
+      //      หน้านี้ถือ `data` ของ workspace ที่อาจถูกสลับไปแล้วระหว่างรอ ⇒ ตัดสินเองไม่ได้
       const confirmed = (res.subscription as typeof data.subscription)
         ?? { ...sub, autoRenew: false, status: 'cancelled' };
-      if (!fresh) {
-        // อ่านกลับไม่ได้ = ไม่รู้ว่าของล่าสุดหน้าตาอย่างไร ⇒ ห้ามเขียนทับด้วยก้อนเก่า
-        setCancelErr('หยุดการตัดเงินกับผู้ให้บริการเรียบร้อยแล้ว — กรุณารีเฟรชหน้านี้เพื่อดูสถานะล่าสุด');
-        track('subscription_cancelled', { at_provider: res.cancelledAtProvider ? 1 : 0 });
-        return;
-      }
-      onUpdate({ ...fresh, subscription: confirmed });
+      const applied = onServerSubscription ? await onServerSubscription(wsId, confirmed) : false;
       track('subscription_cancelled', { at_provider: res.cancelledAtProvider ? 1 : 0 });
+      if (!applied) {
+        // เขียนไม่ได้ = ไม่รู้ว่าของล่าสุดหน้าตาอย่างไร / สลับ workspace ไปแล้ว ⇒ ห้ามเขียนทับ
+        setCancelErr('หยุดการตัดเงินกับผู้ให้บริการเรียบร้อยแล้ว — กรุณารีเฟรชหน้านี้เพื่อดูสถานะล่าสุด');
+      }
     } finally {
       setCancelBusy(false);
     }

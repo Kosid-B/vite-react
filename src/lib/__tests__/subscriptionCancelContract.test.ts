@@ -149,13 +149,27 @@ describe('ยกเลิกแพ็กต้องถึงผู้ให้�
     expect(start).toBeGreaterThan(-1);
     const body = b.slice(start, b.indexOf('\n  }', start));
     const online = body.slice(body.indexOf('setCancelBusy(true)'));
-    expect(online, 'ต้องอ่าน workspace_state ล่าสุดก่อนเขียนสถานะลงแอป').toMatch(/wsLoad\(/);
+    // 🔁 ย้ายการอ่าน+migrate+ตรวจ workspace ไปที่ App แล้ว (ledger #138)
+    //    หน้านี้ถือ `data` ของ workspace ที่อาจถูกสลับไปแล้วระหว่างรอ ⇒ ตัดสินเองไม่ได้
+    expect(online, 'ต้องส่งให้ App เป็นคนติดตั้งสถานะที่เซิร์ฟเวอร์ยืนยัน')
+      .toMatch(/onServerSubscription\(wsId,\s*confirmed\)/);
+    expect(online, 'หน้านี้ต้องไม่อ่านฐานเอง — ไม่มีทาง migrate และไม่รู้ว่าสลับ workspace ไปหรือยัง')
+      .not.toMatch(/wsLoad\(/);
     expect(online, 'แปะลงบนก้อนเก่า = ทับงานที่เพิ่งเซฟ')
       .not.toMatch(/onUpdate\(\s*\{\s*\.\.\.data\b/);
-    expect(online, 'ต้องแปะ subscription ที่เซิร์ฟเวอร์ยืนยัน ลงบนของล่าสุดจากฐาน')
-      .toMatch(/onUpdate\(\s*\{\s*\.\.\.fresh\b/);
-    expect(online, 'อ่านกลับไม่ได้ = ห้ามเขียนทับ ต้องบอกผู้ใช้ให้รีเฟรช')
-      .toMatch(/if\s*\(\s*!fresh\s*\)/);
+    expect(online, 'เขียนไม่ได้ = ห้ามเงียบ ต้องบอกผู้ใช้ให้รีเฟรช')
+      .toMatch(/if\s*\(\s*!applied\s*\)/);
+
+    // 🔴 ฝั่ง App: ตรวจ workspace สองครั้ง (ก่อน/หลัง await) + migrate ก่อนแปะ
+    const fn = read('src/App.tsx');
+    const seg = fn.slice(fn.indexOf('const applyServerSubscription'));
+    const head = seg.slice(0, 900);
+    expect(head, 'ต้องตรวจว่ายังเป็น workspace เดิมก่อนอ่าน')
+      .toMatch(/ws !== dataWsRef\.current\) return false;[\s\S]{0,200}await wsLoad\(ws\)/);
+    expect(head, 'ต้องตรวจซ้ำหลัง await — ผู้ใช้สลับ workspace ระหว่างรอได้')
+      .toMatch(/await wsLoad\(ws\)[\s\S]{0,300}ws !== dataWsRef\.current\) return false;/);
+    expect(head, 'ต้องผ่าน migrate ตัวเดียวกับทางโหลดปกติ (แถวคลาวด์เก่าคีย์ไม่ครบ)')
+      .toMatch(/updateData\(\{\s*\.\.\.migrate\(cloud\)/);
   });
 
   it('🔑 เหตุผลที่ยกเลิกไม่สำเร็จต้องเป็นภาษาคน ไม่ใช่รหัสดิบ และบอกว่าเงินยังถูกตัดอยู่', () => {

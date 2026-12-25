@@ -1335,7 +1335,12 @@ public.workspace_state    — AppData JSON per workspace (main store)
       ก่อนยิงคำขอ · `updateData` bump `rev` แล้ว `wsSave` ทั้งก้อน ⇒ ต้อง `wsLoad()` อ่านของล่าสุด
       ก่อน แล้วแปะ subscription ที่เซิร์ฟเวอร์ยืนยันลงบนนั้น · อ่านกลับไม่ได้ = **ห้ามเขียน** ให้บอกผู้ใช้รีเฟรช
       🔑 บทเรียน: **ตารางนี้มีหลายทางเขียน** — ปิดทางเซิร์ฟเวอร์อย่างเดียวไม่พอ
-  กลไก: `subscriptionCancelContract.test.ts` (12 · อ่าน 6 ไฟล์จริง · ยืนยันแดงจริง 11 แบบ)
+    ④ 🔴 **และขา `wsLoad` นั้นถูกวางผิดชั้น (ledger #138)** — หน้าจอไม่รู้ว่า `dataRef` เป็นของ workspace ไหน
+      (สลับ ws ระหว่างรอ = ข้อมูล A ไปโผล่ใต้ B แล้วถูกเซฟลง B) และไม่เห็น `migrate()` ที่อยู่ใน `App.tsx`
+      (แถวคลาวด์คีย์ไม่ครบ ⇒ `updateData` ระเบิด) ⇒ ย้ายเป็นประตูเดียว **`App.applyServerSubscription(ws, sub)`**
+      ที่ตรวจ `dataWsRef` **ทั้งก่อนและหลัง** `await` + `migrate(cloud)` · คืน `false` = ยังไม่ได้เขียน ⇒ บอกให้รีเฟรช
+      🔑 กฎ: **โค้ดที่เขียนลงสถานะกลาง ต้องอยู่ที่เดียวกับเจ้าของสถานะนั้น** ไม่ใช่หน้าจอที่บังเอิญเป็นคนสั่ง
+  กลไก: `subscriptionCancelContract.test.ts` (12 · อ่าน 7 ไฟล์จริง · ยืนยันแดงจริง 14 แบบ)
 
 public.app_admins         — system admins (support@b-tctraining.com)
 public.marketplace_skills — skill ที่ admin วางขาย (0006)
