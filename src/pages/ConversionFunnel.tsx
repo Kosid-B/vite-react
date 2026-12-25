@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { AppData } from '../types';
 import { parseFunnelNumbers, applyFunnelNumbers, isSeedFunnel } from '../lib/funnelSync';
+import LawsHint from '../components/LawsHint';
 
 interface Props {
   data: AppData;
@@ -16,6 +17,11 @@ const STAGE_COLORS = [
   { bar: '#2d6a4f', light: '#edf7f2' },
   { bar: '#6b4f8a', light: '#f5f0fb' },
   { bar: '#8a4f1a', light: '#fdf6ec' },
+];
+
+const LAWS = [
+  { name: "Goal-Gradient", desc: "เห็น funnel ทั้งหมด → รู้ว่าต้องปรับ stage ไหนก่อน" },
+  { name: "Von Restorff", desc: "stage ที่ conversion ต่ำสุดถูก highlight ให้แก้ก่อน" },
 ];
 
 export default function ConversionFunnel({ data, onUpdate }: Props) {
@@ -86,8 +92,7 @@ export default function ConversionFunnel({ data, onUpdate }: Props) {
         <div className="page-title">Conversion Funnel</div>
         <div className="page-meta">
           <span className="meta-chip">{stages.length} Stages · Inbound B2B</span>
-          <span className="law-badge" data-tip={"Goal-Gradient: เห็น funnel ทั้งหมด\nทำให้รู้ว่าต้องปรับ stage ไหน\nเพื่อถึงเป้าได้เร็วขึ้น"}>Goal-Gradient</span>
-          <span className="law-badge" data-tip={"Von Restorff: stage ที่ conversion\nต่ำที่สุดจะถูก highlight โดดเด่น\nเพื่อดึงความสนใจให้แก้ก่อน"}>Von Restorff</span>
+          <LawsHint laws={LAWS} />
         </div>
       </div>
 
