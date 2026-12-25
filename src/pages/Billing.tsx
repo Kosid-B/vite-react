@@ -199,6 +199,7 @@ export default function Billing({ data, onUpdate, wsId, onServerSubscription }: 
   }
   const [payBusy, setPayBusy] = useState(false);
   const [payErr, setPayErr] = useState<string | null>(null);
+  const [renewMsg, setRenewMsg] = useState<string | null>(null);
   const [slipBusy, setSlipBusy] = useState(false);
   const [slipMsg, setSlipMsg] = useState<string | null>(null);
 
@@ -315,14 +316,14 @@ export default function Billing({ data, onUpdate, wsId, onServerSubscription }: 
   }
 
   /** จ่ายผ่าน Stripe (Checkout subscription — ตัดเงินอัตโนมัติทุกงวด) — production เท่านั้น */
-  async function payWithStripe() {
+  async function payWithStripe(forPlan: PlanId = selected, forCycle: 'monthly' | 'yearly' = cycle) {
     if (!supabase || !wsId) return;
     setPayBusy(true);
     setPayErr(null);
-    track('begin_checkout', { plan: selected, cycle, value: chargeAmount, currency: 'THB', method: 'stripe' });
+    track('begin_checkout', { plan: forPlan, cycle: forCycle, value: chargeAmount, currency: 'THB', method: 'stripe' });
     try {
       const { data: res, error } = await supabase.functions.invoke('stripe-create-checkout', {
-        body: { plan: selected, cycle, workspaceId: wsId },
+        body: { plan: forPlan, cycle: forCycle, workspaceId: wsId },
       });
       if (error || !res?.checkout_url) throw new Error(res?.error ?? error?.message ?? 'สร้างหน้าชำระเงินไม่สำเร็จ');
       window.location.href = res.checkout_url as string;
@@ -411,7 +412,24 @@ export default function Billing({ data, onUpdate, wsId, onServerSubscription }: 
     track('purchase', { transaction_id: invoice.id, value: chargeAmount, currency: 'THB', plan: selectedPlan.id, cycle });
   }
 
-  function renewNow() {
+  /** ต่ออายุทันที
+   *  🔴 **ของเดิมเป็นช่องโหว่ P1 (Codex · 25 ธ.ค. 2569)**: ปุ่มนี้เขียน `status:'paid'`
+   *     + ยืด `currentPeriodEnd` ลง `workspace_state` **ฝั่งเบราว์เซอร์ล้วน ๆ** ไม่ผ่าน checkout
+   *     และไม่ผ่านสลิป ⇒ กดกี่ครั้งก็ได้รอบบิลใหม่ฟรี (สมาชิกเขียนตารางนี้เองได้ · policy `wst_all`)
+   *     **ราก: เขียนไว้ตอนยังไม่มีช่องทางจ่ายจริงในแอป** — เป็นปุ่ม "บันทึกว่าโอนแล้ว" สมัยทำมือ
+   *     พอเปิด Stripe/SlipOK มันก็ยังอยู่ ⇒ ตระกูลเดียวกับ ledger #133 (ข้อสมมติที่หายไป)
+   *  ⇒ ออนไลน์: ส่งไป checkout จริง (หรือชี้ไปทางโอน+อัปสลิป ซึ่ง **เซิร์ฟเวอร์** เป็นคนเปิดแพ็ก)
+   *  ⇒ โหมดในเครื่อง (ไม่มี Supabase): ไม่มีเงินจริงและไม่มีฐานข้อมูล ⇒ ให้ยืดรอบในเครื่องได้เหมือนเดิม */
+  async function renewNow() {
+    if (isSupabaseEnabled) {
+      setRenewMsg(null);
+      if (PAYMENT.stripeLive) {
+        await payWithStripe(sub.plan, sub.billingCycle === 'yearly' ? 'yearly' : 'monthly');
+        return;
+      }
+      setRenewMsg('โอนเงินตามยอดแพ็กแล้วอัปสลิปในหน้านี้ — ระบบจะตรวจกับธนาคารแล้วต่ออายุให้ทันที');
+      return;
+    }
     const base =
       sub.currentPeriodEnd && daysLeft(sub.currentPeriodEnd) > 0
         ? sub.currentPeriodEnd
@@ -751,10 +769,11 @@ export default function Billing({ data, onUpdate, wsId, onServerSubscription }: 
               (dLeft !== null && dLeft <= 7) ||
               cancelPending ||
               sub.status === 'cancelled') && (
-              <button className="bill-renew-btn" onClick={renewNow}>
-                ต่ออายุทันที
+              <button className="bill-renew-btn" onClick={renewNow} disabled={payBusy}>
+                {payBusy ? 'กำลังเปิดหน้าชำระเงิน…' : 'ต่ออายุทันที'}
               </button>
             )}
+            {renewMsg && <div className="bill-renew-note">💡 {renewMsg}</div>}
             {sub.status !== 'cancelled' && !cancelPending && (
               <button className="bill-cancel-btn" onClick={cancelSub} disabled={cancelBusy}>
                 {cancelBusy ? 'กำลังยกเลิก…' : 'ยกเลิกแพ็ก'}
@@ -977,7 +996,7 @@ export default function Billing({ data, onUpdate, wsId, onServerSubscription }: 
             {isSupabaseEnabled && (PAYMENT.stripeLive || PAYMENT.stripePaymentLinkCard || PAYMENT.stripePaymentLinkPromptPay) && (
               <>
                 {PAYMENT.stripeLive ? (
-                  <button className="bill-xendit" onClick={payWithStripe} disabled={payBusy || !wsId}>
+                  <button className="bill-xendit" onClick={() => payWithStripe()} disabled={payBusy || !wsId}>
                     {payBusy ? 'กำลังเปิดหน้าชำระเงิน…' : '💳 จ่ายผ่าน Stripe — บัตรเครดิต/เดบิต · ตัดเงินอัตโนมัติทุกงวด'}
                   </button>
                 ) : PAYMENT.stripePaymentLinkCard && (

@@ -89,6 +89,34 @@ async function readFnError(error: unknown): Promise<VerifySlipResult | null> {
   return null;
 }
 
+/** หยุดการตัดเงินที่ **ผู้ให้บริการ** ก่อนทำอะไรที่ย้อนไม่ได้กับ workspace
+ *  🔴 ปิดช่องโหว่ P1 (Codex · 25 ธ.ค. 2569 · ตระกูลเดียวกับ ledger #141):
+ *     `deleteWorkspace()` ลบแถว `workspaces` ⇒ `workspace_state` หายตาม (cascade)
+ *     ⇒ `subscription.providerSubscriptionId` หายไปด้วย ⇒ **ไม่มีใครยกเลิกที่ Stripe ได้อีกเลย**
+ *     แต่ `mode:"subscription"` ของ Stripe ยังตัดเงินงวดถัดไปต่อ ⇒ เก็บเงินค่าของที่เข้าใช้ไม่ได้แล้ว
+ *  ⇒ `immediate: true` เพราะปลายทางกำลังจะหายไป — สิ้นรอบไม่มีความหมายอีกต่อไป
+ *  ⇒ คืน `cancelledAtProvider: true` แม้เขียนสถานะฝั่งเราล้มเหลว (ของที่เรารออยู่คือ "เงินหยุดแล้วไหม")
+ */
+export async function stopProviderBilling(
+  workspaceId: string,
+  opts: { immediate?: boolean } = {},
+): Promise<{ ok: boolean; reason: string; cancelledAtProvider: boolean }> {
+  if (!supabase) return { ok: true, reason: '', cancelledAtProvider: false };
+  const { data: res, error } = await supabase.functions.invoke('stripe-cancel-subscription', {
+    body: { workspaceId, immediate: opts.immediate === true },
+  });
+  const bag = (res ?? {}) as { ok?: boolean; reason?: string; cancelledAtProvider?: boolean };
+  if (bag.ok === true) return { ok: true, reason: '', cancelledAtProvider: bag.cancelledAtProvider === true };
+  // non-2xx ⇒ `res` เป็น null ⇒ เหตุผลอยู่ใน `error.context` (Response) เท่านั้น
+  const body = (await readFnError(error)) as
+    | { reason?: unknown; error?: unknown; cancelledAtProvider?: unknown }
+    | null;
+  const reason = String(bag.reason ?? body?.reason ?? body?.error ?? '') || 'cancel_failed';
+  const atProvider = bag.cancelledAtProvider === true || body?.cancelledAtProvider === true;
+  // เงินหยุดแล้วแต่เขียนสถานะของเราไม่ลง = ปลอดภัยพอที่จะไปต่อ (แถวกำลังจะถูกลบอยู่แล้ว)
+  return { ok: atProvider, reason: atProvider ? '' : reason, cancelledAtProvider: atProvider };
+}
+
 /** รหัสเหตุผลจากคำตอบ non-2xx ของ edge function ตัวไหนก็ได้ (คนละเรื่องกับสลิป)
  *  🔴 `supabase.functions.invoke` คืน `data = null` เมื่อสถานะไม่ใช่ 2xx ⇒ อ่าน `res?.error` ไม่เจออะไรเลย
  *     ⇒ หน้าจอที่พึ่งแต่ `res.error` จะตกไปใช้ข้อความกลาง ๆ ทั้งที่ปลายทางบอกเหตุผลมาแล้ว

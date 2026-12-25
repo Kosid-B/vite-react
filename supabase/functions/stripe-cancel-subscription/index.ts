@@ -52,9 +52,14 @@ Deno.serve(async (req) => {
   const { data: userData, error: authErr } = await admin.auth.getUser(jwt);
   if (authErr || !userData?.user) return json({ ok: false, reason: "unauthorized" }, 401);
 
-  let body: { workspaceId?: string };
+  let body: { workspaceId?: string; immediate?: boolean };
   try { body = await req.json(); } catch { return json({ ok: false, reason: "bad_json" }, 400); }
   const workspaceId = String(body.workspaceId ?? "");
+  // 🔴 `immediate` = ใช้ตอน **ลบเวิร์กสเปซ** เท่านั้น (Codex P1 · ตระกูลเดียวกับ ledger #141)
+  //    ลบแล้ว `providerSubscriptionId` หายไปพร้อมแถว ⇒ ไม่มีใครยกเลิกได้อีกเลย
+  //    ⇒ ที่นั่นต้องหยุด **ทันที** ไม่ใช่สิ้นรอบ — เก็บเงินต่อทั้งที่เข้าใช้ไม่ได้แล้ว = เก็บค่าของที่ไม่ได้ส่งมอบ
+  //    ปุ่ม "ยกเลิกแพ็ก" ปกติยังเป็น `cancel_at_period_end` เหมือนเดิม (ลูกค้าจ่ายรอบนี้ไปแล้ว)
+  const immediate = body.immediate === true;
   if (!workspaceId) return json({ ok: false, reason: "missing_workspace" }, 400);
 
   const { data: member } = await admin.from("workspace_members")
@@ -102,7 +107,8 @@ Deno.serve(async (req) => {
     }
 
     try {
-      await stripe.subscriptions.update(providerSubId, { cancel_at_period_end: true });
+      if (immediate) await stripe.subscriptions.cancel(providerSubId);
+      else await stripe.subscriptions.update(providerSubId, { cancel_at_period_end: true });
       cancelledAtProvider = true;
     } catch (e) {
       const msg = String((e as Error).message ?? "");

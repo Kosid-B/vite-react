@@ -33,8 +33,16 @@ describe('ยกเลิกแพ็กต้องถึงผู้ให้�
     const fn = read(FN);
     expect(fn).toMatch(/subscriptions\.update\(/);
     expect(fn).toMatch(/cancel_at_period_end:\s*true/);
-    expect(fn, 'ลบ subscription ทิ้งทันที = ริบสิทธิ์ที่ลูกค้าจ่ายเงินไปแล้ว')
-      .not.toMatch(/subscriptions\.(del|cancel)\(/);
+    expect(fn, 'ห้ามลบ subscription ทิ้ง — ลูกค้ายังมีสิทธิ์จนหมดรอบที่จ่ายไปแล้ว')
+      .not.toMatch(/subscriptions\.del\(/);
+    // 🔁 เดิมห้าม `cancel(` ทั้งไฟล์ · วันนี้มีทาง `immediate` สำหรับ "ลบเวิร์กสเปซ" ซึ่งปลายทางกำลังจะหาย
+    //    ⇒ ไม่ยกเลิกข้อห้าม แต่บังคับว่า **ทุกจุดที่เรียก cancel ต้องอยู่หลังด่าน `if (immediate)`**
+    const calls = [...fn.matchAll(/subscriptions\.cancel\(/g)].map(m => m.index ?? -1);
+    expect(calls.length, 'มีได้ทางเดียวเท่านั้น').toBeLessThanOrEqual(1);
+    for (const at of calls) {
+      expect(fn.slice(Math.max(0, at - 40), at), 'cancel ต้องถูกกั้นด้วย immediate เสมอ')
+        .toMatch(/if \(immediate\) await stripe\.$/);
+    }
   });
 
   it('🔑 ต้องตรวจสมาชิก workspace ก่อนยกเลิก', () => {
@@ -243,5 +251,45 @@ describe('ยกเลิกแพ็กต้องถึงผู้ให้�
     const txt = readFileSync(PAYMENTS, 'utf8');
     const seg = txt.slice(txt.indexOf('provider_id_missing'), txt.indexOf('provider_id_missing') + 400);
     expect(seg, 'ต้องบอกตรง ๆ ว่ายังตัดเงินอยู่ ไม่ใช่แค่ "ลองใหม่"').toMatch(/ยังทำงานอยู่|ยังถูกตัด/);
+  });
+
+  it('🔑 ปุ่ม "ต่ออายุทันที" ห้ามออกใบเสร็จ paid เองตอนออนไลน์', () => {
+    // 🔴 Codex P1 (26 ธ.ค. 2569): ของเดิมเขียน status:'paid' + ยืดวันครบรอบฝั่งเบราว์เซอร์ล้วน ๆ
+    //    ⇒ กดกี่ครั้งก็ได้รอบบิลใหม่ฟรี โดยไม่มีเงินเข้าเลยสักบาท
+    const billing = read(BILLING);
+    const start = billing.indexOf('async function renewNow');
+    expect(start, 'ไม่เจอ renewNow = ด่านนี้ไม่ได้ตรวจอะไรเลย').toBeGreaterThan(-1);
+    const body = billing.slice(start, billing.indexOf('\n  }', start));
+    const guard = body.indexOf('isSupabaseEnabled');
+    const paid = body.indexOf("status: 'paid'");
+    expect(guard, 'ต้องแยกทางออนไลน์ออกจากโหมดในเครื่อง').toBeGreaterThan(-1);
+    expect(paid, 'ยังมีการเขียนใบเสร็จในโหมดในเครื่องได้').toBeGreaterThan(-1);
+    expect(guard, 'ด่านต้องมาก่อนการเขียนใบเสร็จ ไม่งั้นออนไลน์ก็ยังได้รอบฟรี').toBeLessThan(paid);
+    expect(body, 'ออนไลน์ต้องส่งไปหน้าชำระเงินจริง').toMatch(/await payWithStripe\(sub\.plan/);
+    expect(body, 'ต้องออกจากฟังก์ชันก่อนถึงการเขียนใบเสร็จ').toMatch(/return;[\s\S]*status: 'paid'/);
+  });
+
+  it('🔑 ลบเวิร์กสเปซ = ต้องหยุดการตัดเงินก่อน และหยุดไม่ได้ต้องไม่ลบ', () => {
+    // 🔴 Codex P1 (26 ธ.ค. 2569): ทางลบ workspace เป็นคนละทางกับ delete-account
+    //    `deleteWorkspace()` ลบแถวตรงจากเบราว์เซอร์ ⇒ workspace_state (และ id ที่ใช้ยกเลิก) หายตาม
+    const team = read('src/pages/Team.tsx');
+    const stop = team.search(/stopProviderBilling\(activeWs, \{ immediate: true \}\)/);
+    const del = team.search(/deleteWorkspace\(activeWs\)/);
+    expect(stop, 'ต้องหยุดเงินที่ผู้ให้บริการก่อน').toBeGreaterThan(-1);
+    expect(del, 'ต้องยังลบเวิร์กสเปซอยู่').toBeGreaterThan(-1);
+    expect(stop, 'ลำดับสำคัญ: หยุดเงินก่อน แล้วค่อยลบ').toBeLessThan(del);
+    expect(team, 'fail-closed: หยุดไม่ได้ = ไม่ลบ').toMatch(/if \(!stop\.ok\)[\s\S]{0,400}return;/);
+    const p = read(PAYMENTS);
+    expect(p, 'ต้องมีประตูเดียวสำหรับสั่งหยุดเงิน').toMatch(/export async function stopProviderBilling\(/);
+    expect(p, 'เงินหยุดแล้วแต่เขียนสถานะไม่ลง = ไปต่อได้').toMatch(/cancelledAtProvider/);
+  });
+
+  it('🔑 ปลายทางยกเลิกต้องรองรับ immediate และต้องยกเลิกทันทีจริง', () => {
+    const fn = read(FN);
+    expect(fn).toMatch(/const immediate = body\.immediate === true;/);
+    expect(fn, 'immediate ต้องเรียก cancel ไม่ใช่ cancel_at_period_end')
+      .toMatch(/if \(immediate\) await stripe\.subscriptions\.cancel\(providerSubId\);/);
+    expect(fn, 'ทางปกติต้องยังเป็นสิ้นรอบ (ลูกค้าจ่ายรอบนี้ไปแล้ว)')
+      .toMatch(/else await stripe\.subscriptions\.update\(providerSubId, \{ cancel_at_period_end: true \}\)/);
   });
 });
