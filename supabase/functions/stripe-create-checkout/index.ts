@@ -16,9 +16,12 @@ const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const STRIPE_SECRET_KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
 const APP_ORIGIN = "https://ceoaithailand.org";
 
-// ราคาจริง (ฝั่ง server เท่านั้น) — รายปี = 10 เดือน
+// ราคาจริง (ฝั่ง server เท่านั้น) — รายปี = ราคารายเดือน × ANNUAL_MONTHS_CHARGED (= 11 เดือน)
+// 🔴 ต้องตรงกับ src/lib/access.ts (PLAN_PRICE_NUM + annualPrice) เสมอ — ด่าน:
+//    src/lib/__tests__/stripeServerPrices.test.ts อ่านไฟล์นี้ตัวจริงเทียบทีละแพ็ก
+//    (เคยค้างที่ 10 เดือน: หน้าเว็บแสดง ฿8,690 แต่เซิร์ฟเวอร์เรียกเก็บ ฿7,900 = เก็บขาดและกำไรหลุดเกณฑ์)
 const PRICE_MONTHLY: Record<string, number> = { starter: 790, growth: 1490, scale: 5900 };
-const PRICE_YEARLY: Record<string, number> = { starter: 7900, growth: 14900, scale: 59000 };
+const PRICE_YEARLY: Record<string, number> = { starter: 8690, growth: 16390, scale: 64900 };
 const PLAN_LABEL: Record<string, string> = { starter: "Starter", growth: "Growth", scale: "Scale" };
 
 const cors = {

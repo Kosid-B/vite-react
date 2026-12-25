@@ -34,9 +34,13 @@ const PLAN_LABEL: Record<string, string> = {
 };
 
 // เดาแพ็ก/รอบจากยอดเงิน (บาท) — fallback สำหรับ Payment Link แบบ static ที่ไม่มี metadata plan/cycle
-// (starter 790/7900 · growth 1490/14900 · scale 5900/59000 — ยอดไม่ชนกันแล้ว) · dynamic checkout ส่ง metadata.plan_id เสมอ
+// รายปี = ราคารายเดือน × ANNUAL_MONTHS_CHARGED (11 เดือน · src/lib/access.ts) ⇒ 8,690 / 16,390 / 64,900
+// 🔴 ยอดเก่า 7,900/14,900/59,000 (10 เดือน) คงไว้ด้วย เพราะลิงก์/ซับสคริปชันที่สร้างไว้ก่อนแก้ราคา
+//    ยังเรียกเก็บยอดเดิมอยู่ — ถอดออก = ลูกค้าจ่ายแล้วแพ็กไม่เปิด
+// ด่าน: src/lib/__tests__/stripeServerPrices.test.ts
 const PRICE_TO_PLAN: Record<number, { plan: string; cycle: string }> = {
   790: { plan: "starter", cycle: "monthly" }, 1490: { plan: "growth", cycle: "monthly" }, 5900: { plan: "scale", cycle: "monthly" },
+  8690: { plan: "starter", cycle: "yearly" }, 16390: { plan: "growth", cycle: "yearly" }, 64900: { plan: "scale", cycle: "yearly" },
   7900: { plan: "starter", cycle: "yearly" }, 14900: { plan: "growth", cycle: "yearly" }, 59000: { plan: "scale", cycle: "yearly" },
 };
 
