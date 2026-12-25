@@ -1,0 +1,98 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync, existsSync } from 'node:fs';
+
+/** 🔴 บั๊กที่ด่านนี้กัน (Codex P1 · 25 ธ.ค. 2569)
+ *  `stripe-create-checkout` สร้างเซสชัน `mode:"subscription"` = Stripe ตัดเงินทุกงวดเอง
+ *  แต่ปุ่ม "ยกเลิกแพ็ก" เดิมเขียนแค่ `{ status:'cancelled' }` ลง workspace_state
+ *  ⇒ ลูกค้าเห็นว่ายกเลิกแล้ว **แต่เงินยังถูกตัดต่อไปเรื่อย ๆ**
+ *  ⇒ เป็นความเสียหายที่ผู้ใช้มองไม่เห็นจนกว่าจะขึ้นบิลรอบถัดไป
+ *
+ *  ด่านนี้อ่าน **ไฟล์จริง** (ตัดคอมเมนต์ก่อนสแกน) เพราะเทสต์ที่ตรวจแต่ค่าคงที่
+ *  จับไม่ได้เลยว่า "โค้ดเรียกปลายทางจริงไหม"
+ */
+const strip = (src: string) =>
+  src.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+
+const read = (p: string) => strip(readFileSync(p, 'utf8'));
+
+const FN = 'supabase/functions/stripe-cancel-subscription/index.ts';
+const WEBHOOK = 'supabase/functions/stripe-webhook/index.ts';
+const SHARED = 'supabase/functions/_shared/subscription.ts';
+const BILLING = 'src/pages/Billing.tsx';
+const PAYMENTS = 'src/lib/payments.ts';
+
+describe('ยกเลิกแพ็กต้องถึงผู้ให้บริการจริง ไม่ใช่แค่เปลี่ยน JSON', () => {
+  it('🔑 ต้องมี edge function สำหรับยกเลิก และประกาศใน config.toml ว่าต้องล็อกอิน', () => {
+    expect(existsSync(FN), 'ไม่มีปลายทางยกเลิก = ปุ่มยกเลิกโกหกผู้ใช้').toBe(true);
+    const cfg = readFileSync('supabase/config.toml', 'utf8');
+    const block = cfg.slice(cfg.indexOf('[functions.stripe-cancel-subscription]'));
+    expect(block.slice(0, 120)).toMatch(/verify_jwt\s*=\s*true/);
+  });
+
+  it('🔑 ต้องยกเลิกแบบ "ใช้ได้จนหมดรอบ" ไม่ใช่ตัดสิทธิ์ทันที (ลูกค้าจ่ายรอบนี้ไปแล้ว)', () => {
+    const fn = read(FN);
+    expect(fn).toMatch(/subscriptions\.update\(/);
+    expect(fn).toMatch(/cancel_at_period_end:\s*true/);
+    expect(fn, 'ลบ subscription ทิ้งทันที = ริบสิทธิ์ที่ลูกค้าจ่ายเงินไปแล้ว')
+      .not.toMatch(/subscriptions\.(del|cancel)\(/);
+  });
+
+  it('🔑 ต้องตรวจสมาชิก workspace ก่อนยกเลิก', () => {
+    const fn = read(FN);
+    expect(fn).toMatch(/workspace_members/);
+    expect(fn).toMatch(/not_a_member/);
+  });
+
+  it('🔑 อ่าน workspace_state ล้ม ต้องหยุด ห้ามเขียนทับ (upsert ส่งทั้งก้อน = แทนที่)', () => {
+    const fn = read(FN);
+    expect(fn).toMatch(/selErr/);
+    expect(fn).toMatch(/if\s*\(\s*selErr\s*\)/);
+  });
+
+  it('🔑 fail-closed: จ่ายผ่าน Stripe แต่ไม่มี id ให้ยกเลิก = ต้องปฏิเสธ ห้ามบอกว่ายกเลิกแล้ว', () => {
+    const fn = read(FN);
+    expect(fn).toMatch(/provider_id_missing/);
+    const guard = fn.indexOf('provider_id_missing');
+    const update = fn.indexOf('subscriptions.update(');
+    expect(guard, 'ด่านต้องมาก่อนการเขียนสถานะ').toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(update);
+  });
+
+  it('🔑 ต้องตอบ "ของที่ฐานเก็บจริง" ไม่ใช่ก้อนในหน่วยความจำ (trigger ใส่ srvRev ตอนเขียน)', () => {
+    const fn = read(FN);
+    expect(fn).toMatch(/\.upsert\([\s\S]{0,400}?\.select\(/);
+    expect(fn, 'ตอบ nextState.subscription ตรง ๆ = client ได้ของที่ไม่มี srvRev')
+      .toMatch(/persisted\.subscription/);
+  });
+
+  it('🔑 webhook ต้องเก็บ id ของ subscription ไว้ ไม่งั้นยกเลิกแทนลูกค้าไม่ได้เลย', () => {
+    const w = read(WEBHOOK);
+    expect(w).toMatch(/providerSubscriptionId:/);
+    expect(w).toMatch(/provider:\s*"stripe"/);
+    const shared = read(SHARED);
+    expect(shared).toMatch(/providerSubscriptionId\?:\s*string/);
+  });
+
+  it('🔑 ปุ่มยกเลิกต้องเรียกปลายทางจริง และห้ามเขียน cancelled เองเมื่อปลายทางไม่สำเร็จ', () => {
+    const b = read(BILLING);
+    expect(b).toMatch(/cancelStripeSubscription\(/);
+    // 🔴 anchor ที่ "ตัวฟังก์ชัน cancelSub" เท่านั้น — ไฟล์นี้มี `if (!res.ok)` ของทางตรวจสลิปด้วย
+    //    (anchor กว้าง ๆ แล้วเจอของสาขาอื่น = ผลบวก/ลบปลอม)
+    const start = b.indexOf('async function cancelSub(');
+    expect(start, 'cancelSub ต้องเป็น async เพราะต้องรอปลายทางยืนยันก่อน').toBeGreaterThan(-1);
+    const body = b.slice(start, b.indexOf('\n  }', start));
+    expect(body).toMatch(/if\s*\(\s*!res\.ok\s*\)/);
+    const fail = body.slice(body.indexOf('if (!res.ok)'));
+    const failBranch = fail.slice(0, fail.indexOf('}') + 1);
+    expect(failBranch, 'สาขาที่ล้มเหลวต้องไม่เรียก onUpdate').not.toMatch(/onUpdate\(/);
+    expect(failBranch).toMatch(/setCancelErr\(/);
+  });
+
+  it('🔑 เหตุผลที่ยกเลิกไม่สำเร็จต้องเป็นภาษาคน ไม่ใช่รหัสดิบ และบอกว่าเงินยังถูกตัดอยู่', () => {
+    const p = read(PAYMENTS);
+    expect(p).toMatch(/cancelReasonText/);
+    const txt = readFileSync(PAYMENTS, 'utf8');
+    const seg = txt.slice(txt.indexOf('provider_id_missing'), txt.indexOf('provider_id_missing') + 400);
+    expect(seg, 'ต้องบอกตรง ๆ ว่ายังตัดเงินอยู่ ไม่ใช่แค่ "ลองใหม่"').toMatch(/ยังทำงานอยู่|ยังถูกตัด/);
+  });
+});

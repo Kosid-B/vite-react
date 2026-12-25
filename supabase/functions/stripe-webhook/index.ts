@@ -204,6 +204,10 @@ Deno.serve(async (req) => {
       xenditId: inv.id,                          // ใช้ invoice.id ของ Stripe เป็น idempotency key
       invoiceId: "inv-" + Date.now().toString(36),
       now: new Date(),
+      // 🔴 เก็บ id ของ subscription ไว้ ไม่งั้น "ปุ่มยกเลิก" ในแอปจะเปลี่ยนแค่ JSON
+      //    แล้ว Stripe ตัดเงินงวดถัดไปต่อ ทั้งที่หน้าจอบอกว่ายกเลิกแล้ว (Codex P1 · 25 ธ.ค. 2569)
+      providerSubscriptionId: typeof inv.subscription === "string" ? inv.subscription : undefined,
+      provider: "stripe",
     });
     if (alreadyProcessed) return new Response(JSON.stringify({ ok: true, dedup: true }), { status: 200, headers: { "content-type": "application/json" } });
 

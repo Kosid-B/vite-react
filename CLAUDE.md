@@ -163,7 +163,7 @@ format: article|short_video|checklist|interactive · source: website|saas · mod
    14 พ.ย. 2569 และ `archived_at` ถูกเซ็ต ⇒ ครบวงจรถึงขั้นเก็บคลัง · ที่ขาดคือ **ฝั่งเราไม่เคยยิง**
 🔴 **`consent: 'analytics_opt_in'` เป็นค่าคงที่บังคับในสคีมา** ⇒ ห้ามส่งถ้าผู้ใช้ไม่ได้ยินยอมจริง
    (ค่านั้นเป็นคำประกาศแทนผู้ใช้ · ส่งทั้งที่ไม่ยินยอม = โกหก + ผิด PDPA)
-🔴 **taxonomy เขาแคบ** (3×7×4) · event เรา 185 ชื่อ ⇒ แมปได้ 10 ทาง · **ที่แมปไม่ได้ ห้ามเดาให้ลงช่อง**
+🔴 **taxonomy เขาแคบ** (3×7×4) · event เรา 189 ชื่อ ⇒ แมปได้ 10 ทาง · **ที่แมปไม่ได้ ห้ามเดาให้ลงช่อง**
 🔧 **แก้ฝั่งเขาแล้ว** (เจ้าของสั่ง 20 พ.ย. 69): ขยาย CHECK `topic` 4 → 7 + function v4 (เฉพาะ z.enum)
    เพราะเสา `start`/`side-income`/`money` ของเขาเอง **วัดไม่ได้** และ `money` ตรงกับเครื่องคำนวณเราเป๊ะ
    🟡 ยังไม่เห็นโค้ด UI ของเขา ⇒ ไม่ยืนยันได้ว่า UI แสดงค่าใหม่อย่างไร (เป็นการเพิ่มค่า ไม่ควรพัง)
@@ -266,7 +266,7 @@ format: article|short_video|checklist|interactive · source: website|saas · mod
 
 🚰 **สายท่อข้อมูลออก — รูปแบบกลาง → แปลง → ห่อ → เก็บ → ส่ง** (20 พ.ย. 2569 · ADR-0003/0004/0005/0008)
 ```
-เหตุการณ์ในแอป (analytics.track · 185 ชื่อ · ไม่นับ __tests__)
+เหตุการณ์ในแอป (analytics.track · 189 ชื่อ · ไม่นับ __tests__)
  ⓪ รูปแบบกลาง src/lib/eventFormat.ts  CEF: {schema,name,occurredAt,source,session,context,props}
       · source 'browser'|'server' (เบราว์เซอร์อ้างเรื่องเงินไม่ได้) · ตารางแปลงคำศัพท์สองฝั่งอยู่ที่นี่
       · sinksFor(name) ตอบ "event นี้ไปถึงไหน" — **คำนวณจากโค้ดจริง** ไม่ใช่รายการที่ประกาศ
@@ -1303,6 +1303,23 @@ public.workspace_state    — AppData JSON per workspace (main store)
   🔑 **กฎที่เหลือไว้**: ตอบกลับจาก edge function ต้องเป็น "ของที่ฐานเก็บจริง" ไม่ใช่ "ของที่ตั้งใจจะเก็บ"
     ทุกครั้งที่มี trigger/default/คอลัมน์คำนวณเข้ามาเกี่ยวข้อง
   กลไก: `subscriptionServerOwned.test.ts` (13 · อ่านไฟล์ migration + `verify-slip` ตัวจริง · ยืนยันแดงจริง 6 แบบ)
+🔴 **ทางเงินออกก็ต้องถึงผู้ให้บริการจริง — ไม่ใช่แค่เปลี่ยน JSON** (ledger #133 · 25 ธ.ค. 69)
+  `stripe-create-checkout` สร้างเซสชัน **`mode:"subscription"`** ⇒ Stripe ตัดเงินเองทุกงวด
+  แต่ `Billing.cancelSub()` เดิมเขียนแค่ `{ autoRenew:false, status:'cancelled' }` ลง `workspace_state`
+  ⇒ 🔴 **ลูกค้าเห็นว่ายกเลิกแล้ว แต่เงินยังถูกตัดทุกเดือน** · `grep` ทั้งรีโปหา `cancel_at_period_end`/`billing_portal` = **0**
+  🔑 **ราก: โค้ดเดิมไม่ได้ผิด — ข้อสมมติที่มันยืนอยู่หายไป** (เขียนตอนจ่ายด้วยสลิป ซึ่งไม่มีการตัดอัตโนมัติ)
+    ⇒ เปิดการตัดอัตโนมัติเมื่อไร **ต้องไล่ดูทุกที่ที่เคยสมมติว่า "ไม่มีการตัดอัตโนมัติ"**
+  ⇒ กฎวันนี้: การยกเลิก/คืนเงิน/เปลี่ยนแพ็ก **ต้องสั่งที่ผู้ให้บริการก่อน แล้วค่อยเขียนสถานะของเรา**
+    · ใช้ `cancel_at_period_end: true` **ห้ามลบ subscription ทิ้ง** (ลูกค้าจ่ายรอบนี้ไปแล้ว ต้องได้ใช้จนหมดรอบ
+      · Stripe ยิง `customer.subscription.deleted` ตอนสิ้นรอบ ⇒ webhook ดาวน์เกรดเป็น free เอง)
+    · `invoice.paid` เก็บ `subscription.providerSubscriptionId` + `invoice.provider = 'stripe'` — **ไม่มี id = ยกเลิกแทนลูกค้าไม่ได้**
+    · **fail-closed**: จ่ายผ่าน Stripe แต่ไม่มี id ⇒ `provider_id_missing` + **ห้ามเขียนว่า cancelled**
+      ข้อความถึงผู้ใช้ต้องบอกว่า *"การตัดเงินยังทำงานอยู่"* (เงียบ = โกหกซ้ำรอบสอง)
+    · UI เปลี่ยนสถานะ **หลัง** `res.ok` เท่านั้น
+  🟡 **ยังไม่เคยทดสอบกับ Stripe จริง** (ต้องมีคนจ่ายก่อนถึงจะมี subscription ให้ยกเลิก)
+    ⇒ **ห้ามพูดว่า "ยกเลิกได้แล้ว"** · ที่พูดได้คือ "โค้ดมีแล้วและมีด่านเฝ้า"
+  กลไก: `subscriptionCancelContract.test.ts` (9 · อ่าน 5 ไฟล์จริง · ยืนยันแดงจริง 5 แบบ)
+
 public.app_admins         — system admins (support@b-tctraining.com)
 public.marketplace_skills — skill ที่ admin วางขาย (0006)
 public.skill_purchases    — บันทึกการซื้อ skill + pay_method (0007)
@@ -1341,6 +1358,7 @@ public.ai_topup           — Top-up packs: credits AI เพิ่มต่อ 
 | generate-badge | ❌ | ISO badge PNG (public GET) |
 | billing-cron | ❌ | ต่ออายุ/downgrade อัตโนมัติ (deployed prod v30) |
 | verify-slip | ✅ | ตรวจสลิปกับธนาคารจริงผ่าน SlipOK → เปิดแพ็ก server-side (deployed prod · LIVE) |
+| stripe-cancel-subscription | ✅ | ยกเลิกการต่ออายุ **ที่ฝั่ง Stripe** (`cancel_at_period_end`) — ใหม่ 25 ธ.ค. 69 · ดูกฎด้านล่าง |
 | promptpay-webhook | ❌ | รับ webhook จาก payment gateway |
 | hubspot-sync | ❌ | ซิงก์ platform_leads → HubSpot CRM (contacts upsert by email · cron · code-ready ยังไม่ deploy — รอ HUBSPOT_TOKEN) |
 | marketing-behavior-ingest | ✅ | รับ behavior event จากหน้าเว็บ → เขียนลง `marketing_os` (ย้ายมา 22 พ.ย. 69 · ADR-0011) · **ซอร์สอยู่ในรีโปแล้ว** `supabase/functions/marketing-behavior-ingest/` |

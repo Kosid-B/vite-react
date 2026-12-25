@@ -261,6 +261,50 @@ export async function verifyTopupSlip(input: { workspaceId: string; requestId: s
   return (data as VerifySlipResult) ?? { ok: false, reason: 'no_response' };
 }
 
+/** ยกเลิกการต่ออายุ — ต้องสั่งที่ Stripe ด้วย ไม่ใช่แค่เปลี่ยน JSON ของเรา
+ *  🔴 เดิม `Billing.cancelSub()` เขียนแค่ `status:'cancelled'` ฝั่ง client
+ *     แต่เซสชันเป็น `mode:"subscription"` ⇒ **Stripe ตัดเงินงวดถัดไปต่อ** ทั้งที่จอบอกว่ายกเลิกแล้ว
+ *     (Codex P1 · 25 ธ.ค. 2569) ⇒ ของจริงต้องผ่าน edge function ที่ถือ secret key
+ *  คืน `ok:false` = **ยังไม่ได้ยกเลิก** ⇒ UI ห้ามแสดงว่ายกเลิกสำเร็จ */
+export interface CancelSubResult {
+  ok: boolean;
+  reason?: string;
+  cancelledAtProvider?: boolean;
+  subscription?: unknown;
+}
+export async function cancelStripeSubscription(workspaceId: string): Promise<CancelSubResult> {
+  if (!isSupabaseEnabled || !supabase) return { ok: false, reason: 'offline' };
+  const { data, error } = await supabase.functions.invoke('stripe-cancel-subscription', {
+    body: { workspaceId },
+  });
+  if (error) {
+    const parsed = (await readFnError(error)) as CancelSubResult | null;
+    return parsed ?? { ok: false, reason: error.message || 'cancel_failed' };
+  }
+  return (data as CancelSubResult) ?? { ok: false, reason: 'no_response' };
+}
+
+/** ข้อความอธิบายเหตุที่ยกเลิกไม่สำเร็จ — ห้ามปล่อยให้ผู้ใช้เห็นรหัสดิบ */
+export function cancelReasonText(reason?: string): string {
+  switch (reason) {
+    case 'provider_id_missing':
+      return 'ระบบยังไม่มีรหัสการสมัครฝั่งผู้ให้บริการสำหรับบัญชีนี้ จึงยกเลิกแทนคุณไม่ได้ — ' +
+             'กรุณาติดต่อ support@b-tctraining.com เพื่อให้ทีมงานยกเลิกให้ (การตัดเงินยังทำงานอยู่จนกว่าจะยกเลิก)';
+    case 'gateway_not_configured':
+    case 'stripe_error':
+      return 'ติดต่อผู้ให้บริการชำระเงินไม่สำเร็จ ยังไม่ได้ยกเลิก — ลองใหม่อีกครั้ง หรือแจ้ง support@b-tctraining.com';
+    case 'save_failed':
+      return 'ยกเลิกกับผู้ให้บริการแล้ว แต่บันทึกสถานะในระบบไม่สำเร็จ — แจ้ง support@b-tctraining.com เพื่อตรวจซ้ำ';
+    case 'not_a_member':
+    case 'unauthorized':
+      return 'บัญชีนี้ไม่มีสิทธิ์ยกเลิกแพ็กของพื้นที่ทำงานนี้';
+    case 'offline':
+      return 'ใช้ได้เฉพาะโหมดออนไลน์ (ล็อกอิน)';
+    default:
+      return 'ยกเลิกไม่สำเร็จ ยังไม่มีการเปลี่ยนแปลง — ลองใหม่อีกครั้ง หรือแจ้ง support@b-tctraining.com';
+  }
+}
+
 /** สถิติ "เส้นทางรับเงินเคยถูกใช้จริงไหม" (แอดมิน) — ใช้กับ paymentReadiness()
  *  ⚠️ นับ verified จาก `verified_at` ที่ server เขียนหลัง SlipOK ผ่านเท่านั้น
  *     ห้ามนับจาก status='approved' เพราะแอดมินกดเองก็ได้ = ไม่ใช่หลักฐานว่าระบบตรวจทำงาน */
