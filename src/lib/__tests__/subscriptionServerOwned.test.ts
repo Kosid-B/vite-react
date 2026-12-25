@@ -45,7 +45,7 @@ describe('subscription เป็นของเซิร์ฟเวอร์ (m
   });
 
   it('🔑 ต้องกันค่าที่ไม่ใช่ตัวเลข — client ส่ง "abc" แล้วทั้ง transaction ล้มไม่ได้', () => {
-    expect(code).toMatch(/~\s*'\^\[0-9\]\+\$'/);
+    expect(code).toMatch(/~\s*'\^\[0-9\]\{1,15\}\$'/);
     // ห้าม cast ตรง ๆ โดยไม่ผ่านด่าน regex
     const rawCast = /->>\s*'srvRev'\s*\)?\s*::bigint/.test(code);
     expect(rawCast, 'cast srvRev ตรง ๆ = client ส่งค่าขยะมาแล้วเซฟไม่ได้ทั้งก้อน').toBe(false);
@@ -63,6 +63,22 @@ describe('subscription เป็นของเซิร์ฟเวอร์ (m
   it('🔑 ตัวนับขยับเฉพาะตอน subscription เปลี่ยนจริง — ไม่ใช่ทุกครั้งที่ service_role เขียน', () => {
     expect(code).toMatch(/is\s+distinct\s+from/i);
     expect(code).toMatch(/tg_op\s*=\s*'INSERT'/);
+  });
+
+  it('🔑 srvRev ต้องถูกจำกัดจำนวนหลัก — ตัวเลขล้วนที่ล้น bigint ทำให้เซฟไม่ได้ทั้งก้อน', () => {
+    // '9223372036854775808' ผ่าน /^[0-9]+$/ แต่ cast เป็น bigint ไม่ได้ ⇒ transaction ล้ม
+    expect(code).toMatch(/~\s*'\^\[0-9\]\{1,15\}\$'/);
+    expect(code, 'regex ที่ไม่จำกัดหลัก = เปิดทางให้ค่าล้น bigint').not.toMatch(/~\s*'\^\[0-9\]\+\$'/);
+  });
+
+  it('🔑 verify-slip ต้องอ่านกลับจากฐาน ไม่ใช่ตอบก้อนในหน่วยความจำ (srvRev มาจาก trigger)', () => {
+    const fn = readFileSync('supabase/functions/verify-slip/index.ts', 'utf8')
+      .replace(/^\s*\/\/.*$/gm, '');
+    // upsert ต้องพ่วง select เพื่อให้ได้แถวที่ trigger เขียน srvRev ลงไปแล้ว
+    expect(fn).toMatch(/\.upsert\([\s\S]{0,400}?\.select\(/);
+    // และห้ามตอบ subscription จาก state ที่ประกอบเอง
+    expect(fn, 'ตอบ state.subscription = client ได้ของที่ไม่มี srvRev')
+      .not.toMatch(/subscription:\s*state\.subscription/);
   });
 
   it('ต้องบอกทางย้อนกลับไว้ในไฟล์', () => {

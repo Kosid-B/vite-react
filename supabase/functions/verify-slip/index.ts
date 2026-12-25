@@ -245,8 +245,14 @@ Deno.serve(async (req) => {
   };
   state.appliedPaymentIds = applied.includes(submissionId) ? applied : [...applied, submissionId];
 
+  // 🔴 ต้อง `.select()` อ่านกลับ — ห้ามตอบ `state` ที่อยู่ในหน่วยความจำ (Codex P1 บน PR #524)
+  //    trigger `trg_guard_ws_subscription` เป็นคนใส่ `subscription.srvRev` ตอนเขียน
+  //    ⇒ ถ้าตอบก้อนในหน่วยความจำ client จะติดตั้ง subscription ที่ **ไม่มี srvRev**
+  //    ⇒ ทุกการแก้ subscription ของเซสชันนั้นต่อจากนี้ (กดยกเลิก · ต่ออายุ) จะถูกด่านคงของเดิมไว้
+  //      โดยที่ `wsSaveOk()` ยังรายงานว่าสำเร็จ = หายเงียบ **บนเส้นทางหลังจ่ายเงินสำเร็จพอดี**
   const save = await admin.from("workspace_state")
-    .upsert({ workspace_id: workspaceId, data: state, updated_at: now }, { onConflict: "workspace_id" });
+    .upsert({ workspace_id: workspaceId, data: state, updated_at: now }, { onConflict: "workspace_id" })
+    .select("data").single();
   if (save.error) {
     // 🔴 จุดที่เจ็บที่สุด: เงินเข้าแล้ว สลิปผ่านแล้ว แต่แพ็กไม่เปิด และลูกค้ากดซ้ำเองไม่ได้ (409)
     //    ⇒ ห้ามล้มเงียบ — ต้องมีคนเห็นและแก้มือได้ภายในวันเดียว
@@ -273,11 +279,14 @@ Deno.serve(async (req) => {
     adminPaidHtml(plan, paidAmount, cycle, workspaceId, user.email ?? null, senderName, transRef || ""),
   );
 
+  // ของที่ตอบกลับต้องเป็น "ของที่ฐานเก็บจริง" ไม่ใช่ของที่เราตั้งใจจะเก็บ
+  const saved = (save.data?.data ?? state) as Record<string, any>;
+  const savedSub = saved.subscription ?? state.subscription;
   return json({
     ok: true, plan, cycle,
-    currentPeriodEnd: state.subscription.currentPeriodEnd,
+    currentPeriodEnd: savedSub.currentPeriodEnd,
     paid: paidAmount, transRef,
-    subscription: state.subscription,
-    appliedPaymentIds: state.appliedPaymentIds,
+    subscription: savedSub,
+    appliedPaymentIds: saved.appliedPaymentIds ?? state.appliedPaymentIds,
   });
 });

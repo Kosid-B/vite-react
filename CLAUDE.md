@@ -1291,7 +1291,18 @@ public.workspace_state    — AppData JSON per workspace (main store)
       ⇒ `''::jsonb` = error ⇒ เขียน `workspace_state` ล้มทั้งก้อน ⇒ ต้องครอบ `nullif(…, '')` เสมอ
     ② ขยับตัวนับทุกครั้งที่ `service_role` เขียน = แท็บทุกตัวเก่าทันทีแม้ไม่เกี่ยวกับการจ่ายเงิน
       ⇒ ต้องขยับเฉพาะเมื่อ `subscription` **เปลี่ยนจริง** (`is distinct from`)
-  กลไก: `subscriptionServerOwned.test.ts` (11 · อ่านไฟล์ migration ตัวจริง · ยืนยันแดงจริง 4 แบบ)
+  🔴 **อีกสองด่านแบบเดียวกัน — Codex จับได้บน PR #524 เอง (ปิดแล้วทั้งคู่)**
+    ③ `^[0-9]+$` ยอม `'9223372036854775808'` ซึ่ง **ล้น bigint** ⇒ cast ระเบิด ⇒ เซฟล้มทั้งก้อน
+      และถ้าค่าสูงสุดถูกเก็บได้สำเร็จ ทุกการเขียนของ `service_role` จะล้มที่ `+1` **ตลอดไป**
+      ⇒ จำกัด `^[0-9]{1,15}$` (เหลือที่ให้ +1 มหาศาล · ของจริงขยับทีละ 1)
+    ④ 🔴 `verify-slip` ตอบ `state.subscription` **ที่ประกอบในหน่วยความจำ** ซึ่งยังไม่มี `srvRev`
+      (trigger เป็นคนใส่ตอนเขียน) ⇒ `Billing.tsx` ติดตั้งของที่ไม่มีตัวนับ ⇒ การแก้ subscription
+      ครั้งถัดไปของเซสชันนั้นถูกคงของเดิมไว้เงียบ ๆ — **บนเส้นทางหลังจ่ายเงินสำเร็จพอดี**
+      ⇒ `upsert(...).select("data").single()` แล้วตอบ **แถวที่ฐานเก็บจริง**
+      ⇒ ข้อจำกัดด้านบนเหลือเฉพาะแท็บอื่นที่เปิดค้างไว้ ไม่ใช่แท็บที่เพิ่งจ่ายเงิน
+  🔑 **กฎที่เหลือไว้**: ตอบกลับจาก edge function ต้องเป็น "ของที่ฐานเก็บจริง" ไม่ใช่ "ของที่ตั้งใจจะเก็บ"
+    ทุกครั้งที่มี trigger/default/คอลัมน์คำนวณเข้ามาเกี่ยวข้อง
+  กลไก: `subscriptionServerOwned.test.ts` (13 · อ่านไฟล์ migration + `verify-slip` ตัวจริง · ยืนยันแดงจริง 6 แบบ)
 public.app_admins         — system admins (support@b-tctraining.com)
 public.marketplace_skills — skill ที่ admin วางขาย (0006)
 public.skill_purchases    — บันทึกการซื้อ skill + pay_method (0007)
