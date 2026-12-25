@@ -1318,7 +1318,14 @@ public.workspace_state    — AppData JSON per workspace (main store)
     · UI เปลี่ยนสถานะ **หลัง** `res.ok` เท่านั้น
   🟡 **ยังไม่เคยทดสอบกับ Stripe จริง** (ต้องมีคนจ่ายก่อนถึงจะมี subscription ให้ยกเลิก)
     ⇒ **ห้ามพูดว่า "ยกเลิกได้แล้ว"** · ที่พูดได้คือ "โค้ดมีแล้วและมีด่านเฝ้า"
-  กลไก: `subscriptionCancelContract.test.ts` (9 · อ่าน 5 ไฟล์จริง · ยืนยันแดงจริง 5 แบบ)
+  🔴 **และปลายทางยกเลิกเองก็เปิดรูใหม่ 2 รู — ปิดแล้ว (ledger #134)**
+    ① `providerSubscriptionId` อยู่ใน `workspace_state` ที่ **สมาชิกเขียนเองได้** ⇒ ใส่ id ของ workspace อื่น
+      = ยกเลิกแพ็กที่คนอื่นจ่ายเงิน ⇒ ต้อง `subscriptions.retrieve()` **ก่อน** `update()` แล้วเทียบ
+      `metadata.workspace_id` · ไม่ตรงหรือไม่มี metadata = `subscription_owner_mismatch` (fail-closed)
+    ② `upsert` ก้อนที่อ่านไว้ก่อนยิง Stripe = ทับงานที่เพื่อนร่วมทีมเซฟระหว่างนั้น ⇒ compare-and-set
+      บน `data->>rev` + อ่านใหม่แล้วลองซ้ำ · เขียนไม่ลงแต่ Stripe หยุดแล้ว = `save_conflict`
+      และข้อความต้องขึ้นต้นว่า **"หยุดการตัดเงิน...แล้ว"** (ปล่อยให้เข้าใจว่ายังถูกตัด = โกหกกลับทาง)
+  กลไก: `subscriptionCancelContract.test.ts` (11 · อ่าน 6 ไฟล์จริง · ยืนยันแดงจริง 9 แบบ)
 
 public.app_admins         — system admins (support@b-tctraining.com)
 public.marketplace_skills — skill ที่ admin วางขาย (0006)

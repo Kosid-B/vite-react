@@ -294,7 +294,12 @@ export function cancelReasonText(reason?: string): string {
     case 'stripe_error':
       return 'ติดต่อผู้ให้บริการชำระเงินไม่สำเร็จ ยังไม่ได้ยกเลิก — ลองใหม่อีกครั้ง หรือแจ้ง support@b-tctraining.com';
     case 'save_failed':
-      return 'ยกเลิกกับผู้ให้บริการแล้ว แต่บันทึกสถานะในระบบไม่สำเร็จ — แจ้ง support@b-tctraining.com เพื่อตรวจซ้ำ';
+    case 'save_conflict':
+      return 'หยุดการตัดเงินกับผู้ให้บริการเรียบร้อยแล้ว แต่บันทึกสถานะในระบบไม่สำเร็จ ' +
+             '(อาจมีคนในทีมแก้ข้อมูลพร้อมกัน) — รีเฟรชหน้านี้ แล้วถ้าสถานะยังไม่เปลี่ยน แจ้ง support@b-tctraining.com';
+    case 'subscription_owner_mismatch':
+      return 'รหัสการสมัครที่บันทึกไว้ไม่ตรงกับพื้นที่ทำงานนี้ จึงไม่ยกเลิกให้เพื่อความปลอดภัย — ' +
+             'แจ้ง support@b-tctraining.com (การตัดเงินยังทำงานอยู่)';
     case 'not_a_member':
     case 'unauthorized':
       return 'บัญชีนี้ไม่มีสิทธิ์ยกเลิกแพ็กของพื้นที่ทำงานนี้';

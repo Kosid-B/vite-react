@@ -60,9 +60,46 @@ describe('ยกเลิกแพ็กต้องถึงผู้ให้�
 
   it('🔑 ต้องตอบ "ของที่ฐานเก็บจริง" ไม่ใช่ก้อนในหน่วยความจำ (trigger ใส่ srvRev ตอนเขียน)', () => {
     const fn = read(FN);
-    expect(fn).toMatch(/\.upsert\([\s\S]{0,400}?\.select\(/);
+    expect(fn).toMatch(/\.(update|insert)\([\s\S]{0,400}?\.select\(/);
     expect(fn, 'ตอบ nextState.subscription ตรง ๆ = client ได้ของที่ไม่มี srvRev')
       .toMatch(/persisted\.subscription/);
+  });
+
+  /** 🔴 Codex P1 บน PR #525 เอง — `providerSubscriptionId` อยู่ใน `workspace_state`
+   *  ซึ่ง **สมาชิกเขียนเองได้** (`ws_save_state` รับ data ทั้งก้อน)
+   *  ⇒ ใส่ id ของ workspace อื่น แล้วกดยกเลิก = ยกเลิกแพ็กที่คนอื่นจ่ายเงิน
+   *    ด้วยคีย์ระดับบัญชีของเราเอง · ด่านสมาชิกข้างบนกันไม่ได้ เพราะเขาเป็นสมาชิกของ ws ตัวเอง */
+  it('🔑 ต้องถามเจ้าของจาก Stripe ก่อนยกเลิก ห้ามเชื่อ id ที่สมาชิกเขียนลงฐานเอง', () => {
+    const fn = read(FN);
+    const atRetrieve = fn.indexOf('subscriptions.retrieve(');
+    const atUpdate = fn.indexOf('subscriptions.update(');
+    expect(atRetrieve, 'ไม่ได้อ่านของจริงจาก Stripe = เชื่อ id ที่ผู้ใช้ยัดเข้ามา').toBeGreaterThan(-1);
+    expect(atUpdate, 'ต้องยังมีการสั่งยกเลิกจริง').toBeGreaterThan(-1);
+    expect(atRetrieve, 'ตรวจเจ้าของหลังสั่งยกเลิก = สายเกินไป').toBeLessThan(atUpdate);
+    // เทียบกับ metadata ที่ checkout ติดมาให้ (`subscription_data.metadata.workspace_id`)
+    expect(fn).toMatch(/workspace_id/);
+    expect(fn).toMatch(/subscription_owner_mismatch/);
+    const checkout = read('supabase/functions/stripe-create-checkout/index.ts');
+    expect(checkout, 'ถ้า checkout ไม่ติด metadata ไปกับ subscription จะไม่มีอะไรให้เทียบเจ้าของ')
+      .toMatch(/subscription_data:\s*\{\s*metadata/);
+  });
+
+  /** 🔴 Codex P1 ข้อสอง — `upsert` ส่ง data ทั้งก้อนที่อ่านไว้ **ก่อน** ยิง Stripe
+   *  ⇒ ระหว่างรอปลายทาง เพื่อนร่วมทีมเซฟงานลงไป แล้วเราทับหายทั้งก้อน (รวม `rev` ที่เก่ากว่า)
+   *  ⇒ ต้องเขียนแบบ compare-and-set บน `rev` ตัวเดียวกับที่ rpc `ws_save_state` ใช้ */
+  it('🔑 ห้ามทับงานที่คนอื่นเซฟระหว่างรอ Stripe — ต้อง compare-and-set บน rev', () => {
+    const fn = read(FN);
+    expect(fn, 'upsert ก้อนที่อ่านไว้ก่อนยิง Stripe = ทับงานที่เพิ่งเซฟ')
+      .not.toMatch(/\.upsert\(/);
+    expect(fn, 'ต้องผูกการเขียนกับ rev ที่อ่านมา ไม่งั้นไม่รู้ว่ามีคนแทรก')
+      .toMatch(/data->>?rev/);
+    expect(fn, 'ชนกันแล้วต้องอ่านใหม่แล้วลองซ้ำ ไม่ใช่ยอมแพ้ทันที').toMatch(/SAVE_ATTEMPTS/);
+    expect(fn, 'ยกเลิกที่ Stripe สำเร็จแล้วเขียนไม่ลง ต้องบอกผู้ใช้ว่าเงินหยุดแล้ว')
+      .toMatch(/save_conflict/);
+    const payments = read(PAYMENTS);
+    expect(payments).toMatch(/save_conflict/);
+    expect(payments, 'ต้องบอกว่าหยุดตัดเงินแล้ว ไม่ใช่ให้เข้าใจว่ายังถูกตัดอยู่')
+      .toMatch(/save_conflict'[\s\S]{0,200}?หยุดการตัดเงิน/);
   });
 
   it('🔑 webhook ต้องเก็บ id ของ subscription ไว้ ไม่งั้นยกเลิกแทนลูกค้าไม่ได้เลย', () => {
