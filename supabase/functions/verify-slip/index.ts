@@ -235,7 +235,10 @@ Deno.serve(async (req) => {
     // 🔴 จุดที่เจ็บที่สุด: เงินเข้าแล้ว สลิปผ่านแล้ว แต่แพ็กไม่เปิด และลูกค้ากดซ้ำเองไม่ได้ (409)
     //    ⇒ ห้ามล้มเงียบ — ต้องมีคนเห็นและแก้มือได้ภายในวันเดียว
     console.error(`activation_failed ${workspaceId} sub=${submissionId}: ${save.error.message}`);
-    sendMail(
+    // 🔴 **ต้อง await** — ไม่ใช่ fire-and-forget เหมือนอีเมลแจ้งการจ่ายสำเร็จ
+    //    ตอบ 500 แล้ว runtime ปิดตัวได้ทันที ⇒ อีเมลที่ยังส่งไม่เสร็จหายไปเงียบ ๆ
+    //    และนี่คืออีเมลฉบับเดียวที่ทำให้มีคนรู้ว่าต้องเปิดแพ็กให้ลูกค้าด้วยมือ
+    await sendMail(
       ADMIN_EMAIL,
       `[CEO AI] 🚨 จ่ายเงินสำเร็จแต่เปิดแพ็กไม่ได้ — ${plan}/${cycle} — ${workspaceId.slice(0, 8)}`,
       `<div style="font-family:sans-serif"><h2 style="color:#ef4444">ต้องเปิดแพ็กให้ด้วยมือ</h2>

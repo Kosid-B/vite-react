@@ -61,6 +61,8 @@ describe('verify-slip: ห้ามให้สิ่งที่ลูกค้
     expect(i).toBeGreaterThan(-1);
     const branch = body.slice(body.indexOf('if (save.error)'), body.indexOf('appliedPaymentIds', i) + 1 || undefined);
     expect(branch, 'ต้องส่งอีเมลหาแอดมินในสาขานี้').toContain('sendMail(');
+    // ตอบ 500 แล้ว runtime ปิดได้ทันที ⇒ fire-and-forget = อีเมลหาย = ไม่มีใครรู้ว่าต้องเปิดแพ็กให้
+    expect(branch, 'ต้อง await อีเมลฉบับนี้ ห้าม fire-and-forget').toContain('await sendMail(');
     expect(branch).toContain('ADMIN_EMAIL');
     expect(branch, 'ต้อง log ไว้ใน edge logs ด้วย').toContain('console.error');
     expect(branch).toMatch(/activation_failed[\s\S]*500/);
