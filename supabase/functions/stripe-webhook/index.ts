@@ -124,6 +124,19 @@ Deno.serve(async (req) => {
     const workspaceId = s.client_reference_id ?? (s.metadata?.workspace_id ?? "");
     if (!workspaceId) return new Response("missing_ref", { status: 200 });
 
+    // 🔴 **subscription mode = ปล่อยให้ `invoice.paid` จัดการตัวเดียว** (Codex P2 · 25 ธ.ค. 2569)
+    //    `stripe-create-checkout` สร้างเซสชัน mode "subscription" ⇒ การจ่ายครั้งแรกยิง **สอง event**
+    //    และสองสาขานี้ใช้ idempotency key คนละตัว (session.id กับ invoice.id)
+    //    ⇒ `applyPaidInvoice` นับเป็นการจ่ายสองครั้ง = ใบเสร็จซ้ำ ยอดรวมเป็นสองเท่า + ต่ออายุเกินหนึ่งงวด
+    //    ⚠️ ปลอดภัยเพราะ `subscription_data.metadata` ติดไปกับ subscription ⇒ `invoice.paid` อ่าน
+    //       workspace_id/plan/cycle ได้ทุกงวด (สาขานั้น retrieve subscription เป็นทางสำรองอีกชั้น)
+    //    ⚠️ แปลว่า **Payment Link แบบ subscription จะไม่เปิดแพ็ก** เพราะไม่มี metadata ชุดนั้น
+    //       — ยอมรับได้ เพราะลิงก์ราคาตายตัวถูกถอดออกแล้ว (`stripePaymentLinks.test.ts` เฝ้าอยู่)
+    //       ถ้าจะกลับมาใช้ลิงก์อีก ต้องตั้ง metadata ฝั่ง Stripe ให้ครบก่อน
+    if (s.mode === "subscription") {
+      return new Response(JSON.stringify({ ok: true, deferred_to: "invoice.paid" }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+
     const amount = Math.round((s.amount_total ?? 0) / 100); // สตางค์ → บาท
     // แพ็ก/รอบ: ใช้ metadata ถ้ามี (dynamic) ไม่งั้นเดาจากยอด (static link)
     const guess = PRICE_TO_PLAN[amount];
@@ -215,7 +228,13 @@ Deno.serve(async (req) => {
     const workspaceId = meta.workspace_id ?? "";
     if (!workspaceId) return new Response("missing_ref", { status: 200 });
 
-    const { data: row } = await admin.from("workspace_state").select("data").eq("workspace_id", workspaceId).maybeSingle();
+    // 🔴 เช็ก error ของการอ่านด้วย (Codex P1) — ปล่อยทิ้ง = state เป็น {} ⇒ `nextState` ที่ spread จากมัน
+    //    ทับข้อมูลธุรกิจของลูกค้าหายทั้งก้อน · ตอบ 500 ให้ Stripe ส่งซ้ำ ดีกว่าเขียนทับ
+    const { data: row, error: readErr } = await admin.from("workspace_state").select("data").eq("workspace_id", workspaceId).maybeSingle();
+    if (readErr) {
+      console.error(`downgrade_failed ${workspaceId}: read ${readErr.message}`);
+      return new Response(JSON.stringify({ ok: false, reason: "downgrade_failed" }), { status: 500, headers: { "content-type": "application/json" } });
+    }
     const state = ((row as { data?: Record<string, unknown> } | null)?.data ?? {}) as Record<string, unknown>;
     const sub = (state.subscription ?? {}) as Record<string, unknown>;
     if (sub.plan === "free" || sub.status === "canceled") return new Response(JSON.stringify({ ok: true, noop: true }), { status: 200, headers: { "content-type": "application/json" } });

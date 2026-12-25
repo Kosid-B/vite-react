@@ -57,9 +57,10 @@ describe('verify-slip: ห้ามให้สิ่งที่ลูกค้
   });
 
   it('เปิดแพ็กไม่สำเร็จ ต้องตอบ 500 และแจ้งแอดมิน (ห้ามล้มเงียบ)', () => {
-    const i = body.indexOf('activation_failed');
-    expect(i).toBeGreaterThan(-1);
-    const branch = body.slice(body.indexOf('if (save.error)'), body.indexOf('appliedPaymentIds', i) + 1 || undefined);
+    const start = body.indexOf('if (save.error)');
+    expect(start, 'ไม่พบสาขาเขียนฐานล้ม').toBeGreaterThan(-1);
+    expect(body.indexOf('activation_failed', start), 'สาขานี้ต้องคืน reason activation_failed').toBeGreaterThan(-1);
+    const branch = body.slice(start, body.indexOf('appliedPaymentIds', start) + 1 || undefined);
     expect(branch, 'ต้องส่งอีเมลหาแอดมินในสาขานี้').toContain('sendMail(');
     // ตอบ 500 แล้ว runtime ปิดได้ทันที ⇒ fire-and-forget = อีเมลหาย = ไม่มีใครรู้ว่าต้องเปิดแพ็กให้
     expect(branch, 'ต้อง await อีเมลฉบับนี้ ห้าม fire-and-forget').toContain('await sendMail(');
@@ -84,5 +85,61 @@ describe('stripe-webhook: ยกเลิกแล้วเขียนไม่
   it('การตอบ 500 ต้องอยู่ก่อนการส่งอีเมลแจ้งยกเลิก (ห้ามบอกลูกค้าว่ายกเลิกแล้วทั้งที่ยังไม่ได้เขียน)', () => {
     const branch = body.slice(body.indexOf('customer.subscription.deleted'));
     expect(branch.indexOf('status: 500')).toBeLessThan(branch.indexOf('ถูกยกเลิกแล้ว'));
+  });
+});
+
+// 🔴 บทเรียน 25 ธ.ค. 2569 (Codex P1 บน `5844beb` — โค้ดที่ขึ้น production ไปแล้ว):
+//    `upsert` ส่ง `data` ทั้งก้อน = **แทนที่ ไม่ใช่ merge** ⇒ ถ้าอ่านของเดิมไม่สำเร็จแล้วปล่อย error ทิ้ง
+//    ของที่เขียนทับลงไปคือ state ที่สร้างจาก `{}` ⇒ **ข้อมูลธุรกิจของลูกค้าหายทั้งก้อน**
+//    ⇒ ทุกที่ที่อ่าน `workspace_state` เพื่อเอาไปเขียนทับ **ต้องเช็ก error ของการอ่านก่อนเสมอ**
+describe('อ่าน workspace_state ไม่สำเร็จ = ห้ามเขียนทับ', () => {
+  it('verify-slip เช็ก error ของการอ่าน แล้วหยุดก่อนถึง upsert', () => {
+    const body = code(SLIP);
+    const read = body.match(/const\s*\{[^}]*\}\s*=\s*await admin\.from\("workspace_state"\)[\s\S]{0,120}?maybeSingle\(\);/);
+    expect(read, 'ไม่พบการอ่าน workspace_state ใน verify-slip').toBeTruthy();
+    expect(read![0], 'ต้องรับ error ของการอ่านมาตรวจ ไม่ใช่รับแต่ data').toMatch(/error:\s*wsErr/);
+    const after = body.slice(body.indexOf(read![0]) + read![0].length);
+    const guard = after.indexOf('if (wsErr)');
+    const write = after.indexOf('.upsert(');
+    expect(guard, 'ต้องมีด่านตรวจ wsErr').toBeGreaterThan(-1);
+    expect(guard, 'ด่านต้องอยู่ก่อน upsert').toBeLessThan(write);
+    const branch = after.slice(guard, write);
+    expect(branch, 'เงินเข้าแล้วแต่เปิดแพ็กไม่ได้ ⇒ ต้องแจ้งแอดมินแบบ await').toContain('await sendMail(');
+    expect(branch).toMatch(/activation_failed[\s\S]*500/);
+  });
+
+  it('stripe-webhook สาขายกเลิก เช็ก error ของการอ่าน แล้วตอบ 500', () => {
+    const body = code(WEBHOOK);
+    const branch = body.slice(body.indexOf('customer.subscription.deleted'));
+    const read = branch.match(/const\s*\{[^}]*\}\s*=\s*await admin\.from\("workspace_state"\)[\s\S]{0,160}?maybeSingle\(\);/);
+    expect(read, 'ไม่พบการอ่าน workspace_state ในสาขายกเลิก').toBeTruthy();
+    expect(read![0], 'ต้องรับ error ของการอ่านมาตรวจ').toMatch(/error:\s*readErr/);
+    const after = branch.slice(branch.indexOf(read![0]) + read![0].length);
+    expect(after.indexOf('if (readErr)'), 'ต้องมีด่านตรวจ readErr').toBeGreaterThan(-1);
+    expect(after.indexOf('if (readErr)')).toBeLessThan(after.indexOf('.upsert('));
+  });
+});
+
+// 🔴 การจ่ายครั้งแรกของ subscription ยิง **สอง event** (checkout.session.completed + invoice.paid)
+//    สองสาขาใช้ idempotency key คนละตัว ⇒ `applyPaidInvoice` นับเป็นสองการจ่าย
+//    ⇒ ใบเสร็จซ้ำ · ยอดรวมเป็นสองเท่า · ต่ออายุเกินหนึ่งงวด · GA4 purchase สองรายการ
+describe('การจ่าย subscription ต้องถูกนับที่เดียว', () => {
+  const body = code(WEBHOOK);
+
+  it('สาขา checkout.session.completed ปล่อย subscription mode ให้ invoice.paid', () => {
+    const i = body.indexOf('checkout.session.completed');
+    expect(i).toBeGreaterThan(-1);
+    const branch = body.slice(i, body.indexOf('if (event.type === "invoice.paid")'));
+    const guard = branch.search(/if\s*\(s\.mode\s*===\s*"subscription"\)/);
+    expect(guard, 'ต้องมีด่านแยก subscription mode ออก').toBeGreaterThan(-1);
+    expect(guard, 'ด่านต้องอยู่ก่อนการบันทึกการจ่าย').toBeLessThan(branch.indexOf('applyPaidInvoice'));
+    expect(branch.slice(guard, branch.indexOf('applyPaidInvoice'))).toContain('deferred_to');
+  });
+
+  it('สองสาขายังใช้คนละ idempotency key (เหตุผลที่ต้องมีด่าน — ห้ามลบเทสต์นี้ทิ้งเฉย ๆ)', () => {
+    const checkout = body.slice(body.indexOf('checkout.session.completed'), body.indexOf('if (event.type === "invoice.paid")'));
+    const invoice = body.slice(body.indexOf('if (event.type === "invoice.paid")'));
+    expect(checkout).toMatch(/xenditId:\s*s\.id/);
+    expect(invoice).toMatch(/xenditId:\s*inv\.id/);
   });
 });
