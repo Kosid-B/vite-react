@@ -14,7 +14,8 @@ import FoundingBanner from '../components/FoundingBanner';
 import { PLAN_COST as COST, BLENDED_CALL_THB } from '../lib/planCost';
 import { isSupabaseEnabled, supabase } from '../lib/supabase';
 import { submitPaymentSlip, listMyPayments, verifySlip, slipReasonText, submitTopupRequest,
-  submitTopupSlip, verifyTopupSlip, submitTokenTopupRequest } from '../lib/payments';
+  submitTopupSlip, verifyTopupSlip, submitTokenTopupRequest, cancelStripeSubscription,
+  cancelReasonText } from '../lib/payments';
 import { track } from '../lib/analytics';
 import ExpertEdge from '../components/ExpertEdge';
 
@@ -39,6 +40,8 @@ interface Props {
   data: AppData;
   onUpdate: (data: AppData) => void;
   wsId?: string | null;
+  /** ติดตั้งสถานะแพ็กที่เซิร์ฟเวอร์ยืนยันแล้ว ลงบนข้อมูลล่าสุดของ workspace นั้น (false = เขียนไม่ได้) */
+  onServerSubscription?: (ws: string, sub: AppData['subscription']) => boolean;
 }
 
 interface Plan {
@@ -128,7 +131,7 @@ const YEARLY_PRICE: Record<PlanId, number> = {
   growth: annualPrice('growth'), scale: annualPrice('scale'),
 };
 
-export default function Billing({ data, onUpdate, wsId }: Props) {
+export default function Billing({ data, onUpdate, wsId, onServerSubscription }: Props) {
   // PLG: usage meter + referral link
   const [refCopied, setRefCopied] = useState(false);
   // usage: ใช้ค่าจริงจาก server (นับต่อ workspace + รวม top-up) ถ้าออนไลน์ · fallback localStorage
@@ -157,6 +160,8 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
   const priceFor = (id: PlanId) => cycle === 'yearly' ? YEARLY_PRICE[id] : (PLANS.find(p => p.id === id)?.price ?? 0);
   const [selected, setSelected] = useState<PlanId>(sub.plan === 'free' && sub.status !== 'trial' ? 'growth' : sub.plan);
   const [copied, setCopied] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelErr, setCancelErr] = useState<string | null>(null);
   const [invoiceModal, setInvoiceModal] = useState<Invoice | null>(null);
   const [showCost, setShowCost] = useState(false);
   const [topupPack, setTopupPack] = useState<TopupPack | null>(null); // แพ็ก top-up ที่เลือกซื้อ
@@ -432,9 +437,46 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
     });
   }
 
-  function cancelSub() {
+  /** ยกเลิกการต่ออายุ
+   *  🔴 เดิมเขียนแค่ JSON ฝั่ง client — แต่ `stripe-create-checkout` สร้างเซสชัน `mode:"subscription"`
+   *     ⇒ **Stripe ตัดเงินงวดถัดไปต่อ** ทั้งที่หน้าจอบอกว่ายกเลิกแล้ว (Codex P1 · 25 ธ.ค. 2569)
+   *  ⇒ ออนไลน์: ให้เซิร์ฟเวอร์สั่งยกเลิกที่ผู้ให้บริการก่อน **แล้วค่อย** เปลี่ยนสถานะในแอป
+   *     (เซิร์ฟเวอร์เป็นคนเขียน `workspace_state` เอง ⇒ ที่นี่แค่สะท้อนของที่ฐานเก็บจริงกลับมา)
+   *  ⇒ ออฟไลน์/โหมด local: ไม่มีการตัดเงินอัตโนมัติอยู่แล้ว ⇒ เปลี่ยนสถานะในเครื่องได้ตรง ๆ
+   */
+  async function cancelSub() {
     if (!window.confirm('ยกเลิกการต่ออายุอัตโนมัติ? แพ็กจะใช้ได้จนถึงวันครบรอบบิลปัจจุบัน')) return;
-    onUpdate({ ...data, subscription: { ...sub, autoRenew: false, status: 'cancelled' } });
+    setCancelErr(null);
+
+    if (!isSupabaseEnabled || !wsId) {
+      onUpdate({ ...data, subscription: { ...sub, autoRenew: false, status: 'cancelled' } });
+      return;
+    }
+
+    setCancelBusy(true);
+    try {
+      const res = await cancelStripeSubscription(wsId);
+      if (!res.ok) {
+        // ❗ ห้ามเปลี่ยนสถานะเป็น 'cancelled' เมื่อปลายทางยังไม่ได้ยกเลิก — เงินจะยังถูกตัด
+        setCancelErr(cancelReasonText(res.reason));
+        return;
+      }
+      // 🔴 ห้ามแปะสถานะใหม่ลงบน `data` ที่อ่านไว้ **ก่อน** ยิงคำขอ (Codex P1 · ledger #135)
+      //    ระหว่างรอ Stripe เพื่อนร่วมทีมอาจเซฟงานลงฐาน · แต่ `onUpdate` จะ bump `rev`
+      //    แล้ว `wsSave` ก้อนเก่าทั้งก้อนทับกลับทันที
+      //    ⇒ ให้ App เป็นคนอ่านของล่าสุด + `migrate` + ตรวจว่ายังอยู่ workspace เดิม (ledger #138)
+      //      หน้านี้ถือ `data` ของ workspace ที่อาจถูกสลับไปแล้วระหว่างรอ ⇒ ตัดสินเองไม่ได้
+      const confirmed = (res.subscription as typeof data.subscription)
+        ?? { ...sub, autoRenew: false, status: 'cancelled' };
+      const applied = onServerSubscription ? onServerSubscription(wsId, confirmed) : false;
+      track('subscription_cancelled', { at_provider: res.cancelledAtProvider ? 1 : 0 });
+      if (!applied) {
+        // เขียนไม่ได้ = ไม่รู้ว่าของล่าสุดหน้าตาอย่างไร / สลับ workspace ไปแล้ว ⇒ ห้ามเขียนทับ
+        setCancelErr('หยุดการตัดเงินกับผู้ให้บริการเรียบร้อยแล้ว — กรุณารีเฟรชหน้านี้เพื่อดูสถานะล่าสุด');
+      }
+    } finally {
+      setCancelBusy(false);
+    }
   }
 
   function copyPayload() {
@@ -706,9 +748,12 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
               </button>
             )}
             {sub.status !== 'cancelled' && (
-              <button className="bill-cancel-btn" onClick={cancelSub}>
-                ยกเลิกแพ็ก
+              <button className="bill-cancel-btn" onClick={cancelSub} disabled={cancelBusy}>
+                {cancelBusy ? 'กำลังยกเลิก…' : 'ยกเลิกแพ็ก'}
               </button>
+            )}
+            {cancelErr && (
+              <p className="bill-cancel-err" role="alert">⚠️ {cancelErr}</p>
             )}
           </div>
         </div>

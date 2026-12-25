@@ -163,7 +163,7 @@ format: article|short_video|checklist|interactive · source: website|saas · mod
    14 พ.ย. 2569 และ `archived_at` ถูกเซ็ต ⇒ ครบวงจรถึงขั้นเก็บคลัง · ที่ขาดคือ **ฝั่งเราไม่เคยยิง**
 🔴 **`consent: 'analytics_opt_in'` เป็นค่าคงที่บังคับในสคีมา** ⇒ ห้ามส่งถ้าผู้ใช้ไม่ได้ยินยอมจริง
    (ค่านั้นเป็นคำประกาศแทนผู้ใช้ · ส่งทั้งที่ไม่ยินยอม = โกหก + ผิด PDPA)
-🔴 **taxonomy เขาแคบ** (3×7×4) · event เรา 185 ชื่อ ⇒ แมปได้ 10 ทาง · **ที่แมปไม่ได้ ห้ามเดาให้ลงช่อง**
+🔴 **taxonomy เขาแคบ** (3×7×4) · event เรา 189 ชื่อ ⇒ แมปได้ 10 ทาง · **ที่แมปไม่ได้ ห้ามเดาให้ลงช่อง**
 🔧 **แก้ฝั่งเขาแล้ว** (เจ้าของสั่ง 20 พ.ย. 69): ขยาย CHECK `topic` 4 → 7 + function v4 (เฉพาะ z.enum)
    เพราะเสา `start`/`side-income`/`money` ของเขาเอง **วัดไม่ได้** และ `money` ตรงกับเครื่องคำนวณเราเป๊ะ
    🟡 ยังไม่เห็นโค้ด UI ของเขา ⇒ ไม่ยืนยันได้ว่า UI แสดงค่าใหม่อย่างไร (เป็นการเพิ่มค่า ไม่ควรพัง)
@@ -266,7 +266,7 @@ format: article|short_video|checklist|interactive · source: website|saas · mod
 
 🚰 **สายท่อข้อมูลออก — รูปแบบกลาง → แปลง → ห่อ → เก็บ → ส่ง** (20 พ.ย. 2569 · ADR-0003/0004/0005/0008)
 ```
-เหตุการณ์ในแอป (analytics.track · 185 ชื่อ · ไม่นับ __tests__)
+เหตุการณ์ในแอป (analytics.track · 189 ชื่อ · ไม่นับ __tests__)
  ⓪ รูปแบบกลาง src/lib/eventFormat.ts  CEF: {schema,name,occurredAt,source,session,context,props}
       · source 'browser'|'server' (เบราว์เซอร์อ้างเรื่องเงินไม่ได้) · ตารางแปลงคำศัพท์สองฝั่งอยู่ที่นี่
       · sinksFor(name) ตอบ "event นี้ไปถึงไหน" — **คำนวณจากโค้ดจริง** ไม่ใช่รายการที่ประกาศ
@@ -1303,6 +1303,52 @@ public.workspace_state    — AppData JSON per workspace (main store)
   🔑 **กฎที่เหลือไว้**: ตอบกลับจาก edge function ต้องเป็น "ของที่ฐานเก็บจริง" ไม่ใช่ "ของที่ตั้งใจจะเก็บ"
     ทุกครั้งที่มี trigger/default/คอลัมน์คำนวณเข้ามาเกี่ยวข้อง
   กลไก: `subscriptionServerOwned.test.ts` (13 · อ่านไฟล์ migration + `verify-slip` ตัวจริง · ยืนยันแดงจริง 6 แบบ)
+🔴 **ทางเงินออกก็ต้องถึงผู้ให้บริการจริง — ไม่ใช่แค่เปลี่ยน JSON** (ledger #133 · 25 ธ.ค. 69)
+  `stripe-create-checkout` สร้างเซสชัน **`mode:"subscription"`** ⇒ Stripe ตัดเงินเองทุกงวด
+  แต่ `Billing.cancelSub()` เดิมเขียนแค่ `{ autoRenew:false, status:'cancelled' }` ลง `workspace_state`
+  ⇒ 🔴 **ลูกค้าเห็นว่ายกเลิกแล้ว แต่เงินยังถูกตัดทุกเดือน** · `grep` ทั้งรีโปหา `cancel_at_period_end`/`billing_portal` = **0**
+  🔑 **ราก: โค้ดเดิมไม่ได้ผิด — ข้อสมมติที่มันยืนอยู่หายไป** (เขียนตอนจ่ายด้วยสลิป ซึ่งไม่มีการตัดอัตโนมัติ)
+    ⇒ เปิดการตัดอัตโนมัติเมื่อไร **ต้องไล่ดูทุกที่ที่เคยสมมติว่า "ไม่มีการตัดอัตโนมัติ"**
+  ⇒ กฎวันนี้: การยกเลิก/คืนเงิน/เปลี่ยนแพ็ก **ต้องสั่งที่ผู้ให้บริการก่อน แล้วค่อยเขียนสถานะของเรา**
+    · ใช้ `cancel_at_period_end: true` **ห้ามลบ subscription ทิ้ง** (ลูกค้าจ่ายรอบนี้ไปแล้ว ต้องได้ใช้จนหมดรอบ
+      · Stripe ยิง `customer.subscription.deleted` ตอนสิ้นรอบ ⇒ webhook ดาวน์เกรดเป็น free เอง)
+    · `invoice.paid` เก็บ `subscription.providerSubscriptionId` + `invoice.provider = 'stripe'` — **ไม่มี id = ยกเลิกแทนลูกค้าไม่ได้**
+    · **fail-closed**: จ่ายผ่าน Stripe แต่ไม่มี id ⇒ `provider_id_missing` + **ห้ามเขียนว่า cancelled**
+      ข้อความถึงผู้ใช้ต้องบอกว่า *"การตัดเงินยังทำงานอยู่"* (เงียบ = โกหกซ้ำรอบสอง)
+    · UI เปลี่ยนสถานะ **หลัง** `res.ok` เท่านั้น
+  🟡 **ยังไม่เคยทดสอบกับ Stripe จริง** (ต้องมีคนจ่ายก่อนถึงจะมี subscription ให้ยกเลิก)
+    ⇒ **ห้ามพูดว่า "ยกเลิกได้แล้ว"** · ที่พูดได้คือ "โค้ดมีแล้วและมีด่านเฝ้า"
+  🔴 **และปลายทางยกเลิกเองก็เปิดรูใหม่ 2 รู — ปิดแล้ว (ledger #134)**
+    ① `providerSubscriptionId` อยู่ใน `workspace_state` ที่ **สมาชิกเขียนเองได้** ⇒ ใส่ id ของ workspace อื่น
+      = ยกเลิกแพ็กที่คนอื่นจ่ายเงิน ⇒ ต้อง `subscriptions.retrieve()` **ก่อน** `update()` แล้วเทียบ
+      `metadata.workspace_id` · ไม่ตรงหรือไม่มี metadata = `subscription_owner_mismatch` (fail-closed)
+    ② `upsert` ก้อนที่อ่านไว้ก่อนยิง Stripe = ทับงานที่เพื่อนร่วมทีมเซฟระหว่างนั้น ⇒ compare-and-set
+      บน **`updated_at`** + อ่านใหม่แล้วลองซ้ำ · เขียนไม่ลงแต่ Stripe หยุดแล้ว = `save_conflict`
+      🔴 **ยามต้องเป็น `updated_at` ไม่ใช่ `rev`** (ledger #136) — `invoice.paid` ของ webhook **คง `rev` เดิม**
+        แล้วเปลี่ยนแค่ `subscription` ⇒ ยาม `rev` มองไม่เห็นการจ่ายเงินที่เพิ่งลง = ทับใบเสร็จหาย
+        ⇒ **ก่อนตั้งยาม CAS ให้ไล่ว่า "ใครเขียนตารางนี้บ้าง" แล้วถามว่า "เขาขยับตัวที่เราใช้เป็นยามไหม"**
+      🔴 **และทุกรอบของ retry ต้องเทียบว่า `providerSubscriptionId` ยังเป็นตัวที่เรายกเลิกไป** (ledger #137)
+        — มีคนสมัครใหม่ระหว่างนั้นได้ ⇒ แปะ cancelled ลงตัวใหม่ = ปุ่มยกเลิกหาย เงินยังถูกตัด (บั๊ก #133 กลับมา)
+        ⇒ ไม่ตรง = `subscription_changed` **ห้ามเขียน** · กฎ: **retry ต้องตรวจ "ตัวตนของวัตถุ" ไม่ใช่แค่ "ความใหม่ของข้อมูล"**
+      และข้อความต้องขึ้นต้นว่า **"หยุดการตัดเงิน...แล้ว"** (ปล่อยให้เข้าใจว่ายังถูกตัด = โกหกกลับทาง)
+    ③ 🔴 **และ client ก็ทับกลับได้อีกชั้น (ledger #135)** — `onUpdate({ ...data })` ใช้ก้อนที่อ่านไว้
+      ก่อนยิงคำขอ · `updateData` bump `rev` แล้ว `wsSave` ทั้งก้อน ⇒ ต้อง `wsLoad()` อ่านของล่าสุด
+      ก่อน แล้วแปะ subscription ที่เซิร์ฟเวอร์ยืนยันลงบนนั้น · อ่านกลับไม่ได้ = **ห้ามเขียน** ให้บอกผู้ใช้รีเฟรช
+      🔑 บทเรียน: **ตารางนี้มีหลายทางเขียน** — ปิดทางเซิร์ฟเวอร์อย่างเดียวไม่พอ
+    ④ 🔴 **และขา `wsLoad` นั้นถูกวางผิดชั้น (ledger #138)** — หน้าจอไม่รู้ว่า `dataRef` เป็นของ workspace ไหน
+      (สลับ ws ระหว่างรอ = ข้อมูล A ไปโผล่ใต้ B แล้วถูกเซฟลง B) และไม่เห็น `migrate()` ที่อยู่ใน `App.tsx`
+      (แถวคลาวด์คีย์ไม่ครบ ⇒ `updateData` ระเบิด) ⇒ ย้ายเป็นประตูเดียว **`App.applyServerSubscription(ws, sub)`**
+      ที่ตรวจ `dataWsRef` **ทั้งก่อนและหลัง** `await` + `migrate(cloud)` · คืน `false` = ยังไม่ได้เขียน ⇒ บอกให้รีเฟรช
+      🔑 กฎ: **โค้ดที่เขียนลงสถานะกลาง ต้องอยู่ที่เดียวกับเจ้าของสถานะนั้น** ไม่ใช่หน้าจอที่บังเอิญเป็นคนสั่ง
+    ⑤ 🔴 **และขา `wsLoad` ถูกถอดทิ้งทั้งเส้นในที่สุด (ledger #139)** — ก้อนจากคลาวด์ไม่มีงานที่ผู้ใช้เพิ่งพิมพ์
+      (หน่วงเซฟ 800ms) และอาจถือ subscription ที่ใหม่กว่าคำตอบที่เราถืออยู่ ⇒ แทนที่ทั้งก้อน = งานหาย
+      ⇒ `applyServerSubscription` แปะ **เฉพาะช่อง `subscription`** ลงบน `dataRef.current` · ไม่แตะข้อมูลธุรกิจ
+      🔑 **กฎที่แพงที่สุดของ PR นี้: เจออาการเดิมซ้ำรอบที่สาม ให้สงสัย "วิธี" ไม่ใช่ "รายละเอียด"**
+      (หกรอบติดเป็นค่าบำรุงรักษาของการเลือก "อ่านทั้งก้อนแล้วเขียนทั้งก้อน" กับโจทย์ "เปลี่ยนค่าช่องเดียว")
+      🟡 **ยังไม่ปิดครบ**: การเซฟของทั้งแอปยังส่ง `data` ทั้งก้อน ⇒ ทางแก้จริงคือ rpc ที่ `jsonb_set`
+      เฉพาะช่องนั้น ซึ่งต้องแก้ฐานข้อมูล — **ยังถูกกั้น**
+  กลไก: `subscriptionCancelContract.test.ts` (12 · อ่าน 7 ไฟล์จริง · ยืนยันแดงจริง 13 แบบ)
+
 public.app_admins         — system admins (support@b-tctraining.com)
 public.marketplace_skills — skill ที่ admin วางขาย (0006)
 public.skill_purchases    — บันทึกการซื้อ skill + pay_method (0007)
@@ -1341,6 +1387,7 @@ public.ai_topup           — Top-up packs: credits AI เพิ่มต่อ 
 | generate-badge | ❌ | ISO badge PNG (public GET) |
 | billing-cron | ❌ | ต่ออายุ/downgrade อัตโนมัติ (deployed prod v30) |
 | verify-slip | ✅ | ตรวจสลิปกับธนาคารจริงผ่าน SlipOK → เปิดแพ็ก server-side (deployed prod · LIVE) |
+| stripe-cancel-subscription | ✅ | ยกเลิกการต่ออายุ **ที่ฝั่ง Stripe** (`cancel_at_period_end`) — ใหม่ 25 ธ.ค. 69 · ดูกฎด้านล่าง |
 | promptpay-webhook | ❌ | รับ webhook จาก payment gateway |
 | hubspot-sync | ❌ | ซิงก์ platform_leads → HubSpot CRM (contacts upsert by email · cron · code-ready ยังไม่ deploy — รอ HUBSPOT_TOKEN) |
 | marketing-behavior-ingest | ✅ | รับ behavior event จากหน้าเว็บ → เขียนลง `marketing_os` (ย้ายมา 22 พ.ย. 69 · ADR-0011) · **ซอร์สอยู่ในรีโปแล้ว** `supabase/functions/marketing-behavior-ingest/` |

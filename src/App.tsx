@@ -546,6 +546,26 @@ export default function App({ quickcheckEntry = false }: { quickcheckEntry?: boo
     showToast();
   }, [showToast, activeWs]);
 
+  /* 🔑 สถานะแพ็กที่ "เซิร์ฟเวอร์ยืนยันแล้ว" ⇒ แปะ **เฉพาะช่อง `subscription`** ลงบนข้อมูลปัจจุบัน
+     🔴 เคยเขียนทางนี้ให้ `wsLoad` แล้วแทนที่ทั้งก้อน — ผิด และผู้ตรวจจับได้ 4 ข้อซ้อน (ledger #138–#139):
+       · ก้อนจากคลาวด์ไม่มีงานที่ผู้ใช้เพิ่งพิมพ์ (`updateData` หน่วงเซฟ 800ms) ⇒ แทนที่ = **งานหาย**
+       · ก้อนจากคลาวด์อาจถือ subscription ที่ **ใหม่กว่า** คำตอบที่เราถืออยู่ (`invoice.paid` แทรกกลาง)
+       · แถวคลาวด์เก่าคีย์ไม่ครบ ⇒ ต้อง `migrate` อีก
+     ⇒ ทางที่ไม่ต้องแก้ทั้งสามข้อ คือ **ไม่แตะข้อมูลธุรกิจเลย** — `dataRef.current` ผ่าน `migrate` มาแล้ว
+       และเป็นของ ณ วินาทีที่เขียน ไม่ใช่ภาพถ่ายก่อนยิงคำขอ (นั่นคือสิ่งที่ ledger #135 ห้าม)
+     ⚠️ ที่ยังเหลือและยอมรับแล้ว: การเซฟของแอปยังส่ง `data` ทั้งก้อน ⇒ ทับงานที่เพื่อนร่วมทีม
+       เซฟพร้อมกันได้ — **เป็นพฤติกรรมของทั้งแอป ไม่ใช่ของทางนี้** · ทางแก้จริงคือ rpc ที่
+       `jsonb_set` เฉพาะช่อง subscription ซึ่งต้องแก้ฐานข้อมูล (ยังถูกกั้น)
+     คืน false = ยังไม่ได้เขียนอะไรเลย ⇒ ผู้เรียกต้องบอกผู้ใช้ให้รีเฟรช ห้ามบอกว่าสำเร็จ */
+  const applyServerSubscription = useCallback(
+    (ws: string, subscription: AppData['subscription']): boolean => {
+      if (!ws || ws !== dataWsRef.current) return false;   // สลับ workspace แล้ว = ของคนละบ้าน
+      updateData({ ...dataRef.current, subscription });
+      return true;
+    },
+    [updateData],
+  );
+
   // Dynamic landing → พาไปหน้าที่เลือกไว้ (ข้าม GoalChooser) เมื่อ hero ระบุเป้าหมายมา (เปิดร้าน/ทำธุรกิจ)
   // อ่าน hint จาก localStorage ที่ LandingPage เขียนตอนกดปุ่ม · ทำครั้งเดียว (ล้าง hint หลังใช้)
   useEffect(() => {
@@ -866,7 +886,7 @@ export default function App({ quickcheckEntry = false }: { quickcheckEntry?: boo
         {activePage === 'boardroom' && <BoardRoom data={data} onNavigate={setActivePage} onUpdate={updateData} />}
         {activePage === 'resources' && <Resources data={data} onUpdate={updateData} onNavigate={setActivePage} />}
         {activePage === 'citytrade' && <InterCityTrade data={data} onUpdate={updateData} onNavigate={setActivePage} />}
-        {activePage === 'billing' && <Billing data={data} onUpdate={updateData} wsId={activeWs} />}
+        {activePage === 'billing' && <Billing data={data} onUpdate={updateData} wsId={activeWs} onServerSubscription={applyServerSubscription} />}
         {activePage === 'vrio' && <VRIO data={data} onUpdate={updateData} />}
         {activePage === 'market' && (
           canAccess(data, 'market')

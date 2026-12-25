@@ -1,0 +1,183 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync, existsSync } from 'node:fs';
+
+/** 🔴 บั๊กที่ด่านนี้กัน (Codex P1 · 25 ธ.ค. 2569)
+ *  `stripe-create-checkout` สร้างเซสชัน `mode:"subscription"` = Stripe ตัดเงินทุกงวดเอง
+ *  แต่ปุ่ม "ยกเลิกแพ็ก" เดิมเขียนแค่ `{ status:'cancelled' }` ลง workspace_state
+ *  ⇒ ลูกค้าเห็นว่ายกเลิกแล้ว **แต่เงินยังถูกตัดต่อไปเรื่อย ๆ**
+ *  ⇒ เป็นความเสียหายที่ผู้ใช้มองไม่เห็นจนกว่าจะขึ้นบิลรอบถัดไป
+ *
+ *  ด่านนี้อ่าน **ไฟล์จริง** (ตัดคอมเมนต์ก่อนสแกน) เพราะเทสต์ที่ตรวจแต่ค่าคงที่
+ *  จับไม่ได้เลยว่า "โค้ดเรียกปลายทางจริงไหม"
+ */
+const strip = (src: string) =>
+  src.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+
+const read = (p: string) => strip(readFileSync(p, 'utf8'));
+
+const FN = 'supabase/functions/stripe-cancel-subscription/index.ts';
+const WEBHOOK = 'supabase/functions/stripe-webhook/index.ts';
+const SHARED = 'supabase/functions/_shared/subscription.ts';
+const BILLING = 'src/pages/Billing.tsx';
+const PAYMENTS = 'src/lib/payments.ts';
+
+describe('ยกเลิกแพ็กต้องถึงผู้ให้บริการจริง ไม่ใช่แค่เปลี่ยน JSON', () => {
+  it('🔑 ต้องมี edge function สำหรับยกเลิก และประกาศใน config.toml ว่าต้องล็อกอิน', () => {
+    expect(existsSync(FN), 'ไม่มีปลายทางยกเลิก = ปุ่มยกเลิกโกหกผู้ใช้').toBe(true);
+    const cfg = readFileSync('supabase/config.toml', 'utf8');
+    const block = cfg.slice(cfg.indexOf('[functions.stripe-cancel-subscription]'));
+    expect(block.slice(0, 120)).toMatch(/verify_jwt\s*=\s*true/);
+  });
+
+  it('🔑 ต้องยกเลิกแบบ "ใช้ได้จนหมดรอบ" ไม่ใช่ตัดสิทธิ์ทันที (ลูกค้าจ่ายรอบนี้ไปแล้ว)', () => {
+    const fn = read(FN);
+    expect(fn).toMatch(/subscriptions\.update\(/);
+    expect(fn).toMatch(/cancel_at_period_end:\s*true/);
+    expect(fn, 'ลบ subscription ทิ้งทันที = ริบสิทธิ์ที่ลูกค้าจ่ายเงินไปแล้ว')
+      .not.toMatch(/subscriptions\.(del|cancel)\(/);
+  });
+
+  it('🔑 ต้องตรวจสมาชิก workspace ก่อนยกเลิก', () => {
+    const fn = read(FN);
+    expect(fn).toMatch(/workspace_members/);
+    expect(fn).toMatch(/not_a_member/);
+  });
+
+  it('🔑 อ่าน workspace_state ล้ม ต้องหยุด ห้ามเขียนทับ (upsert ส่งทั้งก้อน = แทนที่)', () => {
+    const fn = read(FN);
+    expect(fn).toMatch(/selErr/);
+    expect(fn).toMatch(/if\s*\(\s*selErr\s*\)/);
+  });
+
+  it('🔑 fail-closed: จ่ายผ่าน Stripe แต่ไม่มี id ให้ยกเลิก = ต้องปฏิเสธ ห้ามบอกว่ายกเลิกแล้ว', () => {
+    const fn = read(FN);
+    expect(fn).toMatch(/provider_id_missing/);
+    const guard = fn.indexOf('provider_id_missing');
+    const update = fn.indexOf('subscriptions.update(');
+    expect(guard, 'ด่านต้องมาก่อนการเขียนสถานะ').toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(update);
+  });
+
+  it('🔑 ต้องตอบ "ของที่ฐานเก็บจริง" ไม่ใช่ก้อนในหน่วยความจำ (trigger ใส่ srvRev ตอนเขียน)', () => {
+    const fn = read(FN);
+    expect(fn).toMatch(/\.(update|insert)\([\s\S]{0,400}?\.select\(/);
+    expect(fn, 'ตอบ nextState.subscription ตรง ๆ = client ได้ของที่ไม่มี srvRev')
+      .toMatch(/persisted\.subscription/);
+  });
+
+  /** 🔴 Codex P1 บน PR #525 เอง — `providerSubscriptionId` อยู่ใน `workspace_state`
+   *  ซึ่ง **สมาชิกเขียนเองได้** (`ws_save_state` รับ data ทั้งก้อน)
+   *  ⇒ ใส่ id ของ workspace อื่น แล้วกดยกเลิก = ยกเลิกแพ็กที่คนอื่นจ่ายเงิน
+   *    ด้วยคีย์ระดับบัญชีของเราเอง · ด่านสมาชิกข้างบนกันไม่ได้ เพราะเขาเป็นสมาชิกของ ws ตัวเอง */
+  it('🔑 ต้องถามเจ้าของจาก Stripe ก่อนยกเลิก ห้ามเชื่อ id ที่สมาชิกเขียนลงฐานเอง', () => {
+    const fn = read(FN);
+    const atRetrieve = fn.indexOf('subscriptions.retrieve(');
+    const atUpdate = fn.indexOf('subscriptions.update(');
+    expect(atRetrieve, 'ไม่ได้อ่านของจริงจาก Stripe = เชื่อ id ที่ผู้ใช้ยัดเข้ามา').toBeGreaterThan(-1);
+    expect(atUpdate, 'ต้องยังมีการสั่งยกเลิกจริง').toBeGreaterThan(-1);
+    expect(atRetrieve, 'ตรวจเจ้าของหลังสั่งยกเลิก = สายเกินไป').toBeLessThan(atUpdate);
+    // เทียบกับ metadata ที่ checkout ติดมาให้ (`subscription_data.metadata.workspace_id`)
+    expect(fn).toMatch(/workspace_id/);
+    expect(fn).toMatch(/subscription_owner_mismatch/);
+    const checkout = read('supabase/functions/stripe-create-checkout/index.ts');
+    expect(checkout, 'ถ้า checkout ไม่ติด metadata ไปกับ subscription จะไม่มีอะไรให้เทียบเจ้าของ')
+      .toMatch(/subscription_data:\s*\{\s*metadata/);
+  });
+
+  /** 🔴 Codex P1 ข้อสอง — `upsert` ส่ง data ทั้งก้อนที่อ่านไว้ **ก่อน** ยิง Stripe
+   *  ⇒ ระหว่างรอปลายทาง เพื่อนร่วมทีมเซฟงานลงไป แล้วเราทับหายทั้งก้อน (รวม `rev` ที่เก่ากว่า)
+   *  ⇒ ต้องเขียนแบบ compare-and-set บน `rev` ตัวเดียวกับที่ rpc `ws_save_state` ใช้ */
+  it('🔑 ห้ามทับงานที่คนอื่นเซฟระหว่างรอ Stripe — ต้อง compare-and-set บน rev', () => {
+    const fn = read(FN);
+    expect(fn, 'upsert ก้อนที่อ่านไว้ก่อนยิง Stripe = ทับงานที่เพิ่งเซฟ')
+      .not.toMatch(/\.upsert\(/);
+    expect(fn, 'ต้องผูกการเขียนกับ rev ที่อ่านมา ไม่งั้นไม่รู้ว่ามีคนแทรก')
+      .toMatch(/data->>?rev/);
+    // 🔴 ยาม `rev` อย่างเดียวไม่พอ — `invoice.paid` ของ webhook **คง rev เดิม** แล้วเปลี่ยนแค่ subscription
+    //    ⇒ ยาม rev มองไม่เห็นการจ่ายเงินที่เพิ่งลง ⇒ จะทับใบเสร็จ/แพ็ก/วันครบรอบหาย (Codex P1 รอบสาม)
+    expect(fn, 'ต้องยามด้วย updated_at ด้วย เพราะ webhook เขียนโดยไม่ขยับ rev')
+      .toMatch(/\.eq\("updated_at"/);
+    expect(fn, 'ต้องอ่าน updated_at มาเทียบ ไม่ใช่แค่ data').toMatch(/select\("data,\s*updated_at"\)/);
+    const webhook = read(WEBHOOK);
+    expect(webhook, 'ถ้าวันหนึ่ง webhook ขยับ rev เอง ให้ทบทวนยามนี้ใหม่ (ยามรองจะเริ่มทำงาน)')
+      .not.toMatch(/rev:\s*\(/);
+    expect(fn, 'ชนกันแล้วต้องอ่านใหม่แล้วลองซ้ำ ไม่ใช่ยอมแพ้ทันที').toMatch(/SAVE_ATTEMPTS/);
+    expect(fn, 'ยกเลิกที่ Stripe สำเร็จแล้วเขียนไม่ลง ต้องบอกผู้ใช้ว่าเงินหยุดแล้ว')
+      .toMatch(/save_conflict/);
+    // 🔴 ของล่าสุดอาจเป็นคนละ subscription (สมัครรอบใหม่ระหว่างที่เรารอ)
+    //    แปะ "ยกเลิกแล้ว" ลงไป = ปุ่มยกเลิกหาย ทั้งที่ตัวใหม่ยังถูกตัดเงิน
+    expect(fn, 'ต้องเทียบว่า id ที่โหลดใหม่ยังเป็นตัวที่เรายกเลิกไป')
+      .toMatch(/latestId\s*!==\s*providerSubId/);
+    expect(fn).toMatch(/subscription_changed/);
+    expect(read(PAYMENTS)).toMatch(/subscription_changed/);
+    const payments = read(PAYMENTS);
+    expect(payments).toMatch(/save_conflict/);
+    expect(payments, 'ต้องบอกว่าหยุดตัดเงินแล้ว ไม่ใช่ให้เข้าใจว่ายังถูกตัดอยู่')
+      .toMatch(/save_conflict'[\s\S]{0,200}?หยุดการตัดเงิน/);
+  });
+
+  it('🔑 webhook ต้องเก็บ id ของ subscription ไว้ ไม่งั้นยกเลิกแทนลูกค้าไม่ได้เลย', () => {
+    const w = read(WEBHOOK);
+    expect(w).toMatch(/providerSubscriptionId:/);
+    expect(w).toMatch(/provider:\s*"stripe"/);
+    const shared = read(SHARED);
+    expect(shared).toMatch(/providerSubscriptionId\?:\s*string/);
+  });
+
+  it('🔑 ปุ่มยกเลิกต้องเรียกปลายทางจริง และห้ามเขียน cancelled เองเมื่อปลายทางไม่สำเร็จ', () => {
+    const b = read(BILLING);
+    expect(b).toMatch(/cancelStripeSubscription\(/);
+    // 🔴 anchor ที่ "ตัวฟังก์ชัน cancelSub" เท่านั้น — ไฟล์นี้มี `if (!res.ok)` ของทางตรวจสลิปด้วย
+    //    (anchor กว้าง ๆ แล้วเจอของสาขาอื่น = ผลบวก/ลบปลอม)
+    const start = b.indexOf('async function cancelSub(');
+    expect(start, 'cancelSub ต้องเป็น async เพราะต้องรอปลายทางยืนยันก่อน').toBeGreaterThan(-1);
+    const body = b.slice(start, b.indexOf('\n  }', start));
+    expect(body).toMatch(/if\s*\(\s*!res\.ok\s*\)/);
+    const fail = body.slice(body.indexOf('if (!res.ok)'));
+    const failBranch = fail.slice(0, fail.indexOf('}') + 1);
+    expect(failBranch, 'สาขาที่ล้มเหลวต้องไม่เรียก onUpdate').not.toMatch(/onUpdate\(/);
+    expect(failBranch).toMatch(/setCancelErr\(/);
+  });
+
+  /** 🔴 Codex P1 ข้อสาม — เซิร์ฟเวอร์ merge มาดีแล้ว แต่ client ทับกลับ
+   *  `onUpdate({ ...data, ... })` ใช้ `data` ที่อ่านไว้ **ก่อน** ยิงคำขอ ·
+   *  `App.updateData` bump `rev` จากค่า local แล้ว `wsSave` ก้อนนั้นทั้งก้อน
+   *  ⇒ งานที่เพื่อนร่วมทีมเซฟระหว่างรอ Stripe หายอีกรอบ ที่ชั้น client คราวนี้ */
+  it('🔑 หลังยกเลิกสำเร็จ ต้องอ่านของล่าสุดจากฐานก่อน ห้ามแปะทับก้อนที่อ่านไว้ก่อนยิงคำขอ', () => {
+    const b = read(BILLING);
+    const start = b.indexOf('async function cancelSub(');
+    expect(start).toBeGreaterThan(-1);
+    const body = b.slice(start, b.indexOf('\n  }', start));
+    const online = body.slice(body.indexOf('setCancelBusy(true)'));
+    // 🔁 ย้ายการอ่าน+migrate+ตรวจ workspace ไปที่ App แล้ว (ledger #138)
+    //    หน้านี้ถือ `data` ของ workspace ที่อาจถูกสลับไปแล้วระหว่างรอ ⇒ ตัดสินเองไม่ได้
+    expect(online, 'ต้องส่งให้ App เป็นคนติดตั้งสถานะที่เซิร์ฟเวอร์ยืนยัน')
+      .toMatch(/onServerSubscription\(wsId,\s*confirmed\)/);
+    expect(online, 'หน้านี้ต้องไม่อ่านฐานเอง — ไม่มีทาง migrate และไม่รู้ว่าสลับ workspace ไปหรือยัง')
+      .not.toMatch(/wsLoad\(/);
+    expect(online, 'แปะลงบนก้อนเก่า = ทับงานที่เพิ่งเซฟ')
+      .not.toMatch(/onUpdate\(\s*\{\s*\.\.\.data\b/);
+    expect(online, 'เขียนไม่ได้ = ห้ามเงียบ ต้องบอกผู้ใช้ให้รีเฟรช')
+      .toMatch(/if\s*\(\s*!applied\s*\)/);
+
+    // 🔴 ฝั่ง App: ประตูเดียว แปะ **เฉพาะ subscription** ลงบนข้อมูลปัจจุบัน
+    //    ห้ามอ่านคลาวด์แล้วแทนที่ทั้งก้อน (งานที่ยังไม่ทันเซฟหาย · subscription ที่ใหม่กว่าถูกทับ)
+    const fn = read('src/App.tsx');
+    const seg = fn.slice(fn.indexOf('const applyServerSubscription'));
+    const head = seg.slice(0, 700);
+    expect(head, 'ต้องตรวจว่ายังเป็น workspace เดิม ก่อนเขียนลงสถานะกลาง')
+      .toMatch(/ws !== dataWsRef\.current\) return false;/);
+    expect(head, 'ต้องแปะลงบนข้อมูล ณ วินาทีที่เขียน (dataRef) ไม่ใช่ภาพถ่ายเก่า')
+      .toMatch(/updateData\(\{\s*\.\.\.dataRef\.current,\s*subscription\s*\}\)/);
+    expect(head, 'ห้ามอ่านคลาวด์มาแทนที่ทั้งก้อนในทางนี้ — งานที่ยังไม่ทันเซฟจะหาย')
+      .not.toMatch(/wsLoad\(/);
+  });
+
+  it('🔑 เหตุผลที่ยกเลิกไม่สำเร็จต้องเป็นภาษาคน ไม่ใช่รหัสดิบ และบอกว่าเงินยังถูกตัดอยู่', () => {
+    const p = read(PAYMENTS);
+    expect(p).toMatch(/cancelReasonText/);
+    const txt = readFileSync(PAYMENTS, 'utf8');
+    const seg = txt.slice(txt.indexOf('provider_id_missing'), txt.indexOf('provider_id_missing') + 400);
+    expect(seg, 'ต้องบอกตรง ๆ ว่ายังตัดเงินอยู่ ไม่ใช่แค่ "ลองใหม่"').toMatch(/ยังทำงานอยู่|ยังถูกตัด/);
+  });
+});
