@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { isSupabaseEnabled, supabase } from '../lib/supabase';
 import { listMembers, inviteMember, setMemberRole, removeMember, deleteWorkspace, type Member, type Workspace } from '../lib/workspaces';
 import { clearLocalAppData } from '../lib/localReset';
-import { fnErrorReason } from '../lib/payments';
+import { fnErrorReason, stopProviderBilling } from '../lib/payments';
 import type { AppData, Agent } from '../types';
 
 interface Props {
@@ -86,6 +86,14 @@ function OrgLevel({ nodes }: { nodes: TreeNode[] }) {
   );
 }
 
+/** เหตุผลจาก `stripe-cancel-subscription` ที่ต้องบอกผู้ใช้ตรง ๆ ว่า "ยังไม่ได้ลบ และเงินยังถูกตัด" */
+const DELETE_BILLING_MSG: Record<string, string> = {
+  provider_id_missing: 'แพ็กนี้จ่ายผ่านบัตรแต่ระบบไม่พบรหัสสำหรับยกเลิกที่ผู้ให้บริการ จึงยังไม่ลบเวิร์กสเปซ — ติดต่อ support@b-tctraining.com',
+  subscription_owner_mismatch: 'ข้อมูลแพ็กไม่ตรงกับผู้ให้บริการ จึงยังไม่ลบเวิร์กสเปซ — ติดต่อ support@b-tctraining.com',
+  gateway_not_configured: 'ยังตั้งค่าช่องทางชำระเงินไม่ครบ จึงหยุดการตัดเงินให้ไม่ได้ และยังไม่ลบเวิร์กสเปซ — ติดต่อ support@b-tctraining.com',
+  not_a_member: 'คุณไม่ได้เป็นสมาชิกของเวิร์กสเปซนี้แล้ว — รีเฟรชหน้าแล้วลองใหม่',
+};
+
 export default function Team({ activeWs, workspaces, currentUserId, data, onDeleted }: Props) {
   const ws = workspaces.find(w => w.id === activeWs) ?? null;
   const isOwner = !!ws && ws.owner_id === currentUserId;
@@ -105,6 +113,13 @@ export default function Team({ activeWs, workspaces, currentUserId, data, onDele
     setBusy(true);
     setMsg(null);
     if (isSupabaseEnabled && activeWs) {
+      // 🔴 หยุดเงินก่อนลบเสมอ — ลบแล้ว id ที่ใช้ยกเลิกหายไปพร้อมแถว (fail-closed: หยุดไม่ได้ = ไม่ลบ)
+      const stop = await stopProviderBilling(activeWs, { immediate: true });
+      if (!stop.ok) {
+        setMsg('⚠️ ' + (DELETE_BILLING_MSG[stop.reason] ?? 'หยุดการตัดเงินกับผู้ให้บริการไม่สำเร็จ จึงยังไม่ลบเวิร์กสเปซ (ถ้าลบตอนนี้ เงินจะถูกตัดต่อโดยไม่มีใครยกเลิกได้) — ติดต่อ support@b-tctraining.com'));
+        setBusy(false);
+        return;
+      }
       const err = await deleteWorkspace(activeWs);
       if (err) { setMsg('⚠️ ' + err); setBusy(false); return; }
     }
