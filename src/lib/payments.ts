@@ -89,6 +89,18 @@ async function readFnError(error: unknown): Promise<VerifySlipResult | null> {
   return null;
 }
 
+/** รหัสเหตุผลจากคำตอบ non-2xx ของ edge function ตัวไหนก็ได้ (คนละเรื่องกับสลิป)
+ *  🔴 `supabase.functions.invoke` คืน `data = null` เมื่อสถานะไม่ใช่ 2xx ⇒ อ่าน `res?.error` ไม่เจออะไรเลย
+ *     ⇒ หน้าจอที่พึ่งแต่ `res.error` จะตกไปใช้ข้อความกลาง ๆ ทั้งที่ปลายทางบอกเหตุผลมาแล้ว
+ *     (เกิดจริงกับ `delete-account` ที่ตอบ 403/502/503 · Codex P2 · 25 ธ.ค. 2569)
+ *  ⇒ เก็บไว้ที่เดียวกับ `readFnError` เพราะเป็นการถอด `Response` ชุดเดียวกัน
+ */
+export async function fnErrorReason(error: unknown): Promise<string> {
+  const body = await readFnError(error);
+  const bag = body as { error?: unknown; reason?: unknown } | null;
+  return String(bag?.error ?? bag?.reason ?? '');
+}
+
 export async function verifySlip(input: {
   workspaceId: string; submissionId: string; plan: string; cycle: string;
 }): Promise<VerifySlipResult> {

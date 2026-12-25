@@ -133,7 +133,16 @@ Deno.serve(async (req) => {
     }
     const nextState = {
       ...latest,
-      subscription: { ...latestSub, autoRenew: false, status: "cancelled", cancelAtPeriodEnd: true },
+      // 🔴 **ห้ามเขียน `status:"cancelled"` ตรงนี้** (Codex P1 รอบห้า)
+      //    `cancelled` ในรีโปนี้คือ **สถานะปลายทาง** = จบแล้ว ดาวน์เกรดเป็น free แล้ว
+      //    (`billing-cron` เป็นคนตั้งพร้อม `plan:"free"`) · `access.baseRank()` ให้สิทธิ์เฉพาะ
+      //    `active`/`past_due` และ `isExpired()` ถือ `cancelled` = หมดอายุ **ไม่ดู currentPeriodEnd**
+      //    ⇒ แปะลงไปขณะที่ยังถือแพ็กอยู่ = **ตัดสิทธิ์ทันที** ทั้งที่กล่องยืนยันสัญญาว่า
+      //      "ใช้ได้จนถึงวันครบรอบบิลปัจจุบัน" และลูกค้าจ่ายรอบนี้ไปแล้ว
+      //    ⇒ ที่ถูก: คงสถานะเดิมไว้ ปิดแค่การต่ออายุ · ใครเป็นคนปิดท้าย:
+      //      Stripe ยิง `customer.subscription.deleted` ตอนสิ้นรอบ → webhook ดาวน์เกรด
+      //      (สำรอง: `billing-cron` เห็น `autoRenew:false` แล้วดาวน์เกรดเมื่อพ้น grace)
+      subscription: { ...latestSub, autoRenew: false, cancelAtPeriodEnd: true },
     };
     const payload = { workspace_id: workspaceId, data: nextState, updated_at: new Date().toISOString() };
 

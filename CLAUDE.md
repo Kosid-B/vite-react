@@ -1347,7 +1347,20 @@ public.workspace_state    — AppData JSON per workspace (main store)
       (หกรอบติดเป็นค่าบำรุงรักษาของการเลือก "อ่านทั้งก้อนแล้วเขียนทั้งก้อน" กับโจทย์ "เปลี่ยนค่าช่องเดียว")
       🟡 **ยังไม่ปิดครบ**: การเซฟของทั้งแอปยังส่ง `data` ทั้งก้อน ⇒ ทางแก้จริงคือ rpc ที่ `jsonb_set`
       เฉพาะช่องนั้น ซึ่งต้องแก้ฐานข้อมูล — **ยังถูกกั้น**
-  กลไก: `subscriptionCancelContract.test.ts` (12 · อ่าน 7 ไฟล์จริง · ยืนยันแดงจริง 13 แบบ)
+  ⑥ 🔴 **และสถานะที่เขียนลงไปก็ผิดความหมาย (ledger #140)** — `status:'cancelled'` ในรีโปนี้คือ
+      **สถานะปลายทาง** (`billing-cron` ตั้งพร้อม `plan:'free'`) · `access.baseRank()` ให้สิทธิ์เฉพาะ
+      `active`/`past_due` และ `isExpired()` ถือ `cancelled` = หมดอายุ **ไม่ดู `currentPeriodEnd`**
+      ⇒ กดยกเลิก = **ตัดสิทธิ์ทันที** ทั้งที่กล่องยืนยันสัญญาว่าใช้ได้ถึงวันครบรอบ และจ่ายรอบนี้แล้ว
+      ⇒ ใช้ธงแยก **`subscription.cancelAtPeriodEnd`** · คงสถานะเดิม · ปิดท้ายโดย
+        `customer.subscription.deleted` (สำรอง: cron เห็น `autoRenew:false` แล้วดาวน์เกรดเมื่อพ้น grace)
+      ⇒ `applyPaidInvoice` **ล้างธงเสมอ** เมื่อจ่ายรอบใหม่ · หน้าจอแยกป้ายสองแบบ
+      🔑 **ก่อนเขียนค่าของ enum ที่มีอยู่ ให้ grep หาว่าใครอ่านมันบ้าง** — ค่าที่ชื่อตรงกับสิ่งที่เรากำลังทำ
+        คือกับดักที่เนียนที่สุด
+  🔴 **ลบบัญชีก็ต้องหยุดเงินก่อน (ledger #141)** — `delete-account` ลบ `workspace_state` ที่ถือ
+    `providerSubscriptionId` **และ** ตัดทางล็อกอิน ⇒ ไม่มีใครยกเลิกได้อีกเลย
+    ⇒ ลำดับบังคับ: ยกเลิกที่ Stripe (**ทันที** ไม่ใช่สิ้นรอบ) → แล้วค่อยลบ · **fail-closed**:
+      หยุดเงินไม่ได้ = ไม่ลบบัญชี · ตรวจ `metadata.workspace_id` ก่อนสั่งยกเลิกเสมอ (#134)
+  กลไก: `subscriptionCancelContract.test.ts` (14 · อ่าน 9 ไฟล์จริง · ยืนยันแดงจริง 17 แบบ)
 
 public.app_admins         — system admins (support@b-tctraining.com)
 public.marketplace_skills — skill ที่ admin วางขาย (0006)

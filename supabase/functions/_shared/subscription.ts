@@ -27,6 +27,8 @@ export interface SubState {
     // 🔴 id ของ subscription ฝั่งผู้ให้บริการ — **จำเป็นต่อการยกเลิกจริง**
     //    ไม่มีค่านี้ = กดยกเลิกในแอปได้แต่ Stripe ยังตัดเงินงวดถัดไป (Codex P1 · 25 ธ.ค. 2569)
     providerSubscriptionId?: string;
+    /** ผู้ใช้สั่งยกเลิกการต่ออายุแล้ว แต่ยังใช้แพ็กได้ถึงสิ้นรอบที่จ่ายไปแล้ว */
+    cancelAtPeriodEnd?: boolean;
     [k: string]: unknown;
   };
   [k: string]: unknown;
@@ -88,6 +90,9 @@ export function applyPaidInvoice(
         trialEndDate: null,
         invoices: nextInvoices,
         currentPeriodEnd: periodEndFrom(p.cycle, p.now),
+        // จ่ายรอบใหม่แล้ว = การต่ออายุกลับมาทำงาน ⇒ ล้างธงยกเลิกเสมอ
+        // (ไม่ล้าง = หน้าจอยังขึ้น "ยกเลิกแล้ว" และปุ่มยกเลิกหายไปทั้งที่ Stripe ตัดเงินอยู่)
+        cancelAtPeriodEnd: false,
         // เก็บ id ของผู้ให้บริการไว้เสมอเมื่อมีมา — ของเดิมคงไว้ถ้ารอบนี้ไม่ได้ส่งมา
         ...(p.providerSubscriptionId
           ? { providerSubscriptionId: p.providerSubscriptionId }
