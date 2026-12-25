@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { isSupabaseEnabled, supabase } from '../lib/supabase';
 import { listMembers, inviteMember, setMemberRole, removeMember, deleteWorkspace, type Member, type Workspace } from '../lib/workspaces';
 import { clearLocalAppData } from '../lib/localReset';
+import { fnErrorReason } from '../lib/payments';
 import type { AppData, Agent } from '../types';
 
 interface Props {
@@ -122,7 +123,9 @@ export default function Team({ activeWs, workspaces, currentUserId, data, onDele
     if (error || res?.error) {
       // 🔴 เหตุผลที่เกี่ยวกับการตัดเงินต้องเป็นภาษาคน — ผู้ใช้ต้องรู้ว่า "บัญชียังอยู่ และเงินยังถูกตัด"
       //    (ปลายทาง fail-closed: หยุดที่ Stripe ไม่ได้ = ไม่ลบบัญชี · Codex P1 · 25 ธ.ค. 2569)
-      const code = String(res?.error ?? '');
+      // 🔴 non-2xx ⇒ `data` เป็น null ⇒ `res?.error` ว่างเสมอ · เหตุผลอยู่ใน `error.context` (Response)
+      //    ถ้าไม่ถอดก่อน ผู้ใช้จะเห็นแต่ข้อความกลาง ๆ ทั้งที่ปลายทางบอกมาแล้วว่าหยุดเงินไม่ได้ (Codex P2)
+      const code = String(res?.error ?? '') || await fnErrorReason(error);
       const BILLING_MSG: Record<string, string> = {
         stripe_cancel_failed: 'หยุดการตัดเงินกับผู้ให้บริการไม่สำเร็จ จึงยังไม่ลบบัญชีให้ (ถ้าลบไปตอนนี้ เงินจะถูกตัดต่อโดยไม่มีใครยกเลิกได้) — ลองใหม่อีกครั้ง หรือติดต่อ support@b-tctraining.com',
         stripe_not_configured: 'ยังตั้งค่าช่องทางชำระเงินไม่ครบ จึงหยุดการตัดเงินให้ไม่ได้ และยังไม่ลบบัญชี — ติดต่อ support@b-tctraining.com',

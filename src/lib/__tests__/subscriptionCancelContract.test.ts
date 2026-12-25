@@ -182,7 +182,12 @@ describe('ยกเลิกแพ็กต้องถึงผู้ให้�
       .toMatch(/status === 'active' \|\| status === 'past_due'/);
 
     const fn = read(FN);
-    const seg = fn.slice(fn.indexOf('const nextState'), fn.indexOf('const nextState') + 400);
+    // 🔴 ห้ามตัดด้วยความยาวคงที่ — ย้ายโค้ดนิดเดียวแล้วด่านเลื่อนไปคนละที่โดยไม่มีใครรู้
+    //    (Codex P2 รอบหก) ⇒ ตัดตาม "ขอบของคำสั่งจริง" = ตั้งแต่ const nextState ถึงวงเล็บปิด
+    const segStart = fn.indexOf('const nextState');
+    expect(segStart, 'ไม่เจอก้อนสถานะที่จะเขียน = ด่านนี้ไม่ได้ตรวจอะไรเลย').toBeGreaterThan(-1);
+    const seg = fn.slice(segStart, fn.indexOf('\n    };', segStart));
+    expect(seg.length, 'ตัดก้อนไม่เจอปลาย').toBeGreaterThan(20);
     expect(seg, 'ปลายทางยกเลิกต้องไม่เขียน status cancelled')
       .not.toMatch(/status:\s*["']cancelled["']/);
     expect(seg, 'ต้องปิดการต่ออายุด้วยธงแยก ไม่ใช่สถานะปลายทาง')
@@ -200,6 +205,14 @@ describe('ยกเลิกแพ็กต้องถึงผู้ให้�
     // จ่ายรอบใหม่ = ธงต้องถูกล้าง ไม่งั้นปุ่มยกเลิกหายทั้งที่ Stripe ตัดเงินอยู่
     expect(read(SHARED), 'applyPaidInvoice ต้องล้างธงยกเลิกเมื่อมีการจ่ายรอบใหม่')
       .toMatch(/cancelAtPeriodEnd:\s*false/);
+
+    // 🔴 หน้าจอต้องถอดเหตุผลจาก `error.context` ก่อน — non-2xx ไม่มี `data.error` ให้อ่าน
+    const payments = read(PAYMENTS);
+    expect(payments, 'ต้องมีตัวถอดเหตุผลกลางไว้ใช้ร่วม').toMatch(/export async function fnErrorReason\(/);
+    const team = read('src/pages/Team.tsx');
+    expect(team, 'ลบบัญชีล้มเพราะหยุดเงินไม่ได้ ต้องบอกผู้ใช้ตรง ๆ ไม่ใช่ข้อความกลาง ๆ')
+      .toMatch(/await fnErrorReason\(error\)/);
+    expect(team).toMatch(/stripe_cancel_failed/);
 
     // ปุ่ม "ยกเลิกแพ็ก" ต้องหายหลังกดสำเร็จ (กดซ้ำ = งง) แต่ "ต่ออายุทันที" ต้องขึ้นมาแทน
     expect(billing).toMatch(/const cancelPending = Boolean\(sub\.cancelAtPeriodEnd\)/);
