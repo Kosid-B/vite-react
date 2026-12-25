@@ -966,7 +966,7 @@ export default function App({ quickcheckEntry = false }: { quickcheckEntry?: boo
         <footer className="app-footer">
           <span className="app-footer__name">B. Training Consultant (M.E.A) Co., Ltd.</span>
           <span className="app-footer__sep">·</span>
-          <span>72/76 หมู่ที่ 1 ตำบลเนินพระ อำเภอเมืองระยอง จังหวัดระยอง 21000</span>
+          <span>72/76 หมู่ที่ 1 ตำบลเนินพระ อำเภอเมืองระยอง จังหวัดระยอง 21100</span>
           <span className="app-footer__sep">·</span>
           <span>Tel. <a href="tel:0817817773" className="app-footer__link">0817817773</a></span>
           <span className="app-footer__sep">·</span>

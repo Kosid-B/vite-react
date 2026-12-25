@@ -18,7 +18,7 @@ export function isAdminEmail(email?: string | null): boolean {
 export const COMPANY = {
   name: 'B. Training Consultant (Management Engineering and Agriculture) Co., Ltd.',
   nameTh: 'บริษัท บี. เทรนนิ่ง คอนซัลแตนท์ (การจัดการวิศวกรรมและการเกษตร) จำกัด',
-  address: '72/76 หมู่ที่ - ตำบลเนินพระ อำเภอเมืองระยอง จังหวัดระยอง 21000',
+  address: '72/76 หมู่ที่ - ตำบลเนินพระ อำเภอเมืองระยอง จังหวัดระยอง 21100',
   tel: '081-781-7773',
   website: 'https://www.b-tctraining.com/',
   // เลขประจำตัวผู้เสียภาษี 13 หลัก (นิติบุคคล) — ใช้ในใบกำกับภาษี + หน้าข้อมูลบริษัท

@@ -18,7 +18,7 @@ Thank you for the review. Please find below the requested information about our 
 - Legal entity: **B. Training Consultant (Management Engineering and Agriculture) Co., Ltd.**
 - Thai name: บริษัท บี. เทรนนิ่ง คอนซัลแตนท์ (การจัดการวิศวกรรมและการเกษตร) จำกัด
 - Company Tax ID: **0215558006160**
-- Registered address: 72/76 Tambon Noen Phra, Mueang Rayong District, Rayong 21000, Thailand
+- Registered address: 72/76 Tambon Noen Phra, Mueang Rayong District, Rayong 21100, Thailand
 - Contact: support@b-tctraining.com · +66 (0)81-781-7773
 - Corporate site: https://www.b-tctraining.com/ · Product/platform: https://ceoaithailand.org
 
