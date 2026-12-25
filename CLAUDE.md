@@ -1277,6 +1277,13 @@ public.app_state          — user data (legacy, 1 row per user)
 public.workspaces         — workspace per company
 public.workspace_members  — members + roles (owner/admin/member)
 public.workspace_state    — AppData JSON per workspace (main store)
+  🔴 **ตารางนี้ถือทั้งข้อมูลที่ผู้ใช้แก้เองได้ และข้อมูลการเงินที่ห้ามแก้** (`0005` ให้ `wst_all … for all` กับสมาชิก)
+  ⇒ `subscription` ต้องเป็นของเซิร์ฟเวอร์: **BEFORE trigger `trg_guard_ws_subscription`** (migration `20261225095000`)
+    · `service_role` เขียน → `subscription.srvRev` +1 อัตโนมัติ · client ที่ส่งค่าเก่ากว่า → คง subscription เดิมไว้ (ฟิลด์อื่นเซฟปกติ)
+  🔴 **ห้ามแก้ด้วยการให้ webhook ขยับ `data.rev` สูงไว้** — `wsSaveOk()` ถือ `'stale'` ว่า**สำเร็จ**และไม่โหลดใหม่
+    ⇒ งานที่ผู้ใช้เพิ่งพิมพ์หายเงียบ = แย่กว่าบั๊กเดิม (ledger #132)
+  🟡 **ยังไม่ได้ apply ลง production** (การแก้ฐานถูกระบบความปลอดภัยของเซสชันกั้น) ⇒ **ห้ามพูดว่าช่องนี้ปิดแล้ว**
+  กลไก: `subscriptionServerOwned.test.ts` (9 · อ่านไฟล์ migration ตัวจริง · ยืนยันแดงจริง 2 แบบ)
 public.app_admins         — system admins (support@b-tctraining.com)
 public.marketplace_skills — skill ที่ admin วางขาย (0006)
 public.skill_purchases    — บันทึกการซื้อ skill + pay_method (0007)
