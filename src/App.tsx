@@ -546,19 +546,21 @@ export default function App({ quickcheckEntry = false }: { quickcheckEntry?: boo
     showToast();
   }, [showToast, activeWs]);
 
-  /* 🔑 สถานะแพ็กที่ "เซิร์ฟเวอร์ยืนยันแล้ว" ต้องลงบนข้อมูลล่าสุดของ workspace ที่ยังเปิดอยู่เท่านั้น
-     🔴 สองกับดักที่ปิดด้วยฟังก์ชันนี้ (Codex P1+P2 · ledger #138):
-       ① ผู้ใช้สลับ workspace ระหว่างรอ ⇒ ข้อมูลของ A จะถูกแปะลงบน B แล้วเซฟข้าม workspace
-       ② แถวคลาวด์เก่า/ไม่ครบ ⇒ ต้องผ่าน `migrate()` ตัวเดียวกับทางโหลดปกติ
-          (แปะดิบ ๆ = `updateData` ระเบิดที่ `detectEmotionalMoment` เพราะคีย์หาย)
+  /* 🔑 สถานะแพ็กที่ "เซิร์ฟเวอร์ยืนยันแล้ว" ⇒ แปะ **เฉพาะช่อง `subscription`** ลงบนข้อมูลปัจจุบัน
+     🔴 เคยเขียนทางนี้ให้ `wsLoad` แล้วแทนที่ทั้งก้อน — ผิด และผู้ตรวจจับได้ 4 ข้อซ้อน (ledger #138–#139):
+       · ก้อนจากคลาวด์ไม่มีงานที่ผู้ใช้เพิ่งพิมพ์ (`updateData` หน่วงเซฟ 800ms) ⇒ แทนที่ = **งานหาย**
+       · ก้อนจากคลาวด์อาจถือ subscription ที่ **ใหม่กว่า** คำตอบที่เราถืออยู่ (`invoice.paid` แทรกกลาง)
+       · แถวคลาวด์เก่าคีย์ไม่ครบ ⇒ ต้อง `migrate` อีก
+     ⇒ ทางที่ไม่ต้องแก้ทั้งสามข้อ คือ **ไม่แตะข้อมูลธุรกิจเลย** — `dataRef.current` ผ่าน `migrate` มาแล้ว
+       และเป็นของ ณ วินาทีที่เขียน ไม่ใช่ภาพถ่ายก่อนยิงคำขอ (นั่นคือสิ่งที่ ledger #135 ห้าม)
+     ⚠️ ที่ยังเหลือและยอมรับแล้ว: การเซฟของแอปยังส่ง `data` ทั้งก้อน ⇒ ทับงานที่เพื่อนร่วมทีม
+       เซฟพร้อมกันได้ — **เป็นพฤติกรรมของทั้งแอป ไม่ใช่ของทางนี้** · ทางแก้จริงคือ rpc ที่
+       `jsonb_set` เฉพาะช่อง subscription ซึ่งต้องแก้ฐานข้อมูล (ยังถูกกั้น)
      คืน false = ยังไม่ได้เขียนอะไรเลย ⇒ ผู้เรียกต้องบอกผู้ใช้ให้รีเฟรช ห้ามบอกว่าสำเร็จ */
   const applyServerSubscription = useCallback(
-    async (ws: string, subscription: AppData['subscription']): Promise<boolean> => {
-      if (!ws || ws !== dataWsRef.current) return false;
-      const cloud = await wsLoad(ws);
-      if (!cloud) return false;
-      if (ws !== dataWsRef.current) return false;   // สลับ workspace ระหว่างที่รออ่าน
-      updateData({ ...migrate(cloud), subscription });
+    (ws: string, subscription: AppData['subscription']): boolean => {
+      if (!ws || ws !== dataWsRef.current) return false;   // สลับ workspace แล้ว = ของคนละบ้าน
+      updateData({ ...dataRef.current, subscription });
       return true;
     },
     [updateData],

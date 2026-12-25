@@ -41,7 +41,7 @@ interface Props {
   onUpdate: (data: AppData) => void;
   wsId?: string | null;
   /** ติดตั้งสถานะแพ็กที่เซิร์ฟเวอร์ยืนยันแล้ว ลงบนข้อมูลล่าสุดของ workspace นั้น (false = เขียนไม่ได้) */
-  onServerSubscription?: (ws: string, sub: AppData['subscription']) => Promise<boolean>;
+  onServerSubscription?: (ws: string, sub: AppData['subscription']) => boolean;
 }
 
 interface Plan {
@@ -468,7 +468,7 @@ export default function Billing({ data, onUpdate, wsId, onServerSubscription }: 
       //      หน้านี้ถือ `data` ของ workspace ที่อาจถูกสลับไปแล้วระหว่างรอ ⇒ ตัดสินเองไม่ได้
       const confirmed = (res.subscription as typeof data.subscription)
         ?? { ...sub, autoRenew: false, status: 'cancelled' };
-      const applied = onServerSubscription ? await onServerSubscription(wsId, confirmed) : false;
+      const applied = onServerSubscription ? onServerSubscription(wsId, confirmed) : false;
       track('subscription_cancelled', { at_provider: res.cancelledAtProvider ? 1 : 0 });
       if (!applied) {
         // เขียนไม่ได้ = ไม่รู้ว่าของล่าสุดหน้าตาอย่างไร / สลับ workspace ไปแล้ว ⇒ ห้ามเขียนทับ

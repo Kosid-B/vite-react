@@ -160,16 +160,17 @@ describe('ยกเลิกแพ็กต้องถึงผู้ให้�
     expect(online, 'เขียนไม่ได้ = ห้ามเงียบ ต้องบอกผู้ใช้ให้รีเฟรช')
       .toMatch(/if\s*\(\s*!applied\s*\)/);
 
-    // 🔴 ฝั่ง App: ตรวจ workspace สองครั้ง (ก่อน/หลัง await) + migrate ก่อนแปะ
+    // 🔴 ฝั่ง App: ประตูเดียว แปะ **เฉพาะ subscription** ลงบนข้อมูลปัจจุบัน
+    //    ห้ามอ่านคลาวด์แล้วแทนที่ทั้งก้อน (งานที่ยังไม่ทันเซฟหาย · subscription ที่ใหม่กว่าถูกทับ)
     const fn = read('src/App.tsx');
     const seg = fn.slice(fn.indexOf('const applyServerSubscription'));
-    const head = seg.slice(0, 900);
-    expect(head, 'ต้องตรวจว่ายังเป็น workspace เดิมก่อนอ่าน')
-      .toMatch(/ws !== dataWsRef\.current\) return false;[\s\S]{0,200}await wsLoad\(ws\)/);
-    expect(head, 'ต้องตรวจซ้ำหลัง await — ผู้ใช้สลับ workspace ระหว่างรอได้')
-      .toMatch(/await wsLoad\(ws\)[\s\S]{0,300}ws !== dataWsRef\.current\) return false;/);
-    expect(head, 'ต้องผ่าน migrate ตัวเดียวกับทางโหลดปกติ (แถวคลาวด์เก่าคีย์ไม่ครบ)')
-      .toMatch(/updateData\(\{\s*\.\.\.migrate\(cloud\)/);
+    const head = seg.slice(0, 700);
+    expect(head, 'ต้องตรวจว่ายังเป็น workspace เดิม ก่อนเขียนลงสถานะกลาง')
+      .toMatch(/ws !== dataWsRef\.current\) return false;/);
+    expect(head, 'ต้องแปะลงบนข้อมูล ณ วินาทีที่เขียน (dataRef) ไม่ใช่ภาพถ่ายเก่า')
+      .toMatch(/updateData\(\{\s*\.\.\.dataRef\.current,\s*subscription\s*\}\)/);
+    expect(head, 'ห้ามอ่านคลาวด์มาแทนที่ทั้งก้อนในทางนี้ — งานที่ยังไม่ทันเซฟจะหาย')
+      .not.toMatch(/wsLoad\(/);
   });
 
   it('🔑 เหตุผลที่ยกเลิกไม่สำเร็จต้องเป็นภาษาคน ไม่ใช่รหัสดิบ และบอกว่าเงินยังถูกตัดอยู่', () => {
