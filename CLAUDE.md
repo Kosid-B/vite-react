@@ -1283,7 +1283,15 @@ public.workspace_state    — AppData JSON per workspace (main store)
   🔴 **ห้ามแก้ด้วยการให้ webhook ขยับ `data.rev` สูงไว้** — `wsSaveOk()` ถือ `'stale'` ว่า**สำเร็จ**และไม่โหลดใหม่
     ⇒ งานที่ผู้ใช้เพิ่งพิมพ์หายเงียบ = แย่กว่าบั๊กเดิม (ledger #132)
   🟡 **ยังไม่ได้ apply ลง production** (การแก้ฐานถูกระบบความปลอดภัยของเซสชันกั้น) ⇒ **ห้ามพูดว่าช่องนี้ปิดแล้ว**
-  กลไก: `subscriptionServerOwned.test.ts` (9 · อ่านไฟล์ migration ตัวจริง · ยืนยันแดงจริง 2 แบบ)
+  ⚠️ **ข้อจำกัดที่ยอมรับแล้ว**: แท็บที่ถือ `srvRev` เก่าแล้วแก้ subscription เอง (กดยกเลิก · เลือกแพ็ก)
+    จะเห็นว่าสำเร็จแต่ไม่ถูกบันทึก — **ไม่ใช่พฤติกรรมใหม่** (`wsSaveOk()` ถือ `'stale'` ว่าสำเร็จอยู่แล้ว
+    ⇒ ทั้งก้อนถูกทิ้งเงียบได้ก่อนหน้านี้) ⇒ ทางแก้จริงคือให้ client โหลดใหม่เมื่อ `srvRev` ไม่ตรง — **แยก PR**
+  🔴 **สองด่านที่ "ทำให้เซฟไม่ได้" ซึ่งอันตรายกว่าบั๊กที่กัน — ปิดแล้วทั้งคู่ (รีวิวจากอีกเธรด)**
+    ① `current_setting('request.jwt.claims', true)` คืน **สตริงว่าง** ได้บน connection ที่ใช้ซ้ำ
+      ⇒ `''::jsonb` = error ⇒ เขียน `workspace_state` ล้มทั้งก้อน ⇒ ต้องครอบ `nullif(…, '')` เสมอ
+    ② ขยับตัวนับทุกครั้งที่ `service_role` เขียน = แท็บทุกตัวเก่าทันทีแม้ไม่เกี่ยวกับการจ่ายเงิน
+      ⇒ ต้องขยับเฉพาะเมื่อ `subscription` **เปลี่ยนจริง** (`is distinct from`)
+  กลไก: `subscriptionServerOwned.test.ts` (11 · อ่านไฟล์ migration ตัวจริง · ยืนยันแดงจริง 4 แบบ)
 public.app_admins         — system admins (support@b-tctraining.com)
 public.marketplace_skills — skill ที่ admin วางขาย (0006)
 public.skill_purchases    — บันทึกการซื้อ skill + pay_method (0007)

@@ -22,6 +22,13 @@
 --    `wsSaveOk()` ถือ `'stale'` ว่า **สำเร็จ** และไม่โหลดใหม่ ⇒ งานที่ผู้ใช้เพิ่งพิมพ์จะหายเงียบ
 --    ⇒ แย่กว่าบั๊กเดิม
 --
+-- ⚠️ ข้อจำกัดที่ยอมรับแล้ว (ต้องพูดให้ตรง):
+--    แท็บที่ถือ srvRev เก่า แล้วแก้ subscription เอง (กดยกเลิก · เลือกแพ็ก) จะถูกคงของเซิร์ฟเวอร์ไว้
+--    ⇒ ผู้ใช้เห็นว่าสำเร็จแต่ไม่ถูกบันทึก · **ไม่ใช่พฤติกรรมใหม่** — วันนี้ `wsSaveOk()` ถือ `'stale'`
+--      ว่าสำเร็จอยู่แล้ว ⇒ ทั้งก้อนถูกทิ้งเงียบได้อยู่ก่อนหน้านี้ · ด่านนี้ทิ้งแค่ช่อง subscription
+--    🔴 ทางแก้ที่ถูกจริงคือให้ client โหลดใหม่เมื่อ srvRev ไม่ตรง (ต้องแก้ `wsSaveOk` + `App.tsx`)
+--      ⇒ แยก PR · **ห้ามพูดว่าเรื่องนี้ปิดครบแล้ว**
+--
 -- ↩️ ย้อนกลับ: drop trigger trg_guard_ws_subscription on public.workspace_state;
 -- =====================================================
 
@@ -32,7 +39,11 @@ security definer
 set search_path = public
 as $$
 declare
-  v_role text := coalesce((current_setting('request.jwt.claims', true))::jsonb ->> 'role', '');
+  -- 🔴 ต้องมี nullif: connection ที่ถูกใช้ซ้ำอาจถือค่า '' (สตริงว่าง) ไม่ใช่ NULL
+  --    ⇒ ''::jsonb = error ⇒ การเขียน workspace_state ครั้งนั้นล้มทั้งก้อน
+  --    ด่านที่ทำให้เซฟไม่ได้ แย่กว่าบั๊กที่ด่านนี้กัน
+  v_role text := coalesce(
+    (coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb) ->> 'role', '');
   v_old  bigint := 0;
   v_new  bigint := 0;
   v_txt  text;
@@ -47,7 +58,12 @@ begin
 
   if v_role = 'service_role' then
     -- เซิร์ฟเวอร์เขียน subscription → ขยับตัวนับ (client ที่ถือของเก่าจะทับไม่ได้อีก)
-    if new.data ? 'subscription' then
+    -- 🔴 ขยับเฉพาะตอน subscription "เปลี่ยนจริง" — ไม่ใช่ทุกครั้งที่ service_role เขียนตารางนี้
+    --    ไม่งั้น edge function ที่เขียนเรื่องอื่นจะทำให้ตัวนับของทุกแท็บเก่าทันที
+    --    ⇒ ผู้ใช้กดยกเลิก/เลือกแพ็กแล้วเห็นว่าสำเร็จ แต่ฐานไม่บันทึก ทั้งที่ไม่เกี่ยวกับการจ่ายเงินเลย
+    if new.data ? 'subscription'
+       and (tg_op = 'INSERT'
+            or (new.data -> 'subscription') is distinct from (old.data -> 'subscription')) then
       new.data := jsonb_set(new.data, '{subscription,srvRev}',
                             to_jsonb(greatest(v_old, v_new) + 1), true);
     end if;

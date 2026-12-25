@@ -51,6 +51,20 @@ describe('subscription เป็นของเซิร์ฟเวอร์ (m
     expect(rawCast, 'cast srvRev ตรง ๆ = client ส่งค่าขยะมาแล้วเซฟไม่ได้ทั้งก้อน').toBe(false);
   });
 
+  // 🔴 สองข้อนี้มาจากการรีวิวของอีกเธรด 25 ธ.ค. 69 — ทั้งคู่เป็น "ด่านที่ทำให้เซฟไม่ได้"
+  //    ซึ่งอันตรายกว่าบั๊กที่ด่านนี้ตั้งมากัน ⇒ ต้องล็อกไว้ ไม่ใช่แค่แก้แล้วผ่านไป
+  it('🔑 request.jwt.claims ที่เป็นสตริงว่างต้องไม่ทำให้การเขียนล้ม (connection ที่ใช้ซ้ำ)', () => {
+    expect(code).toMatch(/nullif\(\s*current_setting\('request\.jwt\.claims',\s*true\s*\)\s*,\s*''\s*\)/);
+    // ห้าม cast ผลของ current_setting ตรง ๆ โดยไม่ผ่าน nullif
+    const rawCast = /current_setting\('request\.jwt\.claims',\s*true\)\s*\)?\s*::jsonb/.test(code);
+    expect(rawCast, "''::jsonb = error ⇒ เซฟ workspace_state ไม่ได้ทั้งก้อน").toBe(false);
+  });
+
+  it('🔑 ตัวนับขยับเฉพาะตอน subscription เปลี่ยนจริง — ไม่ใช่ทุกครั้งที่ service_role เขียน', () => {
+    expect(code).toMatch(/is\s+distinct\s+from/i);
+    expect(code).toMatch(/tg_op\s*=\s*'INSERT'/);
+  });
+
   it('ต้องบอกทางย้อนกลับไว้ในไฟล์', () => {
     expect(sql).toMatch(/drop trigger[\s\S]*trg_guard_ws_subscription/i);
   });
