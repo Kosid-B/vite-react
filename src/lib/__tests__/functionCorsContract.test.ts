@@ -39,11 +39,31 @@ function invokedFromBrowser(): string[] {
     const code = readFileSync(file, 'utf8');
     for (const m of code.matchAll(re)) names.add(m[1]);
   }
+  // Dynamic checkout selection must be covered in addition to literal invokes.
+  const billing = readFileSync(join(SRC, 'pages', 'Billing.tsx'), 'utf8');
+  expect(billing).toMatch(/const stripeCheckoutEndpoint = stripeCheckoutFunctionName\(\)/);
+  expect(billing).toMatch(/functions\.invoke\(stripeCheckoutEndpoint\s*,/);
+  const selector = readFileSync(join(SRC, 'lib', 'qaStripePreview.ts'), 'utf8');
+  const fn = selector.match(/export function stripeCheckoutFunctionName\(\)[\s\S]*?\n\}/);
+  expect(fn, 'missing dynamic checkout selector').toBeTruthy();
+  for (const m of fn![0].matchAll(/['"]([a-z0-9-]+-checkout)['"]/g)) names.add(m[1]);
   return [...names].sort();
 }
 
+/** Resolve the real shared implementation of the two thin checkout entrypoints. */
+function handlerCode(fn: string): string {
+  const entry = readFileSync(join(FUNCTIONS, fn, 'index.ts'), 'utf8');
+  if (fn === 'stripe-create-checkout' || fn === 'ceo-stripe-qa-create-checkout') {
+    const mode = fn === 'stripe-create-checkout' ? 'standard' : 'dedicated-qa';
+    expect(entry).toMatch(/import\s+\{\s*ceoStripeCheckoutHandler\s*\}\s+from\s+["']\.\.\/_shared\/ceoStripeCheckoutHandler\.ts["']/);
+    expect(entry).toContain(`Deno.serve(ceoStripeCheckoutHandler("${mode}"))`);
+    return readFileSync(join(FUNCTIONS, '_shared', 'ceoStripeCheckoutHandler.ts'), 'utf8');
+  }
+  return entry;
+}
+
 function allowHeadersOf(fn: string): string {
-  const code = readFileSync(join(FUNCTIONS, fn, 'index.ts'), 'utf8');
+  const code = handlerCode(fn);
   const m = code.match(/["']Access-Control-Allow-Headers["']\s*:\s*["']([^"']+)["']/);
   expect(m, `${fn}: ไม่พบ Access-Control-Allow-Headers ในไฟล์จริง`).toBeTruthy();
   return m![1].toLowerCase();
@@ -55,7 +75,7 @@ describe('CORS ของ edge function ที่เบราว์เซอร�
   it('หาการเรียกจาก src/ ได้จริง (ด่านนี้ต้องไม่กลายเป็น no-op)', () => {
     expect(names.length).toBeGreaterThanOrEqual(8);
     // ท่อรับเงินทั้งสามทางต้องอยู่ในรายการเสมอ — ถ้าหาย แปลว่า regex หรือโค้ดเปลี่ยน ไม่ใช่ว่าปลอดภัยขึ้น
-    for (const fn of ['stripe-create-checkout', 'verify-slip', 'verify-topup-slip']) {
+    for (const fn of ['stripe-create-checkout', 'ceo-stripe-qa-create-checkout', 'verify-slip', 'verify-topup-slip']) {
       expect(names, `หาการเรียก ${fn} จาก src/ ไม่เจอ`).toContain(fn);
     }
   });
@@ -68,8 +88,8 @@ describe('CORS ของ edge function ที่เบราว์เซอร�
   });
 
   it('ท่อรับเงินต้องรับ POST และ OPTIONS (preflight ต้องมีคนตอบ)', () => {
-    for (const fn of ['stripe-create-checkout', 'verify-slip', 'verify-topup-slip']) {
-      const code = readFileSync(join(FUNCTIONS, fn, 'index.ts'), 'utf8');
+    for (const fn of ['stripe-create-checkout', 'ceo-stripe-qa-create-checkout', 'verify-slip', 'verify-topup-slip']) {
+      const code = handlerCode(fn);
       expect(code).toMatch(/Access-Control-Allow-Methods["']\s*:\s*["'][^"']*POST/i);
       expect(code, `${fn}: ไม่มีสาขาตอบ OPTIONS`).toMatch(/req\.method\s*===\s*["']OPTIONS["']/);
     }
