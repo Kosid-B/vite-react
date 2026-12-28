@@ -161,6 +161,7 @@
       (function(){
         if (!productionHost) return;
         function loadLine(){
+          if (!productionHost) return;
           if (window._lt && window.__lineLoaded) return;
           (function(g,d,o){
             g._ltq=g._ltq||[];g._lt=g._lt||function(){g._ltq.push(arguments)};

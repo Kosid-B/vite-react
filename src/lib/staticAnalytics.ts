@@ -1,7 +1,9 @@
+import { QUICKCHECK_FUNNEL_EVENTS } from './quickcheckFunnelEvents';
+
 /** Analytics for server-rendered public pages. Match CookieConsent: opt-in only.
  * Keep the calculator usable without JavaScript, and keep preview traffic out of GA4.
  */
-export function staticAnalyticsScript(calculated?: boolean): string {
+export function staticAnalyticsScript(calculated?: boolean, entersQuickcheck = false): string {
   const isCalc = typeof calculated === 'boolean';
   return `(function(){
 var id='G-CHJ99RY1Q1',key='ceo_ai_cookie_consent',host=location.hostname;
@@ -25,9 +27,13 @@ function start(){
   window.gtag=function(){window.dataLayer.push(arguments);};
   window.gtag('js',new Date());
   window.gtag('config',id,{page_location:safeLocation(location.href),page_referrer:safeLocation(document.referrer),linker:{domains:['b-tctraining.com','ceoaithailand.org']}});
+  if(${isCalc || entersQuickcheck}) event('${QUICKCHECK_FUNNEL_EVENTS.landing_view}');
   if(${isCalc}){
     event('calc_landing_view');
-    if(${calculated === true})event('calc_calculated');
+    if(${calculated === true}){
+      event('calc_calculated');
+      event('${QUICKCHECK_FUNNEL_EVENTS.calculated}');
+    }
     var cta=document.querySelector('a.cta');if(cta)cta.addEventListener('click',function(){event('calc_continue_click');});
   }
   var s=document.createElement('script');s.async=true;
@@ -46,11 +52,11 @@ document.getElementById('static-cookie-all').addEventListener('click',function()
 })();`;
 }
 
-export function staticAnalyticsMarkup(calculated?: boolean): string {
+export function staticAnalyticsMarkup(calculated?: boolean, entersQuickcheck = false): string {
   return `<aside id="static-cookie-consent" hidden aria-label="ความยินยอมการใช้คุกกี้" style="position:sticky;bottom:0;z-index:10;padding:12px 16px;background:#020617;color:#f8fafc;border-top:1px solid #334155;text-align:center;font:14px Kanit,system-ui,sans-serif">
 ใช้คุกกี้วิเคราะห์เมื่อคุณยินยอมเท่านั้น · <a href="/legal#cookies" style="color:#22d3ee">นโยบายคุกกี้</a>
 <div style="display:flex;justify-content:center;gap:8px;max-width:460px;margin:8px auto 0">
 <button type="button" id="static-cookie-necessary" style="flex:1;width:auto;margin:0;padding:10px;background:#0f172a;color:#f8fafc;border:1px solid #64748b;border-radius:8px;font:inherit">เฉพาะที่จำเป็น</button>
 <button type="button" id="static-cookie-all" style="flex:1;width:auto;margin:0;padding:10px;background:#0f172a;color:#f8fafc;border:1px solid #64748b;border-radius:8px;font:inherit">ยอมรับทั้งหมด</button>
-</div></aside><script>${staticAnalyticsScript(calculated)}</script>`;
+</div></aside><script>${staticAnalyticsScript(calculated, entersQuickcheck)}</script>`;
 }
