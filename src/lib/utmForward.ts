@@ -157,13 +157,16 @@ var q=new URLSearchParams(location.search),cur={},n=0;
 // (เคยพลาด: สคริปต์เก็บ {s,m,c,t} แต่ฝั่งแอปอ่าน {utm_source,…} ⇒ first-touch สูญทั้งหมดแบบเงียบ)
 for(var i=0;i<KEYS.length;i++){var v=clean(q.get(KEYS[i]));if(v){cur[KEYS[i]]=v;n++;}}
 var st=0;try{var raw=localStorage.getItem(K);if(raw){var o=JSON.parse(raw);if(o&&typeof o.t==='number'&&Date.now()-o.t<=MAXAGE&&o.u)st=o.u;}}catch(e){}
-if(!st&&cur.utm_source&&cur.utm_source!==SITE){st=cur;
+// ROUTE-01: the current explicit organic campaign is the acquisition context, not an internal CTA.
+// Do not persist it as a new first-touch or mix its campaign/content with an older QA source.
+var route01=cur.utm_campaign==='ceo30_route01'&&cur.utm_medium==='organic_social'&&cur.utm_source&&cur.utm_source!=='qa'&&cur.utm_source!==SITE&&cur.utm_source!=='blog';
+if(!route01&&!st&&cur.utm_source&&cur.utm_source!==SITE){st=cur;
   try{localStorage.setItem(K,JSON.stringify({t:Date.now(),u:cur}));}catch(e){}}
 st=st||{};
-var src=st.utm_source||cur.utm_source||SITE;
-var med=st.utm_medium||cur.utm_medium||(src===SITE?'internal':'');
+var src=route01?cur.utm_source:st.utm_source||cur.utm_source||SITE;
+var med=route01?cur.utm_medium:st.utm_medium||cur.utm_medium||(src===SITE?'internal':'');
 var camp=cur.utm_campaign||st.utm_campaign||CAMP;
-var cont=cur.utm_content||st.utm_content||'';
+var cont=route01?(cur.utm_content||''):cur.utm_content||st.utm_content||'';
 // 🔴 seg = ปัญหาที่เขามาด้วย — ต้องเดินทางต่อ ไม่งั้นหน้า Landing พูดกลาง ๆ กับทุกคน
 //    วัดจริง 10 ก.ย. 2569: seg=default 154/158 (97.5%) เพราะค่านี้ตายที่ hop นี้ทุกครั้ง
 var seg=cur.seg||st.seg||'';
@@ -179,8 +182,13 @@ for(var k=0;k<a.length;k++){
   // "ใครส่งมา" ทับได้เสมอ · "อ่านอะไรอยู่" เคารพค่าที่ปุ่มเขียนไว้ก่อน
   if(src)U.searchParams.set('utm_source',src);
   if(med)U.searchParams.set('utm_medium',med);
-  if(camp&&!U.searchParams.get('utm_campaign'))U.searchParams.set('utm_campaign',camp);
-  if(cont&&!U.searchParams.get('utm_content'))U.searchParams.set('utm_content',cont);
+  if(route01){
+    U.searchParams.set('utm_campaign',camp);
+    if(cont)U.searchParams.set('utm_content',cont);else U.searchParams.delete('utm_content');
+  }else{
+    if(camp&&!U.searchParams.get('utm_campaign'))U.searchParams.set('utm_campaign',camp);
+    if(cont&&!U.searchParams.get('utm_content'))U.searchParams.set('utm_content',cont);
+  }
   // ปุ่มที่ระบุกลุ่มไว้เองชนะ (เจตนาชัดกว่า) — ไม่งั้นส่งต่อค่าที่พามา
   if(seg&&!U.searchParams.get('seg'))U.searchParams.set('seg',seg);
   a[k].setAttribute('href',U.toString());
