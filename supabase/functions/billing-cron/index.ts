@@ -132,7 +132,7 @@ async function hasStripeMapping(admin: ReturnType<typeof createClient>, workspac
 
 Deno.serve(async (req) => {
   const secret = req.headers.get("x-cron-secret") ?? new URL(req.url).searchParams.get("secret") ?? "";
-  if (!CRON_SECRET.trim() || secret !== CRON_SECRET) return new Response("forbidden", { status: 403 });
+  if (!CRON_SECRET || !CRON_SECRET.trim() || secret !== CRON_SECRET) return new Response("forbidden", { status: 403 });
 
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE);
   const { data: rows, error } = await admin.from("workspace_state").select("workspace_id, data, updated_at");

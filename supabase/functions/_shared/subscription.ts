@@ -12,6 +12,7 @@ export interface InvoiceRec {
   status: string;
   refunded?: number;  // ยอดที่คืนเงินไปแล้วสะสม (บาท) — 0/undefined = ยังไม่คืน
   note?: string;
+  provider?: string;  // 'stripe' = จ่ายผ่านบัตรแบบตัดอัตโนมัติ ⇒ ยกเลิกต้องสั่งที่ผู้ให้บริการด้วย
 }
 
 export interface SubState {
@@ -23,6 +24,11 @@ export interface SubState {
     invoices?: InvoiceRec[];
     currentPeriodEnd?: string;
     recurringPlanId?: string;   // Xendit recurring plan id (auto-renew)
+    // 🔴 id ของ subscription ฝั่งผู้ให้บริการ — **จำเป็นต่อการยกเลิกจริง**
+    //    ไม่มีค่านี้ = กดยกเลิกในแอปได้แต่ Stripe ยังตัดเงินงวดถัดไป (Codex P1 · 25 ธ.ค. 2569)
+    providerSubscriptionId?: string;
+    /** ผู้ใช้สั่งยกเลิกการต่ออายุแล้ว แต่ยังใช้แพ็กได้ถึงสิ้นรอบที่จ่ายไปแล้ว */
+    cancelAtPeriodEnd?: boolean;
     [k: string]: unknown;
   };
   [k: string]: unknown;
@@ -42,6 +48,10 @@ export interface PaidInput {
   xenditId: string;   // ตัวระบุจาก Xendit เพื่อกันซ้ำ
   invoiceId: string;  // id ภายในของเรา (สร้างใหม่ต่อครั้ง)
   now: Date;
+  /** id ของ subscription ฝั่งผู้ให้บริการ (Stripe `invoice.subscription`) — เก็บไว้เพื่อยกเลิกได้จริง */
+  providerSubscriptionId?: string;
+  /** ช่องทางที่จ่ายเข้ามา ('stripe' = ตัดอัตโนมัติ) — ใช้ตัดสินว่าการยกเลิกต้องสั่งที่ผู้ให้บริการไหม */
+  provider?: string;
 }
 
 /**
@@ -61,7 +71,11 @@ export function applyPaidInvoice(
   }
 
   const nextInvoices: InvoiceRec[] = [
-    { id: p.invoiceId, xenditId: p.xenditId, date: p.now.toISOString(), plan: p.plan, amount: p.amount, status: 'paid' },
+    {
+      id: p.invoiceId, xenditId: p.xenditId, date: p.now.toISOString(),
+      plan: p.plan, amount: p.amount, status: 'paid',
+      ...(p.provider ? { provider: p.provider } : {}),
+    },
     ...invoices,
   ];
 
@@ -76,6 +90,13 @@ export function applyPaidInvoice(
         trialEndDate: null,
         invoices: nextInvoices,
         currentPeriodEnd: periodEndFrom(p.cycle, p.now),
+        // จ่ายรอบใหม่แล้ว = การต่ออายุกลับมาทำงาน ⇒ ล้างธงยกเลิกเสมอ
+        // (ไม่ล้าง = หน้าจอยังขึ้น "ยกเลิกแล้ว" และปุ่มยกเลิกหายไปทั้งที่ Stripe ตัดเงินอยู่)
+        cancelAtPeriodEnd: false,
+        // เก็บ id ของผู้ให้บริการไว้เสมอเมื่อมีมา — ของเดิมคงไว้ถ้ารอบนี้ไม่ได้ส่งมา
+        ...(p.providerSubscriptionId
+          ? { providerSubscriptionId: p.providerSubscriptionId }
+          : {}),
       },
     },
     alreadyProcessed: false,

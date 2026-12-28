@@ -112,17 +112,48 @@ describe('พาดหัวที่เปลี่ยนตามคน ต้
  *   ⇒ กลุ่มที่รู้แล้วถูกทิ้งที่ปุ่ม · ถูกบันทึกเป็น `default` · เห็นพาดหัวกลาง ๆ (ledger #74)
  * ══════════════════════════════════════════════════════════════════════════ */
 describe('ปุ่มบน /start ต้องพากลุ่มไปถึงหน้าแรกด้วย', () => {
-  const startSrc = readFileSync(resolve(__dirname, '../../pages/StartLanding.tsx'), 'utf8');
+  const startRaw = readFileSync(resolve(__dirname, '../../pages/StartLanding.tsx'), 'utf8');
+  /**
+   * 🔴 **ต้องตัดคอมเมนต์ก่อนสแกน** (24 ธ.ค. 69 · ledger #123)
+   *    ด่านนี้เคยอ่านซอร์ส **ดิบ** แล้ว `toContain` สตริงของการเรียกแบบเป๊ะตัวอักษร
+   *    ⇒ พิสูจน์แล้วด้วย mutation ว่า **เอา argument ที่สองออกจากโค้ดจริง
+   *      แล้วย้ายสตริงไปไว้ในคอมเมนต์ ด่านยังเขียว 13/13**
+   *      นั่นคือท่อ attribution ขาด = บั๊กเดียวกับ ledger #73/#74 ที่ด่านนี้ตั้งมาเพื่อกัน
+   * ⚠️ และต้อง **ทนการจัดรูป** — จับตัวอักษรเป๊ะทำให้ `prettier` ขึ้นบรรทัดใหม่
+   *    หรือเปลี่ยนชื่อตัวแปรท้องถิ่น = แดงทั้งที่พฤติกรรมถูก ⇒ ด่านที่แดงผิดบ่อย คือด่านที่ถูกลบ
+   *    (ข้อนี้มาจาก Codex review บน PR #494 — ช่องทางที่ `check-runs` มองไม่เห็น)
+   */
+  const startSrc = startRaw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 
   it('🔴 ห้ามมีลิงก์ `/` เปล่า ๆ เหลืออยู่ในหน้า /start', () => {
     expect(startSrc).not.toContain('href="/"');
   });
 
+  it('🔴 ลิงก์กลับหน้าแรกต้องส่ง "ที่มาจริง" ต่อไปด้วย ไม่ใช่แค่ seg', () => {
+    // จับการเรียกแบบทนการจัดรูป: ชื่อฟังก์ชัน + วงเล็บ แล้วอ่านรายการ argument ออกมา
+    const call = startSrc.match(/homeHrefFor\s*\(([^)]*)\)/);
+    expect(call, 'ไม่มีการเรียก homeHrefFor ในโค้ดจริง (คอมเมนต์ไม่นับ)').toBeTruthy();
+    const args = call![1].split(',').map((a) => a.trim()).filter(Boolean);
+    expect(args.length, `homeHrefFor ต้องรับ 2 argument · เจอ ${args.length}: ${call![1]}`).toBe(2);
+    expect(args[0], 'argument แรกต้องเป็นกลุ่มที่รู้แล้ว').toMatch(/seg/);
+    // argument ที่สองต้องเป็น **query string ของหน้าจริง** ไม่ใช่ค่าว่าง/ค่าคงที่
+    expect(args[1], `argument ที่สองต้องอ้าง location.search · เจอ: ${args[1]}`).toMatch(/location\s*\.\s*search/);
+  });
+
   it('ทุกลิงก์ที่พาไปหน้าแรก ใช้ homeHref ที่คำนวณจาก seg', () => {
-    expect(startSrc).toContain('homeHrefFor(seg, window.location.search)');
     // นับให้ครบ — เหลือปุ่มเดียวที่ลืม ก็ยังทิ้งกลุ่มได้ทั้งกลุ่ม
     expect(startSrc).toContain('fromCalculator ? quickcheckSignupUrl(homeHref.slice(1)) : homeHref');
     expect((startSrc.match(/href=\{ctaHref\}/g) ?? []).length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('🔴 ตัวด่านเองตัดคอมเมนต์จริง (ทดสอบด่าน ไม่ใช่เชื่อว่ามันทำงาน)', () => {
+    expect(startRaw, 'ไฟล์จริงต้องมีคอมเมนต์ ไม่งั้นเทสต์นี้ไม่ได้ทดสอบอะไร').toMatch(/\/\//);
+    const fake = "// homeHrefFor(seg, window.location.search)\nconst x = homeHrefFor(seg);";
+    const stripped = fake.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+    expect(stripped).not.toContain('window.location.search');
+    expect(stripped).toContain('homeHrefFor(seg)');
+    // และต้องไม่กินลิงก์ `https://…` ที่มี // อยู่กลางสตริง
+    expect('const u = "https://x.test/a";'.replace(/(^|[^:])\/\/.*$/gm, '$1')).toContain('https://x.test/a');
   });
 
   it('seg ที่รู้แล้วต้องเดินทางต่อ · `default` ต้องไม่ถูกแต่งค่า', () => {

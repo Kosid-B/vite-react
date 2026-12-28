@@ -14,11 +14,12 @@ import FoundingBanner from '../components/FoundingBanner';
 import { PLAN_COST as COST, BLENDED_CALL_THB } from '../lib/planCost';
 import { isSupabaseEnabled, supabase } from '../lib/supabase';
 import { submitPaymentSlip, listMyPayments, verifySlip, slipReasonText, submitTopupRequest,
-  submitTopupSlip, verifyTopupSlip, submitTokenTopupRequest } from '../lib/payments';
+  submitTopupSlip, verifyTopupSlip, submitTokenTopupRequest, cancelStripeSubscription,
+  cancelReasonText } from '../lib/payments';
 import { track } from '../lib/analytics';
 import ExpertEdge from '../components/ExpertEdge';
 import { parseStripeManagement, mayStartStripeCheckout, type StripeManagementStatus } from '../lib/stripeSubscriptionManagement';
-import { isStripeQaPreview, stripeCheckoutFunctionName } from '../lib/qaStripePreview';
+import { isStripeProductionHost, isStripeQaPreview, stripeCheckoutFunctionName } from '../lib/qaStripePreview';
 
 function addDays(iso: string, n: number): string {
   const d = new Date(iso);
@@ -41,6 +42,8 @@ interface Props {
   data: AppData;
   onUpdate: (data: AppData) => void;
   wsId?: string | null;
+  /** ติดตั้งสถานะแพ็กที่เซิร์ฟเวอร์ยืนยันแล้ว ลงบนข้อมูลล่าสุดของ workspace นั้น (false = เขียนไม่ได้) */
+  onServerSubscription?: (ws: string, sub: AppData['subscription']) => boolean;
 }
 
 interface Plan {
@@ -133,7 +136,7 @@ const YEARLY_PRICE: Record<PlanId, number> = {
 const stripeCheckoutEndpoint = stripeCheckoutFunctionName();
 const stripeCheckoutEnabled = Boolean(stripeCheckoutEndpoint) && (PAYMENT.stripeLive || isStripeQaPreview());
 
-export default function Billing({ data, onUpdate, wsId }: Props) {
+export default function Billing({ data, onUpdate, wsId, onServerSubscription }: Props) {
   // PLG: usage meter + referral link
   const [refCopied, setRefCopied] = useState(false);
   // usage: ใช้ค่าจริงจาก server (นับต่อ workspace + รวม top-up) ถ้าออนไลน์ · fallback localStorage
@@ -167,6 +170,12 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
     managementRead && managementRead.workspace === wsId ? managementRead.result : { status: 'loading' };
   // An unverified or unresolved Stripe reservation is never treated as a manual subscription.
   const billingSelectionBlocked = isSupabaseEnabled && management.status !== 'none';
+  // Retain the existing release's provider-confirmed cancellation for legacy subscriptions
+  // only, never for a pending/active/unverified CEO intent or in QA. The server repeats
+  // provider/ownership proof; absence of a mapped intent is not itself paid entitlement.
+  const legacyCancellationEnabled = isSupabaseEnabled && isStripeProductionHost() &&
+    management.status === 'none' && Boolean(sub.providerSubscriptionId);
+
   useEffect(() => {
     if (!isSupabaseEnabled || !supabase || !wsId || !stripeCheckoutEndpoint) return;
     let disposed = false;
@@ -207,6 +216,8 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
   const priceFor = (id: PlanId) => cycle === 'yearly' ? YEARLY_PRICE[id] : (PLANS.find(p => p.id === id)?.price ?? 0);
   const [selected, setSelected] = useState<PlanId>(sub.plan === 'free' && sub.status !== 'trial' ? 'growth' : sub.plan);
   const [copied, setCopied] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelErr, setCancelErr] = useState<string | null>(null);
   const [invoiceModal, setInvoiceModal] = useState<Invoice | null>(null);
   const [showCost, setShowCost] = useState(false);
   const [topupPack, setTopupPack] = useState<TopupPack | null>(null); // แพ็ก top-up ที่เลือกซื้อ
@@ -244,6 +255,7 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
   }
   const [payBusy, setPayBusy] = useState(false);
   const [payErr, setPayErr] = useState<string | null>(null);
+  const [renewMsg, setRenewMsg] = useState<string | null>(null);
   const [slipBusy, setSlipBusy] = useState(false);
   const [slipMsg, setSlipMsg] = useState<string | null>(null);
 
@@ -463,8 +475,24 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
     track('payment_reported', { transaction_id: invoice.id, value: chargeAmount, currency: 'THB', plan: selectedPlan.id, cycle });
   }
 
-  function renewNow() {
-    if (isSupabaseEnabled) return; // Online renewal is never a client-side paid invoice.
+  /** ต่ออายุทันที
+   *  🔴 **ของเดิมเป็นช่องโหว่ P1 (Codex · 25 ธ.ค. 2569)**: ปุ่มนี้เขียน `status:'paid'`
+   *     + ยืด `currentPeriodEnd` ลง `workspace_state` **ฝั่งเบราว์เซอร์ล้วน ๆ** ไม่ผ่าน checkout
+   *     และไม่ผ่านสลิป ⇒ กดกี่ครั้งก็ได้รอบบิลใหม่ฟรี (สมาชิกเขียนตารางนี้เองได้ · policy `wst_all`)
+   *     **ราก: เขียนไว้ตอนยังไม่มีช่องทางจ่ายจริงในแอป** — เป็นปุ่ม "บันทึกว่าโอนแล้ว" สมัยทำมือ
+   *     พอเปิด Stripe/SlipOK มันก็ยังอยู่ ⇒ ตระกูลเดียวกับ ledger #133 (ข้อสมมติที่หายไป)
+   *  ⇒ ออนไลน์: ส่งไป checkout จริง (หรือชี้ไปทางโอน+อัปสลิป ซึ่ง **เซิร์ฟเวอร์** เป็นคนเปิดแพ็ก)
+   *  ⇒ โหมดในเครื่อง (ไม่มี Supabase): ไม่มีเงินจริงและไม่มีฐานข้อมูล ⇒ ให้ยืดรอบในเครื่องได้เหมือนเดิม */
+  async function renewNow() {
+    if (isSupabaseEnabled) {
+      setRenewMsg(null);
+      if (stripeCheckoutEnabled && management.status === 'none') {
+        await payWithStripe(sub.plan, sub.billingCycle === 'yearly' ? 'yearly' : 'monthly');
+        return;
+      }
+      setRenewMsg('ยังไม่สามารถเริ่มต่ออายุผ่าน Stripe ได้ กรุณาตรวจสอบสถานะการสมัครหรือขอความช่วยเหลือ');
+      return;
+    }
     const base =
       sub.currentPeriodEnd && daysLeft(sub.currentPeriodEnd) > 0
         ? sub.currentPeriodEnd
@@ -490,10 +518,52 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
     });
   }
 
-  function cancelSub() {
-    if (isSupabaseEnabled) return; // Online cancellation must be confirmed by its payment provider.
+  /** ยกเลิกการต่ออายุ
+   *  🔴 เดิมเขียนแค่ JSON ฝั่ง client — แต่ `stripe-create-checkout` สร้างเซสชัน `mode:"subscription"`
+   *     ⇒ **Stripe ตัดเงินงวดถัดไปต่อ** ทั้งที่หน้าจอบอกว่ายกเลิกแล้ว (Codex P1 · 25 ธ.ค. 2569)
+   *  ⇒ ออนไลน์: ให้เซิร์ฟเวอร์สั่งยกเลิกที่ผู้ให้บริการก่อน **แล้วค่อย** เปลี่ยนสถานะในแอป
+   *     (เซิร์ฟเวอร์เป็นคนเขียน `workspace_state` เอง ⇒ ที่นี่แค่สะท้อนของที่ฐานเก็บจริงกลับมา)
+   *  ⇒ ออฟไลน์/โหมด local: ไม่มีการตัดเงินอัตโนมัติอยู่แล้ว ⇒ เปลี่ยนสถานะในเครื่องได้ตรง ๆ
+   */
+  async function cancelSub() {
+    if (isSupabaseEnabled && (!wsId || !legacyCancellationEnabled)) return;
     if (!window.confirm('ยกเลิกการต่ออายุอัตโนมัติ? แพ็กจะใช้ได้จนถึงวันครบรอบบิลปัจจุบัน')) return;
-    onUpdate({ ...data, subscription: { ...sub, autoRenew: false, status: 'cancelled' } });
+    setCancelErr(null);
+
+    if (!isSupabaseEnabled) {
+      // ปิดการต่ออายุ **แต่คงสถานะเดิม** — แพ็กที่จ่ายไปแล้วต้องใช้ได้ถึงวันครบรอบ
+      onUpdate({ ...data, subscription: { ...sub, autoRenew: false, cancelAtPeriodEnd: true } });
+      return;
+    }
+
+    if (!wsId) return;
+    setCancelBusy(true);
+    try {
+      const res = await cancelStripeSubscription(wsId);
+      if (!res.ok) {
+        // ❗ ห้ามเปลี่ยนสถานะเป็น 'cancelled' เมื่อปลายทางยังไม่ได้ยกเลิก — เงินจะยังถูกตัด
+        setCancelErr(cancelReasonText(res.reason));
+        return;
+      }
+      // 🔴 ห้ามแปะสถานะใหม่ลงบน `data` ที่อ่านไว้ **ก่อน** ยิงคำขอ (Codex P1 · ledger #135)
+      //    ระหว่างรอ Stripe เพื่อนร่วมทีมอาจเซฟงานลงฐาน · แต่ `onUpdate` จะ bump `rev`
+      //    แล้ว `wsSave` ก้อนเก่าทั้งก้อนทับกลับทันที
+      //    ⇒ ให้ App เป็นคนอ่านของล่าสุด + `migrate` + ตรวจว่ายังอยู่ workspace เดิม (ledger #138)
+      //      หน้านี้ถือ `data` ของ workspace ที่อาจถูกสลับไปแล้วระหว่างรอ ⇒ ตัดสินเองไม่ได้
+      const confirmed = res.subscription as typeof data.subscription | undefined;
+      if (!confirmed) {
+        setCancelErr('ผู้ให้บริการตอบกลับแล้ว แต่ยังยืนยันสถานะล่าสุดไม่ได้ — กรุณารีเฟรช');
+        return;
+      }
+      const applied = onServerSubscription ? onServerSubscription(wsId, confirmed) : false;
+      track('subscription_cancelled', { at_provider: res.cancelledAtProvider ? 1 : 0 });
+      if (!applied) {
+        // เขียนไม่ได้ = ไม่รู้ว่าของล่าสุดหน้าตาอย่างไร / สลับ workspace ไปแล้ว ⇒ ห้ามเขียนทับ
+        setCancelErr('หยุดการตัดเงินกับผู้ให้บริการเรียบร้อยแล้ว — กรุณารีเฟรชหน้านี้เพื่อดูสถานะล่าสุด');
+      }
+    } finally {
+      setCancelBusy(false);
+    }
   }
 
   function copyPayload() {
@@ -526,12 +596,18 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
       cls: dLeft !== null && dLeft <= 7 ? 'sb-expiring' : 'sb-active',
     },
     past_due: { label: 'เกินกำหนดชำระ', cls: 'sb-pastdue' },
-    cancelled: { label: 'ยกเลิกการต่ออายุแล้ว', cls: 'sb-cancel' },
+    cancelled: { label: 'ยกเลิกแล้ว — กลับเป็นแพ็กฟรี', cls: 'sb-cancel' },
     refunded: { label: 'คืนเงินแล้ว · Free', cls: 'sb-cancel' },
   };
+  // 🔴 "ปิดการต่ออายุ" ≠ "จบแล้ว" — ยังใช้แพ็กได้ถึงวันครบรอบที่จ่ายไปแล้ว
+  //    (status 'cancelled' = ปลายทาง ดาวน์เกรดเป็น free แล้ว · ตั้งโดย webhook/cron เท่านั้น)
+  const cancelPending = Boolean(sub.cancelAtPeriodEnd) && sub.status !== 'cancelled';
 
   const showSubCard =
-    sub.status === 'active' || sub.status === 'cancelled' || sub.status === 'past_due';
+    sub.status === 'active' || sub.status === 'cancelled' || sub.status === 'past_due' || sub.status === 'refunded';
+  const subBadge = cancelPending
+    ? { label: 'ปิดการต่ออายุแล้ว — ใช้ได้ถึงวันครบรอบ', cls: 'sb-cancel' }
+    : null;
   const INV_BADGE: Record<string, string> = { paid: 'ชำระแล้ว', pending: 'รอชำระ', failed: 'ล้มเหลว', refunded: 'คืนเงินเต็มจำนวน', partially_refunded: 'คืนเงินบางส่วน' };
 
   return (
@@ -778,8 +854,8 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
           <div className="bill-sub-main">
             <div className="bill-sub-top">
               <span className="bill-sub-plan">แพ็ก {PLANS.find(p => p.id === sub.plan)?.name}</span>
-              <span className={`bill-sub-badge ${STATUS_BADGE[effective].cls}`}>
-                {STATUS_BADGE[effective].label}
+              <span className={`bill-sub-badge ${(subBadge ?? STATUS_BADGE[effective]).cls}`}>
+                {(subBadge ?? STATUS_BADGE[effective]).label}
               </span>
             </div>
             <div className="bill-sub-meta">
@@ -805,16 +881,19 @@ export default function Billing({ data, onUpdate, wsId }: Props) {
             </div>
             {!isSupabaseEnabled && (effective === 'past_due' ||
               (dLeft !== null && dLeft <= 7) ||
+              cancelPending ||
               sub.status === 'cancelled') && (
-              <button className="bill-renew-btn" onClick={renewNow}>
-                ต่ออายุทันที
+              <button className="bill-renew-btn" onClick={renewNow} disabled={payBusy}>
+                {payBusy ? 'กำลังเปิดหน้าชำระเงิน…' : 'ต่ออายุทันที'}
               </button>
             )}
-            {!isSupabaseEnabled && sub.status !== 'cancelled' && (
-              <button className="bill-cancel-btn" onClick={cancelSub}>
-                ยกเลิกแพ็ก
+            {renewMsg && <div className="bill-renew-note">💡 {renewMsg}</div>}
+            {(!isSupabaseEnabled || legacyCancellationEnabled) && sub.status !== 'cancelled' && !cancelPending && (
+              <button className="bill-cancel-btn" onClick={cancelSub} disabled={cancelBusy}>
+                {cancelBusy ? 'กำลังยกเลิก…' : 'ยกเลิกแพ็ก'}
               </button>
             )}
+            {cancelErr && <p className="bill-cancel-err" role="alert">⚠️ {cancelErr}</p>}
             {isSupabaseEnabled && <a className="bill-renew-btn" href="mailto:support@b-tctraining.com?subject=CEO%20AI%20subscription">ติดต่อผู้ดูแลเรื่องสมาชิก</a>}
           </div>
         </div>

@@ -163,7 +163,7 @@ format: article|short_video|checklist|interactive · source: website|saas · mod
    14 พ.ย. 2569 และ `archived_at` ถูกเซ็ต ⇒ ครบวงจรถึงขั้นเก็บคลัง · ที่ขาดคือ **ฝั่งเราไม่เคยยิง**
 🔴 **`consent: 'analytics_opt_in'` เป็นค่าคงที่บังคับในสคีมา** ⇒ ห้ามส่งถ้าผู้ใช้ไม่ได้ยินยอมจริง
    (ค่านั้นเป็นคำประกาศแทนผู้ใช้ · ส่งทั้งที่ไม่ยินยอม = โกหก + ผิด PDPA)
-🔴 **taxonomy เขาแคบ** (3×7×4) · event เรา 185 ชื่อ ⇒ แมปได้ 10 ทาง · **ที่แมปไม่ได้ ห้ามเดาให้ลงช่อง**
+🔴 **taxonomy เขาแคบ** (3×7×4) · event เรา 189 ชื่อ ⇒ แมปได้ 10 ทาง · **ที่แมปไม่ได้ ห้ามเดาให้ลงช่อง**
 🔧 **แก้ฝั่งเขาแล้ว** (เจ้าของสั่ง 20 พ.ย. 69): ขยาย CHECK `topic` 4 → 7 + function v4 (เฉพาะ z.enum)
    เพราะเสา `start`/`side-income`/`money` ของเขาเอง **วัดไม่ได้** และ `money` ตรงกับเครื่องคำนวณเราเป๊ะ
    🟡 ยังไม่เห็นโค้ด UI ของเขา ⇒ ไม่ยืนยันได้ว่า UI แสดงค่าใหม่อย่างไร (เป็นการเพิ่มค่า ไม่ควรพัง)
@@ -266,7 +266,7 @@ format: article|short_video|checklist|interactive · source: website|saas · mod
 
 🚰 **สายท่อข้อมูลออก — รูปแบบกลาง → แปลง → ห่อ → เก็บ → ส่ง** (20 พ.ย. 2569 · ADR-0003/0004/0005/0008)
 ```
-เหตุการณ์ในแอป (analytics.track · 185 ชื่อ · ไม่นับ __tests__)
+เหตุการณ์ในแอป (analytics.track · 189 ชื่อ · ไม่นับ __tests__)
  ⓪ รูปแบบกลาง src/lib/eventFormat.ts  CEF: {schema,name,occurredAt,source,session,context,props}
       · source 'browser'|'server' (เบราว์เซอร์อ้างเรื่องเงินไม่ได้) · ตารางแปลงคำศัพท์สองฝั่งอยู่ที่นี่
       · sinksFor(name) ตอบ "event นี้ไปถึงไหน" — **คำนวณจากโค้ดจริง** ไม่ใช่รายการที่ประกาศ
@@ -431,6 +431,13 @@ CEO AI Thailand (ผลิตภัณฑ์ · Growth & Technology Engine) — 
 "เขียนถูก" ≠ "ทำงานจริง" · เครื่องมือทุกตัว (tsc/vitest/eslint/wrangler --dry-run) ตรวจแค่ว่าโค้ดถูก **ไม่มีตัวไหนตรวจว่าโค้ดถูกเรียกใช้**
 พิสูจน์ 4 ชั้น: ①โค้ดถูกเรียกจริงไหม ②ข้อมูลหน้าตาตรงกับที่ประกาศไหม (`as Partial<>` = ประกาศ ไม่ใช่ตรวจ) ③เครื่องมือที่ตรวจ = ตัวที่ใช้จริงไหม ④CI ขึ้น success แล้วไหม
 ⚠️ **"push แล้ว" ≠ "อยู่บน production แล้ว"** — เช็ค GitHub Actions ก่อนบอกผู้ใช้ให้ไปทดสอบเสมอ
+🔴 **`curl` ตอบ 401 ≠ "ปลายทางใช้งานได้"** — curl **ไม่ทำ CORS preflight** (ไม่ใช่เบราว์เซอร์ ไม่มี Origin)
+   ⇒ พิสูจน์ได้แค่ว่าฟังก์ชัน **ยังมีชีวิต** ไม่ได้พิสูจน์ว่า **ทางเดินจากหน้าเว็บไปถึงมัน** (ชั้น ③ ข้างบน)
+   เกิดจริง 25 ธ.ค. 2569 (ledger #129): ท่อรับเงินทั้ง 3 ทาง (`stripe-create-checkout` · `verify-slip`
+   · `verify-topup-slip`) อนุญาตแค่ `authorization, content-type` แต่ `supabase.functions.invoke`
+   **แนบ `apikey` + `x-client-info` เองเสมอ** ⇒ เบราว์เซอร์บล็อก POST ก่อนออกจากเครื่อง
+   ⇒ ผมรายงานว่า "ยิง HTTP แล้วตอบถูกต้อง" ทั้งที่ปุ่มจ่ายเงินไม่เคยทำงานเลย
+   กลไก: `functionCorsContract.test.ts` — หาชื่อที่ `src/` เรียกเอง แล้วอ่าน allowlist ในไฟล์ edge function จริง
 🚦 **ด่านเดียวก่อน commit ทุกครั้ง = `npm run ci`** (= `lint && build && test:run` — ขั้นเดียวกับที่ CI รันจริง)
    ห้ามพูดว่า "เทสต์ผ่าน" ถ้ารันแค่ `vitest`/`typecheck` — **`lint` คือขั้นที่ถูกลืมจนแดงติดกัน 54 รอบ 3 วัน** (ledger #36)
    และห้ามพูดว่า "เสร็จ" ถ้ายังไม่ได้เปิดดูผล CI รอบล่าสุดด้วยตาตัวเอง — เจ้าของไม่ควรต้องถ่ายภาพหน้าจอมาบอกเรา
@@ -441,11 +448,42 @@ CEO AI Thailand (ผลิตภัณฑ์ · Growth & Technology Engine) — 
    ⇒ **ด่านที่เคยจับ JWT ของผมได้ (ledger #96) ไม่ได้ทำงาน และไม่ได้แดงให้เห็น**
    🔑 อ่านผลด่านด้วยคำสั่งนี้ ห้ามนับจาก "ไม่มีสีแดงบนหน้า PR":
    `gh api repos/Kosid-B/vite-react/commits/<sha>/check-runs --jq '.check_runs[]|{name,conclusion,title:.output.title}'`
+   🔴 **และคำสั่งนั้นยังไม่ครบ — ผู้ตรวจไม่ได้ตอบช่องทางเดียวกันทุกตัว** (24 ธ.ค. 69 · ledger #123)
+   | ผู้ตรวจ | อ่านที่ไหน |
+   |---|---|
+   | GitHub Actions + App (build-test · gitleaks · GitGuardian · audit) | `commits/<sha>/check-runs` |
+   | **Vercel** | `commits/<sha>/status` · `deployments` — ⚠️ **ชื่อ project ต่อท้ายหายเมื่อเหลือ project เดียว** ⇒ นับจำนวน status ที่ขึ้นต้นด้วย `Vercel` ห้ามจับคู่ชื่อเต็ม (ledger #121) |
+   | 🔴 **Codex** (`chatgpt-codex-connector[bot]` · รันทุก PR ตั้งแต่ 18 ธ.ค. 69) | **`issues/<n>/comments` + `pulls/<n>/ccr/review_threads`** |
+   ⇒ `gh api repos/Kosid-B/vite-react/pulls/<n>/ccr/review_threads --jq '.[]|select(.resolved==false)'`
+   ⇒ สถานะย่ออยู่ใน comment ของ bot: `codex-review-state:v1` → `has_unresolved_findings`
+   🔴 **เกิดจริง: PR #494 merge ขึ้น production ทั้งที่ `has_unresolved_findings: true`** ค้าง 6 วัน
+   🔴 **ห้ามพูดว่า "ด่านผ่านครบ" และห้ามนับเป็นจำนวน (5/5)** — ให้บอกชื่อสิ่งที่อ่านมาจริง ๆ
+      เพราะผู้ตรวจตัวถัดไปที่ใช้ช่องทางใหม่ จะยังมองไม่เห็นเหมือนเดิม
    ⚠️ **ห้ามแก้ด้วยการยอมรับ `neutral` เป็นผ่าน** — ที่ถูกคือ **บอกชัดว่าตัวไหนไม่ได้ตรวจ แล้วให้เจ้าของตัดสิน**
       (รอบที่เกิด: gitleaks ยัง `success` ⇒ ความคุ้มกันเรื่อง secret ไม่เป็นศูนย์ แต่ **ไม่ครบตามที่ตั้งไว้**)
    🔴 สาเหตุที่ GitGuardian บอกว่า diff ใหญ่ **ตรวจจากเซสชันไม่ได้** — เป็นได้ทั้งขนาด diff เทียบ default branch
       ที่ถูกทับ หรือโควตา API ขององค์กร ⇒ เขียนว่า **ตรวจไม่ได้** ห้ามเดาเหตุ
    กลไก: `ciGate.test.ts` อ่าน **`ci.yml` และ `cloudflare-deploy.yml` ตัวจริง** ⇒ ขั้นใหม่ที่ไม่อยู่ใน `npm run ci` = แดงทันที
+   🔁 **แก้ 24 ธ.ค. 69 — ประโยคบนนี้เคยเป็นจริงแค่ครึ่งเดียว** (ledger #127) ด่านอ่านแค่ `/npm run (\w+)/`
+      ⇒ ขั้นที่สั่ง **`node --test` · `npx` · `bash` · `python` เดินผ่านฟรี** · พิสูจน์ด้วยของจริง: PR #505
+      เพิ่ม 7 สคริปต์ `node --test` เข้า `ci.yml` แล้วด่านยังเขียว **24/24** ⇒ ตอนนี้อ่าน **คำสั่งจริงทุกตัว**
+      (รวม `run: |` หลายบรรทัด + บรรทัดที่ต่อด้วย `\`) · allowlist มีแค่ `npm ci/install`
+      ⚠️ คุม **`ci.yml` เท่านั้น** — workflow ที่ deploy ยังใช้กฎ `npm run` เดิม เพราะมี `npx wrangler deploy`
+         ที่รันในเครื่องไม่ได้จริง ⇒ **ห้ามอ่านว่าคุ้มทุก workflow**
+
+🌿 **🔴 workflow มีผลเฉพาะกับ branch ที่ไฟล์นั้นอยู่ — แก้บน release branch ไม่กระทบ `main`** (วัด 24 ธ.ค. 69 · ledger #127)
+   GitHub อ่านไฟล์ workflow **จาก branch ที่เกิดเหตุการณ์** ไม่ใช่จาก default branch
+   🟢 **`main` มี workflow ไฟล์เดียวคือ `deploy.yml`** (`contents/.github/workflows?ref=main` คืนชื่อเดียว)
+   ⇒ สองประโยคที่เคยเขียนไว้ในรีโปนี้ **เป็นเท็จทั้งคู่ และแก้แล้ว**:
+     · *"เพิ่ม `main` ใน `security-scan.yml` ⇒ สแกน `main` ต่อไป"* — run ล่าสุดบน branch `main` = **1 ธ.ค. 69**
+       ทั้งที่ main ขยับ 15 ธ.ค. · `main` HEAD มี check-run แค่ `deploy`+`build` ⇒ **ถอด `main` ออกแล้ว**
+     · *"Pages จะค้างอยู่ที่ build ของ 8 ธ.ค."* — `main` ถือ **สำเนา `deploy.yml` ของตัวเอง** ที่ยังมี `push: [main]`
+       ⇒ Pages **รันอีกครั้ง 15 ธ.ค. 69 (success)** · หยุดได้ที่ `main` เท่านั้น ซึ่งเซสชันนี้แตะไม่ได้
+   🔴 **ผลที่ต้องรู้ก่อน merge อะไรเข้า `main`**: PR ที่ base เป็น `main` **ไม่มี `build-test` และไม่มี gitleaks/audit**
+      (merge ref อิง `main` ซึ่งไม่มีไฟล์) ⇒ เหลือแต่ **GitGuardian** ที่เป็น GitHub App · วัดจริงจาก **#503/#504**
+   🔴 **และ PR ที่ base เป็น branch กลางของ stack ก็ไม่มี `build-test`** (`ci.yml` ผูกกับ base = mainline เท่านั้น)
+      วัดจริงจาก **#499/#500** ⇒ stack ที่ซ้อนกันต้องมีตัวใดตัวหนึ่งชี้ mainline ถึงจะถูกตรวจ
+   กลไก: `ciGate.test.ts` ห้าม workflow ไหนประกาศ `main` ใน trigger + บังคับให้เหตุผลอยู่ในไฟล์ workflow จริง
 🔒 **`cloudflare-deploy.yml` มีขั้น `lint` แล้ว (22 ส.ค. 2569 · ห้ามลบ)** — เดิมรันแค่ `build` ⇒ ของที่ lint ไม่ผ่านขึ้น production ได้
    นั่นคือเหตุผลที่ CI แดง 54 รอบโดย**ไม่มีอาการอะไรให้สังเกต** (deploy ยังเขียวตลอด = CI ที่แดงไม่ได้กั้นอะไรเลย)
    ⚠️ ผลข้างเคียงที่ยอมรับแล้ว: lint แดง = deploy ไม่ออก แม้ตอนแก้ของเสียด่วน — **ทางออกคือแก้ lint ให้ผ่าน ไม่ใช่ลบขั้นนี้**
@@ -1239,6 +1277,91 @@ public.app_state          — user data (legacy, 1 row per user)
 public.workspaces         — workspace per company
 public.workspace_members  — members + roles (owner/admin/member)
 public.workspace_state    — AppData JSON per workspace (main store)
+  🔴 **ตารางนี้ถือทั้งข้อมูลที่ผู้ใช้แก้เองได้ และข้อมูลการเงินที่ห้ามแก้** (`0005` ให้ `wst_all … for all` กับสมาชิก)
+  ⇒ `subscription` ต้องเป็นของเซิร์ฟเวอร์: **BEFORE trigger `trg_guard_ws_subscription`** (migration `20261225095000`)
+    · `service_role` เขียน → `subscription.srvRev` +1 อัตโนมัติ · client ที่ส่งค่าเก่ากว่า → คง subscription เดิมไว้ (ฟิลด์อื่นเซฟปกติ)
+  🔴 **ห้ามแก้ด้วยการให้ webhook ขยับ `data.rev` สูงไว้** — `wsSaveOk()` ถือ `'stale'` ว่า**สำเร็จ**และไม่โหลดใหม่
+    ⇒ งานที่ผู้ใช้เพิ่งพิมพ์หายเงียบ = แย่กว่าบั๊กเดิม (ledger #132)
+  🟡 **ยังไม่ได้ apply ลง production** (การแก้ฐานถูกระบบความปลอดภัยของเซสชันกั้น) ⇒ **ห้ามพูดว่าช่องนี้ปิดแล้ว**
+  ⚠️ **ข้อจำกัดที่ยอมรับแล้ว**: แท็บที่ถือ `srvRev` เก่าแล้วแก้ subscription เอง (กดยกเลิก · เลือกแพ็ก)
+    จะเห็นว่าสำเร็จแต่ไม่ถูกบันทึก — **ไม่ใช่พฤติกรรมใหม่** (`wsSaveOk()` ถือ `'stale'` ว่าสำเร็จอยู่แล้ว
+    ⇒ ทั้งก้อนถูกทิ้งเงียบได้ก่อนหน้านี้) ⇒ ทางแก้จริงคือให้ client โหลดใหม่เมื่อ `srvRev` ไม่ตรง — **แยก PR**
+  🔴 **สองด่านที่ "ทำให้เซฟไม่ได้" ซึ่งอันตรายกว่าบั๊กที่กัน — ปิดแล้วทั้งคู่ (รีวิวจากอีกเธรด)**
+    ① `current_setting('request.jwt.claims', true)` คืน **สตริงว่าง** ได้บน connection ที่ใช้ซ้ำ
+      ⇒ `''::jsonb` = error ⇒ เขียน `workspace_state` ล้มทั้งก้อน ⇒ ต้องครอบ `nullif(…, '')` เสมอ
+    ② ขยับตัวนับทุกครั้งที่ `service_role` เขียน = แท็บทุกตัวเก่าทันทีแม้ไม่เกี่ยวกับการจ่ายเงิน
+      ⇒ ต้องขยับเฉพาะเมื่อ `subscription` **เปลี่ยนจริง** (`is distinct from`)
+  🔴 **อีกสองด่านแบบเดียวกัน — Codex จับได้บน PR #524 เอง (ปิดแล้วทั้งคู่)**
+    ③ `^[0-9]+$` ยอม `'9223372036854775808'` ซึ่ง **ล้น bigint** ⇒ cast ระเบิด ⇒ เซฟล้มทั้งก้อน
+      และถ้าค่าสูงสุดถูกเก็บได้สำเร็จ ทุกการเขียนของ `service_role` จะล้มที่ `+1` **ตลอดไป**
+      ⇒ จำกัด `^[0-9]{1,15}$` (เหลือที่ให้ +1 มหาศาล · ของจริงขยับทีละ 1)
+    ④ 🔴 `verify-slip` ตอบ `state.subscription` **ที่ประกอบในหน่วยความจำ** ซึ่งยังไม่มี `srvRev`
+      (trigger เป็นคนใส่ตอนเขียน) ⇒ `Billing.tsx` ติดตั้งของที่ไม่มีตัวนับ ⇒ การแก้ subscription
+      ครั้งถัดไปของเซสชันนั้นถูกคงของเดิมไว้เงียบ ๆ — **บนเส้นทางหลังจ่ายเงินสำเร็จพอดี**
+      ⇒ `upsert(...).select("data").single()` แล้วตอบ **แถวที่ฐานเก็บจริง**
+      ⇒ ข้อจำกัดด้านบนเหลือเฉพาะแท็บอื่นที่เปิดค้างไว้ ไม่ใช่แท็บที่เพิ่งจ่ายเงิน
+  🔑 **กฎที่เหลือไว้**: ตอบกลับจาก edge function ต้องเป็น "ของที่ฐานเก็บจริง" ไม่ใช่ "ของที่ตั้งใจจะเก็บ"
+    ทุกครั้งที่มี trigger/default/คอลัมน์คำนวณเข้ามาเกี่ยวข้อง
+  กลไก: `subscriptionServerOwned.test.ts` (13 · อ่านไฟล์ migration + `verify-slip` ตัวจริง · ยืนยันแดงจริง 6 แบบ)
+🔴 **ทางเงินออกก็ต้องถึงผู้ให้บริการจริง — ไม่ใช่แค่เปลี่ยน JSON** (ledger #133 · 25 ธ.ค. 69)
+  `stripe-create-checkout` สร้างเซสชัน **`mode:"subscription"`** ⇒ Stripe ตัดเงินเองทุกงวด
+  แต่ `Billing.cancelSub()` เดิมเขียนแค่ `{ autoRenew:false, status:'cancelled' }` ลง `workspace_state`
+  ⇒ 🔴 **ลูกค้าเห็นว่ายกเลิกแล้ว แต่เงินยังถูกตัดทุกเดือน** · `grep` ทั้งรีโปหา `cancel_at_period_end`/`billing_portal` = **0**
+  🔑 **ราก: โค้ดเดิมไม่ได้ผิด — ข้อสมมติที่มันยืนอยู่หายไป** (เขียนตอนจ่ายด้วยสลิป ซึ่งไม่มีการตัดอัตโนมัติ)
+    ⇒ เปิดการตัดอัตโนมัติเมื่อไร **ต้องไล่ดูทุกที่ที่เคยสมมติว่า "ไม่มีการตัดอัตโนมัติ"**
+  ⇒ กฎวันนี้: การยกเลิก/คืนเงิน/เปลี่ยนแพ็ก **ต้องสั่งที่ผู้ให้บริการก่อน แล้วค่อยเขียนสถานะของเรา**
+    · ใช้ `cancel_at_period_end: true` **ห้ามลบ subscription ทิ้ง** (ลูกค้าจ่ายรอบนี้ไปแล้ว ต้องได้ใช้จนหมดรอบ
+      · Stripe ยิง `customer.subscription.deleted` ตอนสิ้นรอบ ⇒ webhook ดาวน์เกรดเป็น free เอง)
+    · `invoice.paid` เก็บ `subscription.providerSubscriptionId` + `invoice.provider = 'stripe'` — **ไม่มี id = ยกเลิกแทนลูกค้าไม่ได้**
+    · **fail-closed**: จ่ายผ่าน Stripe แต่ไม่มี id ⇒ `provider_id_missing` + **ห้ามเขียนว่า cancelled**
+      ข้อความถึงผู้ใช้ต้องบอกว่า *"การตัดเงินยังทำงานอยู่"* (เงียบ = โกหกซ้ำรอบสอง)
+    · UI เปลี่ยนสถานะ **หลัง** `res.ok` เท่านั้น
+  🟡 **ยังไม่เคยทดสอบกับ Stripe จริง** (ต้องมีคนจ่ายก่อนถึงจะมี subscription ให้ยกเลิก)
+    ⇒ **ห้ามพูดว่า "ยกเลิกได้แล้ว"** · ที่พูดได้คือ "โค้ดมีแล้วและมีด่านเฝ้า"
+  🔴 **และปลายทางยกเลิกเองก็เปิดรูใหม่ 2 รู — ปิดแล้ว (ledger #134)**
+    ① `providerSubscriptionId` อยู่ใน `workspace_state` ที่ **สมาชิกเขียนเองได้** ⇒ ใส่ id ของ workspace อื่น
+      = ยกเลิกแพ็กที่คนอื่นจ่ายเงิน ⇒ ต้อง `subscriptions.retrieve()` **ก่อน** `update()` แล้วเทียบ
+      `metadata.workspace_id` · ไม่ตรงหรือไม่มี metadata = `subscription_owner_mismatch` (fail-closed)
+    ② `upsert` ก้อนที่อ่านไว้ก่อนยิง Stripe = ทับงานที่เพื่อนร่วมทีมเซฟระหว่างนั้น ⇒ compare-and-set
+      บน **`updated_at`** + อ่านใหม่แล้วลองซ้ำ · เขียนไม่ลงแต่ Stripe หยุดแล้ว = `save_conflict`
+      🔴 **ยามต้องเป็น `updated_at` ไม่ใช่ `rev`** (ledger #136) — `invoice.paid` ของ webhook **คง `rev` เดิม**
+        แล้วเปลี่ยนแค่ `subscription` ⇒ ยาม `rev` มองไม่เห็นการจ่ายเงินที่เพิ่งลง = ทับใบเสร็จหาย
+        ⇒ **ก่อนตั้งยาม CAS ให้ไล่ว่า "ใครเขียนตารางนี้บ้าง" แล้วถามว่า "เขาขยับตัวที่เราใช้เป็นยามไหม"**
+      🔴 **และทุกรอบของ retry ต้องเทียบว่า `providerSubscriptionId` ยังเป็นตัวที่เรายกเลิกไป** (ledger #137)
+        — มีคนสมัครใหม่ระหว่างนั้นได้ ⇒ แปะ cancelled ลงตัวใหม่ = ปุ่มยกเลิกหาย เงินยังถูกตัด (บั๊ก #133 กลับมา)
+        ⇒ ไม่ตรง = `subscription_changed` **ห้ามเขียน** · กฎ: **retry ต้องตรวจ "ตัวตนของวัตถุ" ไม่ใช่แค่ "ความใหม่ของข้อมูล"**
+      และข้อความต้องขึ้นต้นว่า **"หยุดการตัดเงิน...แล้ว"** (ปล่อยให้เข้าใจว่ายังถูกตัด = โกหกกลับทาง)
+    ③ 🔴 **และ client ก็ทับกลับได้อีกชั้น (ledger #135)** — `onUpdate({ ...data })` ใช้ก้อนที่อ่านไว้
+      ก่อนยิงคำขอ · `updateData` bump `rev` แล้ว `wsSave` ทั้งก้อน ⇒ ต้อง `wsLoad()` อ่านของล่าสุด
+      ก่อน แล้วแปะ subscription ที่เซิร์ฟเวอร์ยืนยันลงบนนั้น · อ่านกลับไม่ได้ = **ห้ามเขียน** ให้บอกผู้ใช้รีเฟรช
+      🔑 บทเรียน: **ตารางนี้มีหลายทางเขียน** — ปิดทางเซิร์ฟเวอร์อย่างเดียวไม่พอ
+    ④ 🔴 **และขา `wsLoad` นั้นถูกวางผิดชั้น (ledger #138)** — หน้าจอไม่รู้ว่า `dataRef` เป็นของ workspace ไหน
+      (สลับ ws ระหว่างรอ = ข้อมูล A ไปโผล่ใต้ B แล้วถูกเซฟลง B) และไม่เห็น `migrate()` ที่อยู่ใน `App.tsx`
+      (แถวคลาวด์คีย์ไม่ครบ ⇒ `updateData` ระเบิด) ⇒ ย้ายเป็นประตูเดียว **`App.applyServerSubscription(ws, sub)`**
+      ที่ตรวจ `dataWsRef` **ทั้งก่อนและหลัง** `await` + `migrate(cloud)` · คืน `false` = ยังไม่ได้เขียน ⇒ บอกให้รีเฟรช
+      🔑 กฎ: **โค้ดที่เขียนลงสถานะกลาง ต้องอยู่ที่เดียวกับเจ้าของสถานะนั้น** ไม่ใช่หน้าจอที่บังเอิญเป็นคนสั่ง
+    ⑤ 🔴 **และขา `wsLoad` ถูกถอดทิ้งทั้งเส้นในที่สุด (ledger #139)** — ก้อนจากคลาวด์ไม่มีงานที่ผู้ใช้เพิ่งพิมพ์
+      (หน่วงเซฟ 800ms) และอาจถือ subscription ที่ใหม่กว่าคำตอบที่เราถืออยู่ ⇒ แทนที่ทั้งก้อน = งานหาย
+      ⇒ `applyServerSubscription` แปะ **เฉพาะช่อง `subscription`** ลงบน `dataRef.current` · ไม่แตะข้อมูลธุรกิจ
+      🔑 **กฎที่แพงที่สุดของ PR นี้: เจออาการเดิมซ้ำรอบที่สาม ให้สงสัย "วิธี" ไม่ใช่ "รายละเอียด"**
+      (หกรอบติดเป็นค่าบำรุงรักษาของการเลือก "อ่านทั้งก้อนแล้วเขียนทั้งก้อน" กับโจทย์ "เปลี่ยนค่าช่องเดียว")
+      🟡 **ยังไม่ปิดครบ**: การเซฟของทั้งแอปยังส่ง `data` ทั้งก้อน ⇒ ทางแก้จริงคือ rpc ที่ `jsonb_set`
+      เฉพาะช่องนั้น ซึ่งต้องแก้ฐานข้อมูล — **ยังถูกกั้น**
+  ⑥ 🔴 **และสถานะที่เขียนลงไปก็ผิดความหมาย (ledger #140)** — `status:'cancelled'` ในรีโปนี้คือ
+      **สถานะปลายทาง** (`billing-cron` ตั้งพร้อม `plan:'free'`) · `access.baseRank()` ให้สิทธิ์เฉพาะ
+      `active`/`past_due` และ `isExpired()` ถือ `cancelled` = หมดอายุ **ไม่ดู `currentPeriodEnd`**
+      ⇒ กดยกเลิก = **ตัดสิทธิ์ทันที** ทั้งที่กล่องยืนยันสัญญาว่าใช้ได้ถึงวันครบรอบ และจ่ายรอบนี้แล้ว
+      ⇒ ใช้ธงแยก **`subscription.cancelAtPeriodEnd`** · คงสถานะเดิม · ปิดท้ายโดย
+        `customer.subscription.deleted` (สำรอง: cron เห็น `autoRenew:false` แล้วดาวน์เกรดเมื่อพ้น grace)
+      ⇒ `applyPaidInvoice` **ล้างธงเสมอ** เมื่อจ่ายรอบใหม่ · หน้าจอแยกป้ายสองแบบ
+      🔑 **ก่อนเขียนค่าของ enum ที่มีอยู่ ให้ grep หาว่าใครอ่านมันบ้าง** — ค่าที่ชื่อตรงกับสิ่งที่เรากำลังทำ
+        คือกับดักที่เนียนที่สุด
+  🔴 **ลบบัญชีก็ต้องหยุดเงินก่อน (ledger #141)** — `delete-account` ลบ `workspace_state` ที่ถือ
+    `providerSubscriptionId` **และ** ตัดทางล็อกอิน ⇒ ไม่มีใครยกเลิกได้อีกเลย
+    ⇒ ลำดับบังคับ: ยกเลิกที่ Stripe (**ทันที** ไม่ใช่สิ้นรอบ) → แล้วค่อยลบ · **fail-closed**:
+      หยุดเงินไม่ได้ = ไม่ลบบัญชี · ตรวจ `metadata.workspace_id` ก่อนสั่งยกเลิกเสมอ (#134)
+  กลไก: `subscriptionCancelContract.test.ts` (14 · อ่าน 9 ไฟล์จริง · ยืนยันแดงจริง 17 แบบ)
+
 public.app_admins         — system admins (support@b-tctraining.com)
 public.marketplace_skills — skill ที่ admin วางขาย (0006)
 public.skill_purchases    — บันทึกการซื้อ skill + pay_method (0007)
@@ -1277,6 +1400,7 @@ public.ai_topup           — Top-up packs: credits AI เพิ่มต่อ 
 | generate-badge | ❌ | ISO badge PNG (public GET) |
 | billing-cron | ❌ | ต่ออายุ/downgrade อัตโนมัติ (deployed prod v30) |
 | verify-slip | ✅ | ตรวจสลิปกับธนาคารจริงผ่าน SlipOK → เปิดแพ็ก server-side (deployed prod · LIVE) |
+| stripe-cancel-subscription | ✅ | ยกเลิกการต่ออายุ **ที่ฝั่ง Stripe** (`cancel_at_period_end`) — ใหม่ 25 ธ.ค. 69 · ดูกฎด้านล่าง |
 | promptpay-webhook | ❌ | รับ webhook จาก payment gateway |
 | hubspot-sync | ❌ | ซิงก์ platform_leads → HubSpot CRM (contacts upsert by email · cron · code-ready ยังไม่ deploy — รอ HUBSPOT_TOKEN) |
 | marketing-behavior-ingest | ✅ | รับ behavior event จากหน้าเว็บ → เขียนลง `marketing_os` (ย้ายมา 22 พ.ย. 69 · ADR-0011) · **ซอร์สอยู่ในรีโปแล้ว** `supabase/functions/marketing-behavior-ingest/` |
@@ -1319,7 +1443,14 @@ const SERPER_KEY = Deno.env.get('SERPER_API_KEY') ?? '';
 │                     ⇒ ประกาศเป็นค่าว่าง = คีย์ถูกล้างทุกครั้งที่ merge (ledger #82) · Secret ไม่ถูกลบ
 │ Supabase Fn       : ANTHROPIC_API_KEY ✅, CRON_SECRET ✅, SERPER_API_KEY ✅, RESEND_API_KEY ✅
 │                     SLIPOK_API_KEY ✅ (ขึ้นต้น SLIPOKWL…), SLIPOK_BRANCH_ID ✅ =72189 (ตรวจสลิป verify-slip)
-│ Pending           : WEBHOOK_SECRET (ตั้งพร้อม payment gateway)
+│ 🔁 **แก้ 25 ธ.ค. 2569 — เคยเขียนว่า `Pending: WEBHOOK_SECRET` = ผิด** (ledger #130)
+│    วัดจริง: ยิง secret ผิดใส่ `promptpay-webhook` → **403 forbidden** ⇒ `WEBHOOK_SECRET` **ถูกตั้งแล้ว**
+│    (ด่านนั้นตอบ 403 ได้ก็ต่อเมื่อ env ไม่ว่าง) · `CRON_SECRET` ก็วัดแบบเดียวกัน (`checkup-report` → 403)
+│ 🔴 **ห้ามเขียนด่าน secret แบบ `if (SECRET && x !== SECRET)`** — ไม่มี secret = ไม่ตรวจอะไรเลย
+│    ⇒ ใครก็ได้ POST `paid:true` + `plan_id:"scale"` แล้วได้แพ็กฟรี · ที่ถูกคือ `if (!SECRET || x !== SECRET)`
+│    กลไก: `webhookSecretContract.test.ts` อ่าน `config.toml` หาปลายทาง `verify_jwt=false` เองแล้วสแกนไฟล์จริง
+│ 🔴 **ค่าของ `CRON_SECRET` ถูกเก็บเป็นข้อความธรรมดาใน `cron.job.command`** (เห็นได้ด้วย `select … from cron.job`)
+│    ⇒ ใครอ่านฐานได้ = ได้คีย์ไปเรียก cron ทุกตัว · ยังไม่แก้ (ต้องย้ายไปใช้ Vault + หมุนคีย์ = งานแยก)
 │ 🟢 **`SUPABASE_ACCESS_TOKEN` (GitHub secret) — เจ้าของตั้งแล้ว 26 พ.ย. 2569** (ค้างมาตั้งแต่ ledger #87)
 │    ⇒ workflow `supabase-functions-deploy.yml` เดินผ่านด่าน token แล้ว
 │    ⚠️ ถ้ามันแดงที่ขั้น "ตรวจว่ามี access token" อีก = token ถูกลบ/หมดอายุ/ตั้งผิดช่อง

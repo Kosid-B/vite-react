@@ -47,12 +47,12 @@ function toContact(lead: Record<string, unknown>) {
 
 Deno.serve(async (req) => {
   // กันเรียกจากภายนอก (เหมือน lead-nurture/billing-cron)
-  if (CRON_SECRET) {
-    const auth = req.headers.get("authorization") ?? "";
-    const url = new URL(req.url);
-    if (auth !== `Bearer ${CRON_SECRET}` && url.searchParams.get("secret") !== CRON_SECRET) {
-      return new Response("unauthorized", { status: 401 });
-    }
+  // 🔴 fail-closed: ไม่มี CRON_SECRET = ปฏิเสธ ห้ามเปิดให้ใครก็เรียกได้ (ledger #130)
+  if (!CRON_SECRET) return Response.json({ error: "not_configured" }, { status: 503 });
+  const auth = req.headers.get("authorization") ?? "";
+  const secretQs = new URL(req.url).searchParams.get("secret");
+  if (auth !== `Bearer ${CRON_SECRET}` && secretQs !== CRON_SECRET) {
+    return new Response("unauthorized", { status: 401 });
   }
   if (!HUBSPOT_TOKEN) {
     return Response.json({ skipped: "no HUBSPOT_TOKEN — ตั้ง secret ก่อนใช้งาน" });

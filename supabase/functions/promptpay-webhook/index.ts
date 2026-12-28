@@ -68,7 +68,7 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("method_not_allowed", { status: 405 });
 
   const secret = req.headers.get("x-webhook-secret") ?? new URL(req.url).searchParams.get("secret") ?? "";
-  if (WEBHOOK_SECRET && secret !== WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
+  if (!WEBHOOK_SECRET || secret !== WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
 
   let evt: any;
   try { evt = await req.json(); } catch { return new Response("bad_json", { status: 400 }); }

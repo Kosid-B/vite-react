@@ -34,9 +34,13 @@ const PLAN_LABEL: Record<string, string> = {
 };
 
 // เดาแพ็ก/รอบจากยอดเงิน (บาท) — fallback สำหรับ Payment Link แบบ static ที่ไม่มี metadata plan/cycle
-// (starter 790/7900 · growth 1490/14900 · scale 5900/59000 — ยอดไม่ชนกันแล้ว) · dynamic checkout ส่ง metadata.plan_id เสมอ
+// รายปี = ราคารายเดือน × ANNUAL_MONTHS_CHARGED (11 เดือน · src/lib/access.ts) ⇒ 8,690 / 16,390 / 64,900
+// 🔴 ยอดเก่า 7,900/14,900/59,000 (10 เดือน) คงไว้ด้วย เพราะลิงก์/ซับสคริปชันที่สร้างไว้ก่อนแก้ราคา
+//    ยังเรียกเก็บยอดเดิมอยู่ — ถอดออก = ลูกค้าจ่ายแล้วแพ็กไม่เปิด
+// ด่าน: src/lib/__tests__/stripeServerPrices.test.ts
 const PRICE_TO_PLAN: Record<number, { plan: string; cycle: string }> = {
   790: { plan: "starter", cycle: "monthly" }, 1490: { plan: "growth", cycle: "monthly" }, 5900: { plan: "scale", cycle: "monthly" },
+  8690: { plan: "starter", cycle: "yearly" }, 16390: { plan: "growth", cycle: "yearly" }, 64900: { plan: "scale", cycle: "yearly" },
   7900: { plan: "starter", cycle: "yearly" }, 14900: { plan: "growth", cycle: "yearly" }, 59000: { plan: "scale", cycle: "yearly" },
 };
 
@@ -117,8 +121,23 @@ Deno.serve(async (req) => {
   // ── จ่ายผ่าน Payment Link (static: บัตร/PromptPay) → เปิดแพ็ก ──
   if (event.type === "checkout.session.completed") {
     const s = event.data.object as Stripe.Checkout.Session;
+    // The project-scoped webhook exclusively owns tagged checkout intents.
+    if (s.metadata?.project || s.metadata?.intent_id) return new Response("delegated_to_project_webhook", { status: 200 });
     const workspaceId = s.client_reference_id ?? (s.metadata?.workspace_id ?? "");
     if (!workspaceId) return new Response("missing_ref", { status: 200 });
+
+    // 🔴 **subscription mode = ปล่อยให้ `invoice.paid` จัดการตัวเดียว** (Codex P2 · 25 ธ.ค. 2569)
+    //    `stripe-create-checkout` สร้างเซสชัน mode "subscription" ⇒ การจ่ายครั้งแรกยิง **สอง event**
+    //    และสองสาขานี้ใช้ idempotency key คนละตัว (session.id กับ invoice.id)
+    //    ⇒ `applyPaidInvoice` นับเป็นการจ่ายสองครั้ง = ใบเสร็จซ้ำ ยอดรวมเป็นสองเท่า + ต่ออายุเกินหนึ่งงวด
+    //    ⚠️ ปลอดภัยเพราะ `subscription_data.metadata` ติดไปกับ subscription ⇒ `invoice.paid` อ่าน
+    //       workspace_id/plan/cycle ได้ทุกงวด (สาขานั้น retrieve subscription เป็นทางสำรองอีกชั้น)
+    //    ⚠️ แปลว่า **Payment Link แบบ subscription จะไม่เปิดแพ็ก** เพราะไม่มี metadata ชุดนั้น
+    //       — ยอมรับได้ เพราะลิงก์ราคาตายตัวถูกถอดออกแล้ว (`stripePaymentLinks.test.ts` เฝ้าอยู่)
+    //       ถ้าจะกลับมาใช้ลิงก์อีก ต้องตั้ง metadata ฝั่ง Stripe ให้ครบก่อน
+    if (s.mode === "subscription") {
+      return new Response(JSON.stringify({ ok: true, deferred_to: "invoice.paid" }), { status: 200, headers: { "content-type": "application/json" } });
+    }
 
     const amount = Math.round((s.amount_total ?? 0) / 100); // สตางค์ → บาท
     // แพ็ก/รอบ: ใช้ metadata ถ้ามี (dynamic) ไม่งั้นเดาจากยอด (static link)
@@ -169,6 +188,7 @@ Deno.serve(async (req) => {
       catch { /* ignore */ }
     }
 
+    if (meta.project || meta.intent_id) return new Response("delegated_to_project_webhook", { status: 200 });
     const workspaceId = meta.workspace_id ?? "";
     const plan = meta.plan_id ?? "";
     const cycle = meta.cycle === "yearly" ? "yearly" : "monthly";
@@ -187,6 +207,10 @@ Deno.serve(async (req) => {
       xenditId: inv.id,                          // ใช้ invoice.id ของ Stripe เป็น idempotency key
       invoiceId: "inv-" + Date.now().toString(36),
       now: new Date(),
+      // 🔴 เก็บ id ของ subscription ไว้ ไม่งั้น "ปุ่มยกเลิก" ในแอปจะเปลี่ยนแค่ JSON
+      //    แล้ว Stripe ตัดเงินงวดถัดไปต่อ ทั้งที่หน้าจอบอกว่ายกเลิกแล้ว (Codex P1 · 25 ธ.ค. 2569)
+      providerSubscriptionId: typeof inv.subscription === "string" ? inv.subscription : undefined,
+      provider: "stripe",
     });
     if (alreadyProcessed) return new Response(JSON.stringify({ ok: true, dedup: true }), { status: 200, headers: { "content-type": "application/json" } });
 
@@ -208,17 +232,30 @@ Deno.serve(async (req) => {
   if (event.type === "customer.subscription.deleted") {
     const s = event.data.object as Stripe.Subscription;
     const meta = (s.metadata ?? {}) as Record<string, string>;
+    if (meta.project || meta.intent_id) return new Response("delegated_to_project_webhook", { status: 200 });
     const workspaceId = meta.workspace_id ?? "";
     if (!workspaceId) return new Response("missing_ref", { status: 200 });
 
-    const { data: row } = await admin.from("workspace_state").select("data").eq("workspace_id", workspaceId).maybeSingle();
+    // 🔴 เช็ก error ของการอ่านด้วย (Codex P1) — ปล่อยทิ้ง = state เป็น {} ⇒ `nextState` ที่ spread จากมัน
+    //    ทับข้อมูลธุรกิจของลูกค้าหายทั้งก้อน · ตอบ 500 ให้ Stripe ส่งซ้ำ ดีกว่าเขียนทับ
+    const { data: row, error: readErr } = await admin.from("workspace_state").select("data").eq("workspace_id", workspaceId).maybeSingle();
+    if (readErr) {
+      console.error(`downgrade_failed ${workspaceId}: read ${readErr.message}`);
+      return new Response(JSON.stringify({ ok: false, reason: "downgrade_failed" }), { status: 500, headers: { "content-type": "application/json" } });
+    }
     const state = ((row as { data?: Record<string, unknown> } | null)?.data ?? {}) as Record<string, unknown>;
     const sub = (state.subscription ?? {}) as Record<string, unknown>;
     if (sub.plan === "free" || sub.status === "canceled") return new Response(JSON.stringify({ ok: true, noop: true }), { status: 200, headers: { "content-type": "application/json" } });
 
     const nextState = { ...state, subscription: { ...sub, plan: "free", status: "canceled" } };
-    await admin.from("workspace_state")
+    // 🔴 เขียนไม่สำเร็จ = แพ็กยังเปิดอยู่ทั้งที่ Stripe ยกเลิกแล้ว ⇒ ต้องตอบ 500 ให้ Stripe ส่งซ้ำ
+    //    เดิมปล่อย error ทิ้ง แล้วส่งอีเมล + ตอบ 200 ⇒ Stripe ไม่มีอะไรให้ retry และไม่มีใครรู้
+    const saved = await admin.from("workspace_state")
       .upsert({ workspace_id: workspaceId, data: nextState, updated_at: new Date().toISOString() }, { onConflict: "workspace_id" });
+    if (saved.error) {
+      console.error(`downgrade_failed ${workspaceId}: ${saved.error.message}`);
+      return new Response(JSON.stringify({ ok: false, reason: "downgrade_failed" }), { status: 500, headers: { "content-type": "application/json" } });
+    }
 
     const userEmail = await lookupEmail(admin, workspaceId);
     if (userEmail) await sendMail(userEmail, "แพ็ก CEO AI Thailand ถูกยกเลิกแล้ว",

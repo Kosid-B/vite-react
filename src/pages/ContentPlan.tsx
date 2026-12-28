@@ -1,5 +1,6 @@
 import type { AppData } from '../types';
 import EditableList from '../components/EditableList';
+import LawsHint from '../components/LawsHint';
 
 interface Props {
   data: AppData;
@@ -7,6 +8,11 @@ interface Props {
   onMonthChange: (i: number) => void;
   onUpdate: (data: AppData) => void;
 }
+
+const LAWS = [
+  { name: "Goal-Gradient", desc: "เห็น 3 เดือนพร้อมกัน → รู้สึกใกล้เป้า อยากทำต่อ" },
+  { name: "Miller's Law", desc: "4 คอลัมน์ = 4 ประเภทเนื้อหา สมองจัดกลุ่มได้ทันที" },
+];
 
 export default function ContentPlan({ data, activeMonth, onMonthChange, onUpdate }: Props) {
   const month = data.contentPlan[activeMonth];
@@ -66,8 +72,7 @@ export default function ContentPlan({ data, activeMonth, onMonthChange, onUpdate
         <div className="page-title">Content Plan</div>
         <div className="page-meta">
           <span className="meta-chip">3 เดือนแรก</span>
-          <span className="law-badge" data-tip={"Goal-Gradient Effect: แสดง 3 เดือน\nทำให้เห็นว่า 'เกือบถึงแล้ว' → อยากทำต่อ"}>Goal-Gradient</span>
-          <span className="law-badge" data-tip={"Miller's Law: 4 คอลัมน์ 4 ประเภทเนื้อหา\nสมองจัดกลุ่มได้ทันที"}>Miller's Law</span>
+          <LawsHint laws={LAWS} />
         </div>
       </div>
 

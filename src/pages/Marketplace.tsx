@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { AppData, Deal, DealStatus, MarketPartner } from '../types';
 import { baht } from '../utils';
 import PodOpportunityPanel from '../components/PodOpportunityPanel';
+import LawsHint from '../components/LawsHint';
 
 interface Props {
   data: AppData;
@@ -14,6 +15,12 @@ const DEAL_STATUS: Record<DealStatus, { label: string; cls: string }> = {
   closed: { label: 'ปิดดีล', cls: 'ds-closed' },
   cancelled: { label: 'ยกเลิก', cls: 'ds-cancel' },
 };
+
+const LAWS = [
+  { name: "Jakob's Law", desc: "การ์ดคู่ค้าแบบ marketplace ที่ผู้ใช้คุ้นเคย เลือกได้ทันที" },
+  { name: "Von Restorff", desc: "การ์ดรายได้ค่าดำเนินการ 3% ใช้สีเขียวเข้มให้โดดเด่นที่สุด" },
+  { name: "Social Proof", desc: "เรตติ้ง + ป้าย Verified สร้างความเชื่อใจก่อนจับคู่" },
+];
 
 export default function Marketplace({ data, onUpdate }: Props) {
   // ทน marketplace/partners/deals ที่หายหรือผิดชนิด (data ไม่ครบ) — ไม่ให้ทั้งหน้าล่ม
@@ -79,9 +86,7 @@ export default function Marketplace({ data, onUpdate }: Props) {
           <span className="meta-chip">{m.partners.length} คู่ค้า</span>
           <span className="meta-chip">{m.deals.length} ดีล</span>
           <span className="meta-chip" style={{ borderColor: 'var(--green)', color: 'var(--green)' }}>ค่าดำเนินการ {m.feePct}%</span>
-          <span className="law-badge" data-tip={"Jakob's Law: การ์ดคู่ค้าแบบ marketplace\nที่ผู้ใช้คุ้นจาก Fiverr/Lazada\nหาและเลือกคู่ค้าได้ทันที"}>Jakob's Law</span>
-          <span className="law-badge" data-tip={"Von Restorff Effect: การ์ดรายได้ค่าดำเนินการ 3%\nใช้สีเขียวเข้มตัดกับการ์ดอื่น\nให้ตัวเลขรายได้โดดเด่นที่สุด"}>Von Restorff</span>
-          <span className="law-badge" data-tip={"Social Proof: เรตติ้ง + ป้าย Verified\nสร้างความเชื่อใจก่อนตัดสินใจจับคู่"}>Social Proof</span>
+          <LawsHint laws={LAWS} />
         </div>
       </div>
 

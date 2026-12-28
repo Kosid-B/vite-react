@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLandingTheme } from '../lib/landingTheme';
 import { track } from '../lib/analytics';
 import { trackQuickcheckStep } from '../lib/quickcheckSignupFunnel';
@@ -12,6 +12,7 @@ import {
 } from '../lib/productQuickCheck';
 import { currentFunnelSession } from '../lib/landingFunnel';
 import { supabase, isSupabaseEnabled } from '../lib/supabase';
+import { reportError } from '../lib/errorReport';
 
 /* ProductQuickCheck — ประตูหน้าของระบบ: กรอกตัวเลขสินค้า → เห็นคำตอบทันที → ค่อยสมัคร
  *
@@ -27,6 +28,9 @@ const BIZ_OPTIONS: SkillBiz[] = ['food', 'retail', 'service', 'online', 'manufac
 /** ตัวเลขตัวอย่างตอนเปิดหน้า — ชุดเดียวกับ placeholder เดิม (ร้านอาหารทั่วไป)
  *  ต้องเป็นเคสที่ "ดูดีแต่มีปัญหา" ถึงจะสอนอะไรได้: กำไรต่อชิ้น 40% แต่ยังมีค่าใช้จ่ายคงที่รออยู่ */
 const DEMO = { biz: 'food' as SkillBiz, price: '50', cost: '30', units: '1,000', fixed: '30,000' };
+
+/** รอให้พิมพ์หยุดก่อนค่อยบันทึก — กันยิง rpc ระหว่างกำลังเคาะตัวเลข */
+export const AUTOSAVE_MS = 1200;
 
 export default function ProductQuickCheck({ onGetStarted }: { onGetStarted: () => void }) {
   const light = useLandingTheme() === 'minimal';
@@ -50,6 +54,13 @@ export default function ProductQuickCheck({ onGetStarted }: { onGetStarted: () =
   const [fixed, setFixed] = useState(DEMO.fixed);
   const [shown, setShown] = useState(true);   // เห็นผลตั้งแต่วินาทีแรก
   const [touched, setTouched] = useState(false); // false = ยังเป็นตัวอย่าง ห้ามนับเป็นข้อมูลจริง
+  /* 🔴 แยกจาก `touched` โดยเจตนา (ธ.ค. 2569 · Codex จับได้ใน PR #507)
+   *   `touched` เป็น true ทันทีที่แตะช่องไหนก็ได้ — รวม dropdown "ธุรกิจแบบไหน" และชื่อสินค้า
+   *   แต่ `canSubmit` ก็เป็น true อยู่แล้วตั้งแต่เรนเดอร์แรก เพราะ DEMO = ราคา 50 ทุน 30
+   *   ⇒ แค่เปลี่ยน dropdown แล้วรอ = บันทึก **ตัวเลขตัวอย่างของเรา** ขึ้น DB เป็นข้อมูลของเขา
+   *   ⇒ `quickcheck_agg` (การกระจายตามประเภทธุรกิจ · มัธยฐาน · นับ verdict) จะเพี้ยนทั้งแผง
+   *   นี่คือความผิดข้อ 11 เป๊ะ ๆ: ข้อมูลที่ดูเหมือนจริงแต่ไม่จริง อันตรายกว่าไม่มีข้อมูล */
+  const [numTouched, setNumTouched] = useState(false);
   const [topics, setTopics] = useState<TopicId[]>([]);
 
   /** ผู้ใช้แตะช่องไหนก็ตาม = เลิกเป็นตัวอย่าง เริ่มนับเป็นข้อมูลจริง */
@@ -63,14 +74,32 @@ export default function ProductQuickCheck({ onGetStarted }: { onGetStarted: () =
     };
   }
 
+  /** ช่องที่เป็น "ตัวเลขของเขาเอง" — มีแค่ช่องพวกนี้ที่ทำให้บันทึกขึ้น DB ได้ */
+  function touchNum(set: (v: string) => void) {
+    const t = touch(set);
+    return (v: string) => { setNumTouched(true); t(v); };
+  }
+
   /** ส่งขึ้นแผงแอดมิน (นิรนาม · ไม่มีชื่อสินค้า) — เงียบเสมอ ห้ามทำหน้าเว็บพัง */
   function report(nextTopics: readonly TopicId[], cta: boolean) {
     if (!isSupabaseEnabled || !supabase) return;   // local/preview → ข้าม
-    if (!touched) return;   // ยังเป็นตัวเลขตัวอย่างของเรา ไม่ใช่ของผู้ใช้ → ไม่นับ
+    if (!touched) return;
+    /* 🔴 ประตูเดียว: ตัวเลขยังเป็นของเรา = ห้ามเขียนลงตาราง ไม่ว่ามาจากทางไหน
+     *   ปิดทั้งทางใหม่ (บันทึกอัตโนมัติ) และทางเดิม (กดหัวข้อ/กดสมัครโดยไม่แก้ตัวเลข)
+     *   ⇒ เส้นแบ่งความสะอาดของข้อมูลอยู่ที่เดียว ไม่ใช่สองที่ (พลาดที่เดียวก็เปื้อน) */
+    if (!numTouched) return;   // ยังเป็นตัวเลขตัวอย่างของเรา ไม่ใช่ของผู้ใช้ → ไม่นับ
     try {
       const payload = quickTrackPayload(currentFunnelSession(), input, nextTopics, cta);
-      supabase.rpc('track_quickcheck', payload).then(() => {}, () => {});
-    } catch { /* noop */ }
+      /* 🔴 ห้ามกลืน error เงียบ ๆ (ธ.ค. 2569)
+       * ของเดิม `.then(() => {}, () => {})` — rpc ล้มกี่ครั้งก็ไม่มีใครรู้
+       * ⇒ ถ้าแถวเป็น 0 เราแยกไม่ออกว่า "ไม่มีคนกรอก" หรือ "ท่อพัง" (ledger #43)
+       * ตอนนี้ความล้มไปโผล่ที่ client_errors → แผงแอดมินเห็นได้
+       * ยังคงไม่ทำให้หน้าเว็บพัง — การวัดผลห้ามขวางทางคนใช้ */
+      supabase.rpc('track_quickcheck', payload).then(
+        ({ error }) => { if (error) reportError(error.message, 'quickcheck.track'); },
+        (e: unknown) => reportError(e, 'quickcheck.track'),
+      );
+    } catch (e) { reportError(e, 'quickcheck.track'); }
   }
 
   const num = (s: string) => { const n = Number(s.replace(/,/g, '')); return Number.isFinite(n) ? n : 0; };
@@ -114,6 +143,23 @@ export default function ProductQuickCheck({ onGetStarted }: { onGetStarted: () =
     onGetStarted();
   }
 
+  /* ── บันทึกเมื่อ "แก้ตัวเลขจริง" ไม่ใช่เมื่อ "กดปุ่ม" (ธ.ค. 2569) ───────────
+   * 🔴 สาเหตุรากของ `quickcheck_submissions` ที่แทบไม่มีแถวเลย (3 แถวใน 13 เดือน (21 พ.ย. · 2 ธ.ค. · 17 ธ.ค. 69) เทียบผู้เข้าชม 587):
+   *   หน้านี้คิดผลใหม่ทุกครั้งที่พิมพ์ (`shown` เป็น true ตั้งแต่แรก · `result` เป็น useMemo)
+   *   ⇒ ผู้ใช้ได้คำตอบก่อนจะถึงปุ่ม — **ปุ่มจึงไม่มีเหตุผลให้กด**
+   *   แต่เดิมเราบันทึกเฉพาะตอนกดปุ่ม ⇒ เราวัด "การกดปุ่มที่ไม่จำเป็น"
+   *   ไม่ได้วัด "มีคนใช้เครื่องมือไหม" — เลข 0 วัดกลไกของเราเอง ไม่ได้วัดตลาด (ledger #43)
+   * ปลอดภัยเพราะ rpc `track_quickcheck` เป็น upsert ด้วย session (primary key)
+   *   ⇒ พิมพ์ต่ออีกกี่ครั้งก็อัปเดตแถวเดิม ไม่งอกแถวใหม่
+   * ยังคงกติกาเดิม: `touched` เท่านั้นถึงนับ — ตัวเลขตัวอย่างของเราห้ามขึ้น DB */
+  const reportRef = useRef(report);
+  reportRef.current = report;
+  useEffect(() => {
+    if (!numTouched || !canSubmit) return;
+    const t = setTimeout(() => reportRef.current(topics, false), AUTOSAVE_MS);
+    return () => clearTimeout(t);
+  }, [numTouched, canSubmit, input, topics]);
+
   const field: React.CSSProperties = {
     width: '100%', padding: '11px 13px', borderRadius: 10, border: `1px solid ${C.border}`,
     background: C.field, color: C.ink, fontFamily: 'inherit', fontSize: 15, boxSizing: 'border-box',
@@ -156,20 +202,28 @@ export default function ProductQuickCheck({ onGetStarted }: { onGetStarted: () =
           สีที่ยังอยู่ inline คือค่าที่มาจากโทเคนธีม (C.*) ซึ่งเปลี่ยนตามธีมจริง */}
       <div className="pqc-card" style={{ border: `1px solid ${C.border}`, background: C.panel }}>
         <div className="pqc-intro">
-          <div className="pqc-badge" style={{ border: `1px solid ${C.cyan}`, color: C.cyan }}>
-            ⚡ ตอบทันที · ไม่ต้องสมัคร · ไม่ต้องรอ AI
-          </div>
           <h2 className="pqc-h2" style={{ color: C.ink }}>
             สินค้าของคุณ กำไรจริงเท่าไหร่?
           </h2>
-          <p className="pqc-lead" style={{ color: C.sub }}>
-            {touched
-              ? 'คำนวณจากตัวเลขของคุณเอง ไม่ใช่ตัวเลขที่เราเดาให้'
-              : 'ด้านล่างคือตัวอย่างที่คำนวณเสร็จแล้ว — แก้ตัวเลขให้เป็นของคุณได้เลย ไม่ต้องสมัคร'}
-          </p>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 14 }}>
+          <div>
+            <label style={lbl}>ราคาขาย/หน่วย (บาท) *</label>
+            <input style={field} inputMode="decimal" value={price} onChange={(e) => touchNum(setPrice)(e.target.value)} placeholder="50" />
+          </div>
+          <div>
+            <label style={lbl}>ต้นทุน/หน่วย (บาท) *</label>
+            <input style={field} inputMode="decimal" value={cost} onChange={(e) => touchNum(setCost)(e.target.value)} placeholder="30" />
+          </div>
+          <div>
+            <label style={lbl}>ขายได้/เดือน (หน่วย)</label>
+            <input style={field} inputMode="decimal" value={units} onChange={(e) => touchNum(setUnits)(e.target.value)} placeholder="1,000" />
+          </div>
+          <div>
+            <label style={lbl}>ค่าใช้จ่ายคงที่/เดือน</label>
+            <input style={field} inputMode="decimal" value={fixed} onChange={(e) => touchNum(setFixed)(e.target.value)} placeholder="30,000" />
+          </div>
           <div>
             <label style={lbl}>ธุรกิจแบบไหน</label>
             <select style={field} value={biz} onChange={(e) => touch(setBiz)(e.target.value as SkillBiz)}>
@@ -179,22 +233,6 @@ export default function ProductQuickCheck({ onGetStarted }: { onGetStarted: () =
           <div>
             <label style={lbl}>ขายอะไร (ไม่บังคับ)</label>
             <input style={field} value={name} onChange={(e) => touch(setName)(e.target.value)} placeholder="เช่น ข้าวมันไก่" />
-          </div>
-          <div>
-            <label style={lbl}>ราคาขาย/หน่วย (บาท) *</label>
-            <input style={field} inputMode="decimal" value={price} onChange={(e) => touch(setPrice)(e.target.value)} placeholder="50" />
-          </div>
-          <div>
-            <label style={lbl}>ต้นทุน/หน่วย (บาท) *</label>
-            <input style={field} inputMode="decimal" value={cost} onChange={(e) => touch(setCost)(e.target.value)} placeholder="30" />
-          </div>
-          <div>
-            <label style={lbl}>ขายได้/เดือน (หน่วย)</label>
-            <input style={field} inputMode="decimal" value={units} onChange={(e) => touch(setUnits)(e.target.value)} placeholder="1,000" />
-          </div>
-          <div>
-            <label style={lbl}>ค่าใช้จ่ายคงที่/เดือน</label>
-            <input style={field} inputMode="decimal" value={fixed} onChange={(e) => touch(setFixed)(e.target.value)} placeholder="30,000" />
           </div>
         </div>
 
@@ -209,6 +247,23 @@ export default function ProductQuickCheck({ onGetStarted }: { onGetStarted: () =
         >
           {!canSubmit ? 'ใส่ราคาขายและต้นทุนของคุณ' : touched ? 'ดูกำไรจริงของผม →' : 'คำนวณใหม่ด้วยตัวเลขของผม →'}
         </button>
+
+        {/* 🔴 ย่อหน้ารองอยู่ "ใต้" ฟอร์ม (ธ.ค. 2569) — บนมือถือทุกพิกเซลเหนือขอบจอถูกใช้
+            ไปกับช่องกรอก ไม่ใช่คำอธิบาย · วัดจริงแล้วช่องแรกเคยตกใต้ขอบจอ 3 ใน 4 ความกว้าง */}
+        {/* 🔴 ป้ายคลายกังวลอยู่ "ใต้" ฟอร์ม (ธ.ค. 2569) — วัดบน production แล้วพบว่าที่ 390×664
+            ช่องกรอกแรกยังตกใต้ขอบจอ 19px เพราะ hero ที่ความกว้างนี้สูง 424px (ที่ 375 สูง 361)
+            ตรวจซ้ำ 4 รอบทั้ง ab-A/ab-B ได้ 683 เท่ากันทุกครั้ง ⇒ ไม่ใช่ความแปรปรวนของ A/B
+            ⇒ ย้ายป้ายลงมา ไม่ได้ตัดทิ้ง · ป้ายนี้คือสิ่งที่บอกว่า "ไม่ต้องสมัคร" ซึ่งห้ามหาย */}
+        <div style={{ textAlign: 'center' }}>
+          <div className="pqc-badge" style={{ border: `1px solid ${C.cyan}`, color: C.cyan, marginTop: 12, marginBottom: 0 }}>
+            ⚡ ตอบทันที · ไม่ต้องสมัคร · ไม่ต้องรอ AI
+          </div>
+        </div>
+        <p className="pqc-lead" style={{ color: C.sub, marginTop: 10, textAlign: 'center' }}>
+          {touched
+            ? 'คำนวณจากตัวเลขของคุณเอง ไม่ใช่ตัวเลขที่เราเดาให้'
+            : 'ตัวเลขที่เห็นเป็นตัวอย่าง — แก้ให้เป็นของคุณได้เลย ไม่ต้องสมัคร'}
+        </p>
 
         {shown && (
           <div style={{ marginTop: 22 }}>

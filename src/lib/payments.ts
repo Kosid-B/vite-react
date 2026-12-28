@@ -62,6 +62,73 @@ export interface VerifySlipResult {
   appliedPaymentIds?: string[];
   currentPeriodEnd?: string;
 }
+/** อ่านเหตุผลจากคำตอบ non-2xx ของ edge function
+ *  🔴 `FunctionsHttpError.context` คือ **`Response` ตัวจริง** ⇒ `.body` เป็น `ReadableStream`
+ *     ไม่ใช่ JSON ที่ถอดแล้ว · cast ตรง ๆ จะได้วัตถุที่ไม่มี `reason` ⇒ ผู้ใช้เห็นแต่ข้อความกลาง ๆ
+ *     ทั้งที่ `slipReasonText` มีคำแนะนำเฉพาะเรื่อง (รอธนาคาร · บัญชีผู้รับผิด) รออยู่แล้ว
+ *  ⇒ ต้อง `await context.json()` · เก็บไว้ที่เดียวเพราะมีสองทางเรียก (slip + top-up slip)
+ */
+async function readFnError(error: unknown): Promise<VerifySlipResult | null> {
+  const ctx = (error as { context?: unknown })?.context;
+  if (!ctx) return null;
+  // ทาง 1: Response จริง (FunctionsHttpError) — ต้องถอด stream ก่อน
+  if (typeof (ctx as Response)?.json === 'function') {
+    try { return (await (ctx as Response).clone().json()) as VerifySlipResult; }
+    catch { /* ไม่ใช่ JSON */ }
+    try {
+      const txt = await (ctx as Response).clone().text();
+      return txt ? (JSON.parse(txt) as VerifySlipResult) : null;
+    } catch { return null; }
+  }
+  // ทาง 2: รูปเก่า/รูปอื่นที่แนบ body มาตรง ๆ
+  const raw = (ctx as { body?: unknown }).body;
+  try {
+    if (typeof raw === 'string') return JSON.parse(raw) as VerifySlipResult;
+    if (raw && typeof raw === 'object' && !(raw instanceof ReadableStream)) return raw as VerifySlipResult;
+  } catch { /* ignore */ }
+  return null;
+}
+
+/** หยุดการตัดเงินที่ **ผู้ให้บริการ** ก่อนทำอะไรที่ย้อนไม่ได้กับ workspace
+ *  🔴 ปิดช่องโหว่ P1 (Codex · 25 ธ.ค. 2569 · ตระกูลเดียวกับ ledger #141):
+ *     `deleteWorkspace()` ลบแถว `workspaces` ⇒ `workspace_state` หายตาม (cascade)
+ *     ⇒ `subscription.providerSubscriptionId` หายไปด้วย ⇒ **ไม่มีใครยกเลิกที่ Stripe ได้อีกเลย**
+ *     แต่ `mode:"subscription"` ของ Stripe ยังตัดเงินงวดถัดไปต่อ ⇒ เก็บเงินค่าของที่เข้าใช้ไม่ได้แล้ว
+ *  ⇒ `immediate: true` เพราะปลายทางกำลังจะหายไป — สิ้นรอบไม่มีความหมายอีกต่อไป
+ *  ⇒ คืน `cancelledAtProvider: true` แม้เขียนสถานะฝั่งเราล้มเหลว (ของที่เรารออยู่คือ "เงินหยุดแล้วไหม")
+ */
+export async function stopProviderBilling(
+  workspaceId: string,
+  opts: { immediate?: boolean } = {},
+): Promise<{ ok: boolean; reason: string; cancelledAtProvider: boolean }> {
+  if (!supabase) return { ok: true, reason: '', cancelledAtProvider: false };
+  const { data: res, error } = await supabase.functions.invoke('stripe-cancel-subscription', {
+    body: { workspaceId, immediate: opts.immediate === true },
+  });
+  const bag = (res ?? {}) as { ok?: boolean; reason?: string; cancelledAtProvider?: boolean };
+  if (bag.ok === true) return { ok: true, reason: '', cancelledAtProvider: bag.cancelledAtProvider === true };
+  // non-2xx ⇒ `res` เป็น null ⇒ เหตุผลอยู่ใน `error.context` (Response) เท่านั้น
+  const body = (await readFnError(error)) as
+    | { reason?: unknown; error?: unknown; cancelledAtProvider?: unknown }
+    | null;
+  const reason = String(bag.reason ?? body?.reason ?? body?.error ?? '') || 'cancel_failed';
+  const atProvider = bag.cancelledAtProvider === true || body?.cancelledAtProvider === true;
+  // เงินหยุดแล้วแต่เขียนสถานะของเราไม่ลง = ปลอดภัยพอที่จะไปต่อ (แถวกำลังจะถูกลบอยู่แล้ว)
+  return { ok: atProvider, reason: atProvider ? '' : reason, cancelledAtProvider: atProvider };
+}
+
+/** รหัสเหตุผลจากคำตอบ non-2xx ของ edge function ตัวไหนก็ได้ (คนละเรื่องกับสลิป)
+ *  🔴 `supabase.functions.invoke` คืน `data = null` เมื่อสถานะไม่ใช่ 2xx ⇒ อ่าน `res?.error` ไม่เจออะไรเลย
+ *     ⇒ หน้าจอที่พึ่งแต่ `res.error` จะตกไปใช้ข้อความกลาง ๆ ทั้งที่ปลายทางบอกเหตุผลมาแล้ว
+ *     (เกิดจริงกับ `delete-account` ที่ตอบ 403/502/503 · Codex P2 · 25 ธ.ค. 2569)
+ *  ⇒ เก็บไว้ที่เดียวกับ `readFnError` เพราะเป็นการถอด `Response` ชุดเดียวกัน
+ */
+export async function fnErrorReason(error: unknown): Promise<string> {
+  const body = await readFnError(error);
+  const bag = body as { error?: unknown; reason?: unknown } | null;
+  return String(bag?.error ?? bag?.reason ?? '');
+}
+
 export async function verifySlip(input: {
   workspaceId: string; submissionId: string; plan: string; cycle: string;
 }): Promise<VerifySlipResult> {
@@ -69,13 +136,7 @@ export async function verifySlip(input: {
   const { data, error } = await supabase.functions.invoke('verify-slip', { body: input });
   if (error) {
     // edge function ตอบ non-2xx → อ่าน body ที่แนบ reason มา (ถ้ามี)
-    const ctx = (error as { context?: { body?: unknown } })?.context;
-    let parsed: VerifySlipResult | null = null;
-    try {
-      const raw = ctx?.body;
-      if (typeof raw === 'string') parsed = JSON.parse(raw);
-      else if (raw && typeof raw === 'object') parsed = raw as VerifySlipResult;
-    } catch { /* ignore */ }
+    const parsed = await readFnError(error);
     return parsed ?? { ok: false, reason: error.message || 'verify_failed' };
   }
   return (data as VerifySlipResult) ?? { ok: false, reason: 'no_response' };
@@ -234,16 +295,62 @@ export async function verifyTopupSlip(input: { workspaceId: string; requestId: s
   if (!isSupabaseEnabled || !supabase) return { ok: false, reason: 'offline' };
   const { data, error } = await supabase.functions.invoke('verify-topup-slip', { body: input });
   if (error) {
-    const ctx = (error as { context?: { body?: unknown } })?.context;
-    let parsed: VerifySlipResult | null = null;
-    try {
-      const raw = ctx?.body;
-      if (typeof raw === 'string') parsed = JSON.parse(raw);
-      else if (raw && typeof raw === 'object') parsed = raw as VerifySlipResult;
-    } catch { /* ignore */ }
+    const parsed = await readFnError(error);
     return parsed ?? { ok: false, reason: error.message || 'verify_failed' };
   }
   return (data as VerifySlipResult) ?? { ok: false, reason: 'no_response' };
+}
+
+/** ยกเลิกการต่ออายุ — ต้องสั่งที่ Stripe ด้วย ไม่ใช่แค่เปลี่ยน JSON ของเรา
+ *  🔴 เดิม `Billing.cancelSub()` เขียนแค่ `status:'cancelled'` ฝั่ง client
+ *     แต่เซสชันเป็น `mode:"subscription"` ⇒ **Stripe ตัดเงินงวดถัดไปต่อ** ทั้งที่จอบอกว่ายกเลิกแล้ว
+ *     (Codex P1 · 25 ธ.ค. 2569) ⇒ ของจริงต้องผ่าน edge function ที่ถือ secret key
+ *  คืน `ok:false` = **ยังไม่ได้ยกเลิก** ⇒ UI ห้ามแสดงว่ายกเลิกสำเร็จ */
+export interface CancelSubResult {
+  ok: boolean;
+  reason?: string;
+  cancelledAtProvider?: boolean;
+  subscription?: unknown;
+}
+export async function cancelStripeSubscription(workspaceId: string): Promise<CancelSubResult> {
+  if (!isSupabaseEnabled || !supabase) return { ok: false, reason: 'offline' };
+  const { data, error } = await supabase.functions.invoke('stripe-cancel-subscription', {
+    body: { workspaceId },
+  });
+  if (error) {
+    const parsed = (await readFnError(error)) as CancelSubResult | null;
+    return parsed ?? { ok: false, reason: error.message || 'cancel_failed' };
+  }
+  return (data as CancelSubResult) ?? { ok: false, reason: 'no_response' };
+}
+
+/** ข้อความอธิบายเหตุที่ยกเลิกไม่สำเร็จ — ห้ามปล่อยให้ผู้ใช้เห็นรหัสดิบ */
+export function cancelReasonText(reason?: string): string {
+  switch (reason) {
+    case 'provider_id_missing':
+      return 'ระบบยังไม่มีรหัสการสมัครฝั่งผู้ให้บริการสำหรับบัญชีนี้ จึงยกเลิกแทนคุณไม่ได้ — ' +
+             'กรุณาติดต่อ support@b-tctraining.com เพื่อให้ทีมงานยกเลิกให้ (การตัดเงินยังทำงานอยู่จนกว่าจะยกเลิก)';
+    case 'gateway_not_configured':
+    case 'stripe_error':
+      return 'ติดต่อผู้ให้บริการชำระเงินไม่สำเร็จ ยังไม่ได้ยกเลิก — ลองใหม่อีกครั้ง หรือแจ้ง support@b-tctraining.com';
+    case 'save_failed':
+    case 'save_conflict':
+      return 'หยุดการตัดเงินกับผู้ให้บริการเรียบร้อยแล้ว แต่บันทึกสถานะในระบบไม่สำเร็จ ' +
+             '(อาจมีคนในทีมแก้ข้อมูลพร้อมกัน) — รีเฟรชหน้านี้ แล้วถ้าสถานะยังไม่เปลี่ยน แจ้ง support@b-tctraining.com';
+    case 'subscription_changed':
+      return 'มีการสมัครแพ็กใหม่เข้ามาระหว่างที่กำลังยกเลิก — รายการเดิมถูกหยุดตัดเงินแล้ว ' +
+             'แต่รายการใหม่ยังทำงานอยู่ · รีเฟรชหน้านี้แล้วกดยกเลิกอีกครั้งถ้าต้องการหยุดรายการใหม่ด้วย';
+    case 'subscription_owner_mismatch':
+      return 'รหัสการสมัครที่บันทึกไว้ไม่ตรงกับพื้นที่ทำงานนี้ จึงไม่ยกเลิกให้เพื่อความปลอดภัย — ' +
+             'แจ้ง support@b-tctraining.com (การตัดเงินยังทำงานอยู่)';
+    case 'not_a_member':
+    case 'unauthorized':
+      return 'บัญชีนี้ไม่มีสิทธิ์ยกเลิกแพ็กของพื้นที่ทำงานนี้';
+    case 'offline':
+      return 'ใช้ได้เฉพาะโหมดออนไลน์ (ล็อกอิน)';
+    default:
+      return 'ยกเลิกไม่สำเร็จ ยังไม่มีการเปลี่ยนแปลง — ลองใหม่อีกครั้ง หรือแจ้ง support@b-tctraining.com';
+  }
 }
 
 /** สถิติ "เส้นทางรับเงินเคยถูกใช้จริงไหม" (แอดมิน) — ใช้กับ paymentReadiness()

@@ -18,7 +18,7 @@ export function isAdminEmail(email?: string | null): boolean {
 export const COMPANY = {
   name: 'B. Training Consultant (Management Engineering and Agriculture) Co., Ltd.',
   nameTh: 'บริษัท บี. เทรนนิ่ง คอนซัลแตนท์ (การจัดการวิศวกรรมและการเกษตร) จำกัด',
-  address: '72/76 หมู่ที่ - ตำบลเนินพระ อำเภอเมืองระยอง จังหวัดระยอง 21000',
+  address: '72/76 หมู่ที่ - ตำบลเนินพระ อำเภอเมืองระยอง จังหวัดระยอง 21100',
   tel: '081-781-7773',
   website: 'https://www.b-tctraining.com/',
   // เลขประจำตัวผู้เสียภาษี 13 หลัก (นิติบุคคล) — ใช้ในใบกำกับภาษี + หน้าข้อมูลบริษัท
@@ -57,16 +57,25 @@ export const PAYMENT = {
   // 💳 ชำระออนไลน์ผ่าน Stripe (subscription mode — ตัดเงินอัตโนมัติทุกงวดในตัว, ไม่ต้องพึ่ง cron) —
   //    เปลี่ยนเป็น true เมื่อ Stripe อนุมัติบัญชี (KYC), deploy ฟังก์ชัน stripe-create-checkout + stripe-webhook
   //    และตั้ง secret STRIPE_SECRET_KEY (sk_…) + STRIPE_WEBHOOK_SECRET (whsec_…) (ดู COMMAND.md)
-  stripeLive: false, // Enable only after the CEO Stripe Sandbox end-to-end acceptance and verified live catalog.
-  // Stripe Publishable Key (pk_… = public ฝังได้โดยดีไซน์ Stripe) — ใช้เมื่อ stripeLive (เผื่อ Payment Element อนาคต)
-  stripePublicKey: 'pk_live_51TGcB6EMwgw9S6CEZ7NQ1CA5Lly8WH6mK6QtsPGPOdErQ2J7qf3D6F3hJpqsvbMaXPv9ExYz2K58s11hkGgQGGcc00XRklUVkU',
+  stripeLive: false, // QA candidate: keep new Live checkout closed until Release Gate passes.
+  // Stripe Publishable Key (pk_… = public ฝังได้โดยดีไซน์ Stripe) — เผื่อ Payment Element อนาคต
+  // 🔴 ว่างโดยเจตนา และห้ามใส่กลับจนกว่าจะมีโค้ดอ่านมันจริง (ด่าน: src/lib/__tests__/stripePaymentLinks.test.ts)
+  //    ของเดิมเป็นคีย์ของ acct_1TGcB6EMwgw9S6CE ซึ่ง **ไม่มีไฟล์ไหนในรีโปอ่านเลย** (grep แล้ว 1 บรรทัด = ตัวมันเอง)
+  //    ⇒ หน้าที่จริงของมันคือ "บอกว่าเว็บนี้เป็นของบัญชีไหน" ซึ่งผิดตั้งแต่เจ้าของเลือกย้ายไปบัญชี
+  //    CEO Ai Thailand (acct_1Up9cFLdF3cC0AZr · 25 ธ.ค. 2569) ⇒ คีย์ที่ไม่มีใครใช้และชี้ผิดบัญชี = ของหลอกตา
+  stripePublicKey: '',
   // 🔗 Stripe Payment Link (static) — ทางลัดรับชำระเงินโดยไม่ต้อง deploy edge function
   //    แนบ client_reference_id=workspaceId เพื่อให้ webhook map กลับได้ (ถ้าตั้ง)
-  //    ⚠️ 1 ลิงก์ = 1 ราคา/สินค้า · การอัปเกรดแพ็กอัตโนมัติต้องตั้ง webhook (ดู docs/integrations/stripe-payments.md)
-  //  บัตร (subscription) — ตัดเงินอัตโนมัติทุกงวด (Stripe รองรับเฉพาะบัตรกับ subscription)
+  // 🔴 ห้ามตั้งค่าสองตัวนี้ขณะที่ stripeLive = true (ด่าน: src/lib/__tests__/stripePaymentLinks.test.ts)
+  //    1 ลิงก์ = 1 ราคาตายตัว แต่หน้านี้ให้ผู้ใช้เลือกแพ็กได้ 3 แพ็ก × 2 รอบ ⇒ ยอดไม่มีทางตรงทุกกรณี
+  //    ของจริงที่เกิดแล้ว (เปิดดูหน้าลิงก์ 25 ธ.ค. 2569):
+  //      · ลิงก์บัตร  …5AQ00 = subscription USD $45.60/เดือน (สกุลดอลลาร์ ไม่ใช่บาท)
+  //      · ลิงก์ที่ป้าย PromptPay …5AQ01 = THB 1,490/เดือน และ **จ่ายได้เฉพาะบัตร**
+  //        (Stripe ไม่ให้ใช้ PromptPay กับ subscription) ⇒ ปุ่ม "PromptPay QR ครั้งเดียว" บนเว็บพาไปผิดทั้งคู่
+  //      · ทั้งสองตรึงที่แพ็ก growth ⇒ คนซื้อ starter ฿790 / scale ฿5,900 จ่าย ฿1,490
+  //      · webhook แมปยอดเป็น "บาท" ⇒ ยอดสกุลดอลลาร์ตก unmapped_amount ⇒ จ่ายแล้วแพ็กไม่เปิด
+  //    ⇒ ใช้ dynamic checkout (stripe-create-checkout) ซึ่งคิดราคาจาก access.ts ตามแพ็ก/รอบที่เลือกจริง
   stripePaymentLinkCard: '',
-  //  PromptPay (one-time) — จ่าย QR ครั้งเดียว (สร้าง Payment Link แบบ one-time + เปิด PromptPay ใน Stripe แล้ววาง URL ที่นี่)
-  //  ⚠️ PromptPay ใช้กับ subscription ไม่ได้ ต้องเป็น one-time เท่านั้น
   stripePaymentLinkPromptPay: '',
   // 🎯 ISO Readiness Pilot (one-time paid pilot ฿1,990) — ข้อเสนอปิดการขายสำหรับ outreach beachhead ISO
   //    (concierge ประเมินความพร้อม + ใช้ระบบเต็ม 1 เดือน) · สร้าง Payment Link one-time ใน Stripe แล้ววาง URL ที่นี่

@@ -8,7 +8,13 @@ on:
   #       ถูก proxy ปฏิเสธทั้งคู่จากเซสชันคลาวด์ ⇒ ไม่ยืนยันได้ว่าใครเห็นหน้านั้น
   #    🟢 ที่ยืนยันได้: `ceoaithailand.org` เสิร์ฟ bundle ของสาย release (ไล่ chunk แล้ว)
   #       ⇒ การถอด trigger นี้ **ไม่กระทบโดเมนจริง**
-  #    ผลที่ยอมรับแล้ว: Pages จะค้างอยู่ที่ build ของ 8 ธ.ค. จนมีคนสั่งรันเอง (ไม่ได้ถูกลบ)
+  # 🔁 **แก้ 24 ธ.ค. 2569 — เคยเขียนที่นี่ว่า "Pages จะค้างอยู่ที่ build ของ 8 ธ.ค." = ผิด** (ledger #127)
+  #    `main` ถือ **สำเนา `deploy.yml` ของตัวเอง** ที่ยังมี `push: branches: [main]` อยู่
+  #    ⇒ การถอด trigger ตรงนี้ (บน release branch) **ไม่ได้หยุดอะไรบน `main` เลย**
+  #    วัดแล้ว: deploy.yml รันบน `main` อีกครั้งเมื่อ **15 ธ.ค. 2569** (`10e35a99` · success)
+  #    ราก = GitHub อ่าน workflow จาก branch ที่เกิดเหตุการณ์ ⇒ แก้ไฟล์บนอีก branch ไม่มีผลข้ามสาย
+  #    🟢 ที่ยังจริง: `ceoaithailand.org` ไม่กระทบ (production = Cloudflare Workers)
+  #    ผลที่ยอมรับแล้ว: Pages ยัง publish สายโค้ดอื่นทุกครั้งที่สายนั้น push — หยุดได้ที่ `main` เท่านั้น
   # ↩️ อยากให้ Pages เป็นสำเนาของผลิตภัณฑ์จริง ให้ใส่ push: branches: [<mainline>] กลับเข้ามา
   workflow_dispatch:
 

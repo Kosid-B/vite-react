@@ -40,7 +40,7 @@ function offerKind(category: string): OfferKind {
 
 Deno.serve(async (req) => {
   const secret = req.headers.get("x-cron-secret") ?? new URL(req.url).searchParams.get("secret") ?? "";
-  if (CRON_SECRET && secret !== CRON_SECRET) return new Response("forbidden", { status: 403 });
+  if (!CRON_SECRET || secret !== CRON_SECRET) return new Response("forbidden", { status: 403 });
 
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE);
   const month = new Date().toISOString().slice(0, 7); // YYYY-MM

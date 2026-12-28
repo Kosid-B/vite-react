@@ -9,12 +9,17 @@ import { bigPendingRequests, approveResourceRequest, rejectResourceRequest, requ
 import { RESOURCE_CATEGORIES } from '../lib/resources';
 import OutcomeLogPanel from '../components/OutcomeLogPanel';
 import ValueLoopPanel from '../components/ValueLoopPanel';
+import LawsHint from '../components/LawsHint';
 
 interface Props {
   data: AppData;
   onUpdate: (data: AppData) => void;
   onNavigate: (page: PageId) => void;
 }
+
+const LAWS = [
+  { name: "Learning-by-Governing", desc: "CEO (AI) เสนอวาระ → บอร์ด/User อนุมัติ แล้วสะสมทักษะบริหาร" },
+];
 
 export default function BoardRoom({ data, onUpdate, onNavigate }: Props) {
   const decisions = useMemo(() => data.boardRoom?.decisions ?? [], [data.boardRoom]);
@@ -55,7 +60,7 @@ export default function BoardRoom({ data, onUpdate, onNavigate }: Props) {
         <div className="page-title">ห้องบอร์ด</div>
         <div className="page-meta">
           <span className="meta-chip">Gate {gates.approved}/{gates.total}</span>
-          <span className="law-badge" data-tip={"CEO (AI) เสนอวาระ → บอร์ด/User อนุมัติ\nอนุมัติแล้วได้สะสมทักษะบริหาร + การตลาด"}>Learning-by-Governing</span>
+          <LawsHint laws={LAWS} />
         </div>
       </div>
 
