@@ -107,10 +107,60 @@ test('UI parser fails closed and never makes pending, active, or unknown checkou
   const active=parseStripeManagement({status:'stripe',providerStatus:'active',cycle:'monthly',periodEnd:new Date().toISOString(),entitlementPlan:'starter',paidThrough:new Date().toISOString(),cancelAtPeriodEnd:true,customCancellationScheduled:false,canCancel:true});
   assert.equal(active.canCancel,false);assert.equal(mayStartStripeCheckout(active,'starter','monthly'),false);
 });
-test('Billing offline demo mutations are guarded and provider cancel does not modify subscription state',()=>{
+test('Billing offline demo mutations are guarded and provider cancel does not modify subscription state',async()=>{
   const bill=readFileSync(new URL('../src/pages/Billing.tsx',import.meta.url),'utf8');
-  assert.match(bill,/function renewNow\(\) \{\s*if \(isSupabaseEnabled\) return/);
-  assert.match(bill,/function cancelSub\(\) \{\s*if \(isSupabaseEnabled\) return/);
+  // Execute the actual Billing actions with isolated dependencies. Online actions
+  // may request checkout but cannot manufacture a receipt or change a workspace.
+  const actionFor = name => {
+    const start = bill.indexOf('async function ' + name + '() {');
+    assert.ok(start >= 0);
+    const end = bill.indexOf('\n  }', start);
+    assert.ok(end > start);
+    return stripTypeScriptTypes(bill.slice(start,end + 4));
+  };
+  const calls = [];
+  const sub = { plan:'growth', status:'active', billingCycle:'monthly', invoices:[] };
+  const env = {
+    sub, data:{subscription:sub}, wsId:'A', isSupabaseEnabled:true,
+    stripeCheckoutEnabled:true, management:{status:'none'}, legacyCancellationEnabled:false,
+    window:{confirm:()=>true}, setRenewMsg:()=>{}, setCancelBusy:()=>{}, setCancelErr:()=>{},
+    track:()=>{}, cancelReasonText:()=>'', PLANS:[{id:'growth',price:1490}], addMonths:()=> 'later',
+    payWithStripe:async (plan,cycle)=>calls.push([plan,cycle]),
+    onUpdate:value=>calls.push(value), cancelStripeSubscription:async()=>({ok:false}),
+    onServerSubscription:()=>{throw new Error('unexpected installation')},
+  };
+  const invoke = (name,overrides={}) => runInNewContext('('+actionFor(name)+')()', {...env,...overrides}, {timeout:1000});
+  await invoke('renewNow');
+  assert.deepEqual(calls.splice(0),[['growth','monthly']]);
+  await invoke('renewNow',{stripeCheckoutEnabled:false});
+  for(const status of ['stripe','pending','unverified']) await invoke('renewNow',{management:{status}});
+  const rejectProvider = async()=>{throw new Error('unauthorized provider call')};
+  await invoke('cancelSub',{cancelStripeSubscription:rejectProvider});
+  await invoke('cancelSub',{wsId:null,legacyCancellationEnabled:true,cancelStripeSubscription:rejectProvider});
+  await invoke('cancelSub',{legacyCancellationEnabled:true});
+  await invoke('cancelSub',{legacyCancellationEnabled:true,cancelStripeSubscription:async()=>({ok:true})});
+  let checked = false;
+  const confirmed = {...sub,cancelAtPeriodEnd:true};
+  await invoke('cancelSub',{legacyCancellationEnabled:true,cancelStripeSubscription:async()=>({ok:true,subscription:confirmed}),
+    onServerSubscription:(ws,value)=>{assert.equal(ws,'A');assert.equal(value,confirmed);checked=true;return false;}});
+  assert.equal(checked,true);
+  const other = {workspace:'B',result:{status:'none'}};
+  let readback = other;
+  await invoke('cancelStripeAtPeriodEnd',{
+    stripeCheckoutEndpoint:'stripe-create-checkout',management:{status:'stripe',canCancel:true},managementBusy:false,
+    setManagementBusy:()=>{},setManagementError:value=>assert.equal(value,null),
+    supabase:{functions:{invoke:async (_,request)=>{
+      assert.equal(request.body.workspaceId,'A');
+      return {data:{status:'stripe',cancelAtPeriodEnd:true}};
+    }}},parseStripeManagement:value=>value,setManagementRead:update=>{readback=update(other);},
+  });
+  assert.equal(readback,other);
+  assert.deepEqual(calls,[]);
+  assert.equal(sub.invoices.length,0);
+  await invoke('renewNow',{isSupabaseEnabled:false});
+  assert.equal(calls.shift().subscription.invoices[0].status,'paid');
+  await invoke('cancelSub',{isSupabaseEnabled:false});
+  assert.equal(calls.shift().subscription.cancelAtPeriodEnd,true);
   assert.match(bill,/function confirmPaid\(\) \{\s*if \(isSupabaseEnabled\) return/);
   const action=bill.slice(bill.indexOf('async function cancelStripeAtPeriodEnd'),bill.indexOf('  const [cycle, setCycle]'));
   assert.equal(action.includes('onUpdate('),false);assert.equal(action.includes("action: 'cancel_at_period_end'"),true);
