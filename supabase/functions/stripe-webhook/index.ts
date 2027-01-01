@@ -121,6 +121,8 @@ Deno.serve(async (req) => {
   // ── จ่ายผ่าน Payment Link (static: บัตร/PromptPay) → เปิดแพ็ก ──
   if (event.type === "checkout.session.completed") {
     const s = event.data.object as Stripe.Checkout.Session;
+    // The project-scoped webhook exclusively owns tagged checkout intents.
+    if (s.metadata?.project || s.metadata?.intent_id) return new Response("delegated_to_project_webhook", { status: 200 });
     const workspaceId = s.client_reference_id ?? (s.metadata?.workspace_id ?? "");
     if (!workspaceId) return new Response("missing_ref", { status: 200 });
 
@@ -186,6 +188,7 @@ Deno.serve(async (req) => {
       catch { /* ignore */ }
     }
 
+    if (meta.project || meta.intent_id) return new Response("delegated_to_project_webhook", { status: 200 });
     const workspaceId = meta.workspace_id ?? "";
     const plan = meta.plan_id ?? "";
     const cycle = meta.cycle === "yearly" ? "yearly" : "monthly";
@@ -229,6 +232,7 @@ Deno.serve(async (req) => {
   if (event.type === "customer.subscription.deleted") {
     const s = event.data.object as Stripe.Subscription;
     const meta = (s.metadata ?? {}) as Record<string, string>;
+    if (meta.project || meta.intent_id) return new Response("delegated_to_project_webhook", { status: 200 });
     const workspaceId = meta.workspace_id ?? "";
     if (!workspaceId) return new Response("missing_ref", { status: 200 });
 

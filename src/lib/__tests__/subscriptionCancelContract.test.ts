@@ -87,7 +87,8 @@ describe('ยกเลิกแพ็กต้องถึงผู้ให้�
     // เทียบกับ metadata ที่ checkout ติดมาให้ (`subscription_data.metadata.workspace_id`)
     expect(fn).toMatch(/workspace_id/);
     expect(fn).toMatch(/subscription_owner_mismatch/);
-    const checkout = read('supabase/functions/stripe-create-checkout/index.ts');
+    expect(read('supabase/functions/stripe-create-checkout/index.ts')).toMatch(/ceoStripeCheckoutHandler\("standard"\)/);
+    const checkout = read('supabase/functions/_shared/ceoStripeCheckoutHandler.ts');
     expect(checkout, 'ถ้า checkout ไม่ติด metadata ไปกับ subscription จะไม่มีอะไรให้เทียบเจ้าของ')
       .toMatch(/subscription_data:\s*\{\s*metadata/);
   });

@@ -297,14 +297,14 @@ export interface AICompany {
 /* ===== Billing / PromptPay ===== */
 
 export type PlanId = 'free' | 'starter' | 'growth' | 'scale';
-export type SubStatus = 'none' | 'trial' | 'pending_payment' | 'active' | 'past_due' | 'cancelled';
+export type SubStatus = 'none' | 'trial' | 'pending_payment' | 'active' | 'past_due' | 'cancelled' | 'refunded';
 
 // เป้าหมายเริ่มต้นที่ผู้ใช้เลือกใน GoalChooser (onboarding "เข้าง่าย + ลึกได้")
 // โฟกัสวัตถุประสงค์จริงของ CEO AI Thailand = สร้าง & ทำธุรกิจ (PDPA/ISO = ฟีเจอร์เสริม ไม่ใช่พระเอก)
 export type OnboardGoal = 'aicompany' | 'sell' | 'validate' | 'explore';
 export type AudienceType = 'b2b' | 'b2c';   // ขายให้ธุรกิจ (B2B) หรือ ผู้บริโภคทั่วไป (B2C)
 
-export type InvoiceStatus = 'paid' | 'pending' | 'failed';
+export type InvoiceStatus = 'paid' | 'pending' | 'failed' | 'partially_refunded' | 'refunded';
 
 export interface Invoice {
   id: string;
@@ -312,6 +312,7 @@ export interface Invoice {
   plan: PlanId;
   amount: number;      // บาท (รวม VAT)
   status: InvoiceStatus;
+  refundAmount?: number; // บาทที่ Stripe ยืนยันคืนสำเร็จ
 }
 
 export interface Subscription {

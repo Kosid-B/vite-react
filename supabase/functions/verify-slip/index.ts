@@ -11,6 +11,7 @@
 // Return: { ok:true, plan, cycle, currentPeriodEnd } | { ok:false, reason, code? }
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { CEO_MONTHLY_PRICE_THB, ANNUAL_MONTHS_CHARGED } from "../_shared/ceoPlanPricing.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -54,8 +55,7 @@ function adminPaidHtml(plan: string, amount: number, cycle: string, wsId: string
 // ⚠️ เคยค้างที่ 10 เดือน (7,900/14,900/59,000) ทั้งที่หน้าชำระเงินเก็บ 11 เดือน
 //    ⇒ อัปสลิป ฿14,900 แล้วได้ Growth เต็มปี = เก็บขาด 1,490 และหลุด MIN_MARGIN_PCT
 //    ด่าน: src/lib/__tests__/stripeServerPrices.test.ts (อ่านไฟล์นี้เป็นข้อความเทียบกับ access.ts)
-const PRICE_MONTHLY: Record<string, number> = { starter: 790, growth: 1490, scale: 5900 };
-const PRICE_YEARLY: Record<string, number> = { starter: 8690, growth: 16390, scale: 64900 };
+const PRICE_MONTHLY: Readonly<Record<string, number>> = CEO_MONTHLY_PRICE_THB;
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -91,7 +91,7 @@ Deno.serve(async (req) => {
   const submissionId = String(body.submissionId ?? "");
   const plan = String(body.plan ?? "");
   const cycle: "yearly" | "monthly" = body.cycle === "yearly" ? "yearly" : "monthly";
-  if (!PRICE_MONTHLY[plan]) return json({ ok: false, reason: "invalid_plan" }, 400);
+  if (!Object.hasOwn(PRICE_MONTHLY, plan)) return json({ ok: false, reason: "invalid_plan" }, 400);
   if (!workspaceId || !submissionId) return json({ ok: false, reason: "missing_params" }, 400);
 
   // ── ผู้เรียกต้องเป็นสมาชิก workspace นี้ ──
@@ -117,7 +117,7 @@ Deno.serve(async (req) => {
   if (sub.status === "approved" && sub.trans_ref) return json({ ok: false, reason: "already_verified" }, 409);
   if (!sub.slip_path) return json({ ok: false, reason: "no_slip_file" }, 400);
 
-  const expected = cycle === "yearly" ? PRICE_YEARLY[plan] : PRICE_MONTHLY[plan];
+  const expected = PRICE_MONTHLY[plan] * (cycle === "yearly" ? ANNUAL_MONTHS_CHARGED : 1);
 
   let paidAmount = 0;
   let transRef = "";

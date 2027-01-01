@@ -4,6 +4,7 @@
  * บน production (Cloudflare Worker) meta ถูก inject ฝั่ง server แล้ว — helper นี้แค่ยืนยันให้ตรงกัน. */
 
 import type { SeoData } from './seoData';
+import { isStripeQaBuild, isStripeQaPreview } from './qaStripePreview';
 
 function setMeta(attr: 'name' | 'property', key: string, content: string): void {
   let el = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
@@ -65,11 +66,16 @@ export function siteOrigin(): string {
     : window.location.origin;
 }
 
-/** origin ปลายทางของลิงก์ยืนยันอีเมล/Magic Link (auth) — ต้องเป็นโดเมน production จริงเสมอ
- *  อนุญาตเฉพาะ ceoaithailand.org (+ www); โดเมนอื่น (preview *.vercel.app / localhost) เด้งไป canonical
- *  กันบั๊ก: user บนโดเมน preview → signInWithOtp เด้งกลับ preview ที่หมดอายุ → 404 DEPLOYMENT_NOT_FOUND */
+/** Production auth keeps the canonical redirect. An explicitly authorized
+ * Checkout QA build keeps synthetic confirmation/Magic Link on its exact QA origin. */
 export function authRedirectOrigin(): string {
   const canonical = 'https://ceoaithailand.org';
+  // QA signup/confirmation must stay on the exact authorized preview and must
+  // never fall back to production if the preview flags/binding are invalid.
+  if (isStripeQaBuild()) {
+    if (!isStripeQaPreview()) throw new Error('qa_auth_origin_not_configured');
+    return window.location.origin;
+  }
   if (typeof window === 'undefined') return canonical;
   const h = window.location.hostname;
   return (h === 'ceoaithailand.org' || h === 'www.ceoaithailand.org') ? window.location.origin : canonical;

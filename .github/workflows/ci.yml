@@ -41,3 +41,9 @@ jobs:
 
       - name: Unit tests
         run: npm run test:run
+
+      # Independent, offline CEO billing regression suite (no Stripe / database calls).
+      # 🔴 ต้องเรียกผ่าน `npm run` และอยู่ใน `npm run ci` ด้วย — ไม่งั้น "เขียวในเครื่อง"
+      #    ไม่เท่ากับ "เขียวบน CI" อีกต่อไป (ledger #36 · ด่าน `ciGate.test.ts`)
+      - name: CEO Stripe offline regression (not runtime E2E)
+        run: npm run test:ceo-billing

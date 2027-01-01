@@ -6,11 +6,12 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && tsc -p tsconfig.worker.json --noEmit && vite build && vite-node scripts/prerender-seo.mjs",
-    "ci": "npm run lint && npm run build && npm run test:run",
+    "ci": "npm run lint && npm run build && npm run test:run && npm run test:ceo-billing",
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest",
     "test:run": "vitest run",
+  "test:ceo-billing": "node --test scripts/verify-ceo-stripe-charge-proof.mjs scripts/verify-ceo-refund-access.mjs scripts/verify-ceo-refund-receipt.mjs scripts/verify-ceo-refund-account-gate.mjs scripts/verify-ceo-stripe-cron-isolation.mjs scripts/verify-ceo-stripe-subscription-management.mjs scripts/verify-ceo-stripe-qa-preview.mjs",
     "verify:landed": "bash scripts/verify-landed.sh",
     "typecheck": "tsc -b && tsc -p tsconfig.worker.json --noEmit",
     "typecheck:worker": "tsc -p tsconfig.worker.json --noEmit",

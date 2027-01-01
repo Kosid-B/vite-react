@@ -57,7 +57,7 @@ export const PAYMENT = {
   // 💳 ชำระออนไลน์ผ่าน Stripe (subscription mode — ตัดเงินอัตโนมัติทุกงวดในตัว, ไม่ต้องพึ่ง cron) —
   //    เปลี่ยนเป็น true เมื่อ Stripe อนุมัติบัญชี (KYC), deploy ฟังก์ชัน stripe-create-checkout + stripe-webhook
   //    และตั้ง secret STRIPE_SECRET_KEY (sk_…) + STRIPE_WEBHOOK_SECRET (whsec_…) (ดู COMMAND.md)
-  stripeLive: true,
+  stripeLive: false, // QA candidate: keep new Live checkout closed until Release Gate passes.
   // Stripe Publishable Key (pk_… = public ฝังได้โดยดีไซน์ Stripe) — เผื่อ Payment Element อนาคต
   // 🔴 ว่างโดยเจตนา และห้ามใส่กลับจนกว่าจะมีโค้ดอ่านมันจริง (ด่าน: src/lib/__tests__/stripePaymentLinks.test.ts)
   //    ของเดิมเป็นคีย์ของ acct_1TGcB6EMwgw9S6CE ซึ่ง **ไม่มีไฟล์ไหนในรีโปอ่านเลย** (grep แล้ว 1 บรรทัด = ตัวมันเอง)

@@ -8,7 +8,9 @@
  *   • ควร gate ด้วย consent เหมือน GA/Pixel — เรียก track() เมื่อผู้ใช้ยินยอมแล้วเท่านั้น (คุมที่จุดเรียก)
  * ไฟล์นี้เก็บ pure helper (replaySampleRate) ไว้ test · ส่วน SDK เป็น fire-and-forget เงียบเสมอ */
 
-const AMP_KEY = (import.meta.env.VITE_AMPLITUDE_KEY as string | undefined)?.trim() || '';
+import { isStripeQaBuild } from './qaStripePreview';
+
+const AMP_KEY = isStripeQaBuild() ? '' : ((import.meta.env.VITE_AMPLITUDE_KEY as string | undefined)?.trim() || '');
 
 export const isAmplitudeEnabled = Boolean(AMP_KEY);
 

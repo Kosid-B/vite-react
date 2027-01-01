@@ -28,6 +28,7 @@
  * ══════════════════════════════════════════════════════════════════════════ */
 import { cefToBehavior, toCef, type BehaviorEvent } from './eventFormat';
 import { canonicalJson, checksumOf } from './osPackage';
+import { isStripeQaBuild } from './qaStripePreview';
 
 /** ปลายทางเดียวที่ไฟล์นี้รู้จัก — 🔒 ชื่อนี้ต้องอยู่ที่นี่ที่เดียวทั้งรีโป */
 const BEHAVIOR_FN = 'marketing-behavior-ingest';
@@ -40,8 +41,8 @@ const BEHAVIOR_FN = 'marketing-behavior-ingest';
  *  🔴 และบทเรียน ledger #96 ยังอยู่: **ห้ามฝังคีย์ลงรีโป** — ผมเคยฝัง JWT ของเขาไว้ที่นี่
  *     แล้ว GitGuardian จับได้ · คีย์ต้องมาจาก env เท่านั้น ไม่ว่าจะเป็นคีย์ของใคร
  *  ⇒ ไม่มีค่าใน env = **เงียบสนิท** (ไม่ใช่ล้มเงียบ · รูปแบบเดียวกับ VITE_AMPLITUDE_KEY) */
-const OS_BASE = ((import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? '').replace(/\/$/, '');
-const OS_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ?? '';
+const OS_BASE = isStripeQaBuild() ? '' : ((import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? '').replace(/\/$/, '');
+const OS_ANON_KEY = isStripeQaBuild() ? '' : ((import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ?? '');
 
 export const CONSENT_KEY = 'ceo_ai_cookie_consent';
 export const OUTBOX_KEY = 'ceo_ai_behavior_outbox';
@@ -188,7 +189,7 @@ export function sendBehavior(
   session?: string,
 ): void {
   try {
-    if (typeof window === 'undefined') return;
+    if (isStripeQaBuild() || typeof window === 'undefined') return;
     const s = session ?? '';
     if (!UUID_RE.test(s)) return;                       // ต้องเป็น uuid จริง ไม่งั้นปลายทางปฏิเสธ
     const mapped = cefToBehavior(toCef({ name: event, session: s, props }), uuid);

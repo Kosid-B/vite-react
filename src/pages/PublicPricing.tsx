@@ -1,5 +1,6 @@
 import '../index.css';
 import { useEffect } from 'react';
+import { annualPrice, PLAN_PRICE_NUM } from '../lib/access';
 import { BRAND, COMPANY, PAYMENT } from '../config';
 
 /* ===== หน้าสินค้า/ราคา สาธารณะ (เข้าได้โดยไม่ต้องล็อกอิน) =====
@@ -25,17 +26,20 @@ const PLANS: PlanRow[] = [
     features: ['สร้างทีม AI + มอบงานพื้นฐาน', 'เปิดหน้าร้าน Marketplace ฟรี', 'เข้าถึงฟีเจอร์หลักแบบจำกัด'],
   },
   {
-    name: 'Starter', monthly: '฿790 / เดือน', yearly: '฿7,900 / ปี',
+    name: 'Starter', monthly: `฿${PLAN_PRICE_NUM.starter.toLocaleString('th-TH')} / เดือน`,
+    yearly: `฿${annualPrice('starter').toLocaleString('th-TH')} / ปี`,
     tagline: 'สำหรับเจ้าของธุรกิจรายเดี่ยว/มือใหม่',
     features: ['ทุกอย่างใน Free', 'ซื้อขาย B2B (RFQ) เต็มรูปแบบ', 'ทีม AI ช่วยงานการตลาด/เอกสาร'],
   },
   {
-    name: 'Growth', monthly: '฿1,490 / เดือน', yearly: '฿14,900 / ปี',
+    name: 'Growth', monthly: `฿${PLAN_PRICE_NUM.growth.toLocaleString('th-TH')} / เดือน`,
+    yearly: `฿${annualPrice('growth').toLocaleString('th-TH')} / ปี`,
     tagline: 'สำหรับ SME ที่ต้องการทีมครบ',
     features: ['ทุกอย่างใน Starter', 'AI Research + Market/Team/Analytics', 'ISO 9001 QMS + SIPOC'],
   },
   {
-    name: 'Scale', monthly: '฿5,900 / เดือน', yearly: '฿59,000 / ปี',
+    name: 'Scale', monthly: `฿${PLAN_PRICE_NUM.scale.toLocaleString('th-TH')} / เดือน`,
+    yearly: `฿${annualPrice('scale').toLocaleString('th-TH')} / ปี`,
     tagline: 'สำหรับองค์กรที่ต้องการใช้งานเต็มระบบ',
     features: ['ทุกอย่างใน Growth', 'ผู้ดูแลระบบ + เวิร์กสเปซทีม', 'ฟีเจอร์ขั้นสูงทั้งหมด'],
   },

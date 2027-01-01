@@ -114,6 +114,8 @@ jobs:
           LIST=""
           for fn in $RAW; do
             case "$fn" in
+              ceo-stripe-qa-create-checkout|ceo-stripe-qa-webhook)
+                echo "::notice::QA-only Stripe function $fn is excluded from Production deploy"; continue ;;
               *[!a-z0-9-]*|'') echo "::error::ชื่อฟังก์ชันไม่ถูกต้อง: $fn"; exit 1 ;;
             esac
             if [ -d "supabase/functions/$fn" ]; then
